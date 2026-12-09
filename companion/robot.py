@@ -570,8 +570,18 @@ class Robot:
             handler = client.add_handler(
                 pycozmo.event.EvtAudioCompleted, lambda *_a: done.set(), one_shot=True
             )
+            start = time.perf_counter()
             client.play_audio(str(path))
             completed = done.wait(duration + 3.0)
+            elapsed = time.perf_counter() - start
+            # A stale/early completion event must not let the next action cut
+            # the phrase: always give the audio its full duration.
+            remaining = duration + 0.2 - elapsed
+            if remaining > 0:
+                time.sleep(remaining)
+            log.debug(
+                "TTS wait %.2f s / %.2f s (completed=%s)", elapsed, duration, completed
+            )
             if not completed:
                 log.warning(
                     "TTS completion timeout after %.1f s: %s", duration + 3.0, text[:60]

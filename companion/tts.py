@@ -49,11 +49,11 @@ PRESETS: Dict[str, dict] = {
         "effect": "",
     },
     "cozmo": {
-        "es": "Cozmo (agudo y juguetón)",
-        "en": "Cozmo (bright and playful)",
+        "es": "Cozmo (agudo y limpio)",
+        "en": "Cozmo (bright and clean)",
         "rate": 0,
-        "pitch": 15,
-        "effect": "robot_light",
+        "pitch": 12,
+        "effect": "",
     },
     "robot": {
         "es": "Robot metálico",
@@ -362,6 +362,13 @@ def _apply_effect(src: Path, dst: Path, pitch: int = 0, effect: str = "") -> boo
     if pitch:
         # Simple resampling pitch shift (slightly changes duration).
         samples = _resample(samples, 1.0 / (1.0 + pitch / 100.0))
+        # Tame resampling aliasing with a light 3-tap filter.
+        if len(samples) > 3:
+            smoothed = array("h", [samples[0]])
+            for i in range(1, len(samples) - 1):
+                smoothed.append((samples[i - 1] + 2 * samples[i] + samples[i + 1]) // 4)
+            smoothed.append(samples[-1])
+            samples = smoothed
     if effect in ("robot", "robot_light"):
         depth = 0.35 if effect == "robot" else 0.15
         freq = 45.0 if effect == "robot" else 35.0

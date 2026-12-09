@@ -146,7 +146,7 @@ Environment variables:
 pycozmo has **no built-in TTS**: it only exposes `play_audio(wav)` and `set_volume`. This project synthesizes speech locally and sends it to Cozmo's speaker. In the UI you can select:
 
 - **Voice**: any installed system voice (on this machine: Microsoft David, Zira, Sabina).
-- **Character preset**: Normal, **Cozmo** (brighter, light robot color), Robot (metallic ring modulation), Deep, Chipmunk.
+- **Character preset**: Normal, **Cozmo** (brighter, clean), Robot (metallic ring modulation), Deep, Chipmunk.
 - **🔊 test button** to hear it immediately.
 
 Speech is cached in `data/tts/` by text + voice + preset.

@@ -58,11 +58,13 @@ def render(expression: str) -> Optional[Image.Image]:
     elif expression == "angry":
         left, right = boxes
         draw.polygon(
-            [(left[0], 12), (left[2], 5), (left[2], 27), (left[0], 22)], fill=1
+            [(left[0], 7), (left[2], 17), (left[2], 26), (left[0], 24)], fill=1
         )
         draw.polygon(
-            [(right[0], 5), (right[2], 12), (right[2], 22), (right[0], 27)], fill=1
+            [(right[0], 17), (right[2], 7), (right[2], 24), (right[0], 26)], fill=1
         )
+        draw.line((left[0], 4, left[2] - 3, 14), fill=1, width=3)
+        draw.line((right[2], 4, right[0] + 3, 14), fill=1, width=3)
     elif expression == "sleepy":
         for box in boxes:
             draw.rounded_rectangle(

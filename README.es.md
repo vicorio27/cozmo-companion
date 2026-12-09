@@ -146,7 +146,7 @@ Variables de entorno:
 pycozmo **no incluye TTS**: solo expone `play_audio(wav)` y `set_volume`. Este proyecto sintetiza la voz localmente y la manda al altavoz de Cozmo. En la UI puedes elegir:
 
 - **Voz**: cualquier voz instalada del sistema (en este equipo: Microsoft David, Zira, Sabina).
-- **Preset de personaje**: Normal, **Cozmo** (más agudo, toque robótico suave), Robot (modulación metálica), Grave, Ardilla.
+- **Preset de personaje**: Normal, **Cozmo** (más agudo, limpio), Robot (modulación metálica), Grave, Ardilla.
 - **Botón 🔊** para probarla al momento.
 
 El audio se cachea en `data/tts/` por texto + voz + preset.
