@@ -20,6 +20,7 @@ import hashlib
 import logging
 import math
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -419,6 +420,14 @@ def synthesize(
     """Return a playable WAV path with the spoken text, or None."""
     global _TTS_WARNED
     text = (text or "").strip()
+    # Emojis are fine in the chat log but TTS engines may read their names or
+    # choke on them. Remove them before synthesis.
+    text = re.sub(
+        r"[\U0001F000-\U0001FAFF\U00002600-\U000027BF\U00002190-\U000021FF"
+        r"\U0000FE00-\U0000FE0F\U0001F1E6-\U0001F1FF]+",
+        "",
+        text,
+    ).strip()
     if not text:
         return None
     preset = preset if preset in PRESETS else DEFAULT_PRESET

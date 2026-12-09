@@ -283,8 +283,8 @@ class OllamaClient:
             "stream": False,
             "options": options,
         }
-        # Qwen3 models spend the whole budget "thinking" unless disabled.
-        if "qwen3" in self.model.lower():
+        # Qwen models spend the whole budget "thinking" unless disabled.
+        if "qwen" in self.model.lower():
             payload["think"] = False
         data = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
