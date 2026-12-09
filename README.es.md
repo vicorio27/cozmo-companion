@@ -192,7 +192,9 @@ Cozmo usa una celda LiPo pequeña. La app reduce el consumo innecesario automát
 - **Porcentaje de batería** (estimado 3.4–4.2 V) en la barra superior, con píldora roja si está baja.
 - **Resolución de cámara**: `COZMO_CAMERA_RESOLUTION=qqvga` reduce ~4× el ancho de banda/energía de la cámara.
 
-Consejos prácticos: carga alrededor de 3.6–3.7 V, evita descargas profundas y el calor, no lo dejes cargando en un sitio caliente, usa `qqvga` si solo quieres echar un vistazo y guárdalo al ~50 % si no lo usas durante semanas. La cámara en streaming y las animaciones largas son lo que más gasta; las reglas de reposo y auto-apagado son las que más autonomía extra dan.
+Consejos prácticos: carga alrededor de 3.6-3.7 V, evita descargas profundas y el calor, no lo dejes cargando en un sitio caliente, usa `qqvga` si solo quieres echar un vistazo y guárdalo al ~50 % si no lo usas durante semanas. La cámara en streaming y las animaciones largas son lo que más gasta; las reglas de reposo y auto-apagado son las que más autonomía extra dan.
+
+**Medido en esta unidad** (firmware DEV 2458): idle conectado **0.012 V/min** (0.005 V/min tras el sag inicial), cámara en streaming **0.020 V/min** (~2× el idle). El LLM corre en el PC, así que no cuenta para el consumo del robot. La celda es de 2016 y marca ~3.94 V tras carga completa (una LiPo sana estaría en 4.1-4.2 V); si la autonomía sigue siendo corta, cambiar la batería es la palanca que queda.
 
 ## 🎮 Comandos de voz / texto
 

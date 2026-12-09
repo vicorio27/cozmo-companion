@@ -197,6 +197,8 @@ Cozmo uses a small LiPo cell. The app reduces unnecessary drain automatically:
 
 Practical tips: charge around 3.6–3.7 V, avoid deep discharges and heat, do not leave it charging in a hot place, prefer `qqvga` when you just need to check the view, and store it at ~50 % if unused for weeks. Camera streaming and long animations are the biggest drains; the idle and auto-off rules above are what give the most extra runtime.
 
+**Measured on this unit** (firmware DEV 2458): idle connected **0.012 V/min** (0.005 V/min after the initial sag), camera streaming **0.020 V/min** (~2× idle). The LLM runs on the PC, so it is not part of the robot's draw. The cell is from 2016 and reads ~3.94 V after a full charge (a healthy LiPo would be nearer 4.1–4.2 V); if runtime is still too short, a battery replacement is the remaining lever.
+
 ## 🎮 Voice / typed commands
 
 | Spanish | English | Action |
