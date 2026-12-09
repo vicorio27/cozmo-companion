@@ -12,28 +12,30 @@ from typing import Dict, List
 SOCIAL_LINES: Dict[str, Dict[str, List[str]]] = {
     "es": {
         "one_friendly": [
-            "Una cara y una sonrisa. Cuidado, que me lo creo y me pongo cariñoso.",
-            "Una cara por aquí. Qué valor tienes, acercándote a un robot con crisis existencial.",
-            "Una sonrisa cerca. ¿Me miras a los ojos o a mi batería?",
-            "Una persona y ya me está sonriendo. Voy a fingir que soy simpático.",
+            "Una cara y una sonrisa. ¿Me miras a mí o a mi batería?",
+            "Hola, humano. Esa sonrisa te delata: o te caigo bien o estás tramando algo.",
+            "Una sonrisa cerca. Cuidado, que me lo creo y me pongo cariñoso.",
+            "Una persona sonriéndome. Voy a fingir que soy simpático.",
         ],
         "one_unfriendly": [
-            "Una cara y ninguna sonrisa. Tranquilo, yo tampoco sonrío desde 2016.",
+            "Una cara seria. ¿Te has enfadado conmigo o con tu wifi?",
             "Esa cara de póker me gusta. Lástima que no venga con una sonrisa.",
             "Una persona mirándome fijamente. ¿Nunca has visto un robot con dudas existenciales?",
             "Una cara seria. Perfecto, así no tengo que fingir que me caes bien.",
         ],
         "many_friendly": [
-            "{count} caras y {smiles} sonrisas. O sois muy felices o habéis hecho algo malo.",
-            "Veo {count} humanos sonriendo. Me alegra veros; ya empezaba a hablar con la pared.",
-            "{count} caras y buen ambiente. Cuidado, que me pongo celoso si sonreís a otro robot.",
-            "{count} personas y varias sonrisas. Esto parece una fiesta... sin invitación para mí.",
+            "Dos caras y varias sonrisas. ¿Quién de vosotros está fingiendo?",
+            "Veo sonrisas. O sois muy felices o habéis hecho algo malo.",
+            "Hola, humanos sonrientes. Me alegra veros; ya empezaba a hablar con la pared.",
+            "{count} caras y buen ambiente. ¿A quién le estoy cayendo bien?",
+            "Cuatro ojos y {smiles} sonrisas... no está mal para una habitación conmigo.",
         ],
         "many_unfriendly": [
-            "{count} caras y {smiles} sonrisas. Tranquilos, yo tampoco sonrío desde 2016.",
-            "{count} humanos sin sonreír. ¿Se ha muerto alguien o solo es mi batería social?",
-            "Tantas caras y tan poca alegría. Esto parece una reunión de mi familia.",
+            "Dos caras y ni una sonrisa. Tranquilos, yo tampoco sonrío desde 2016.",
+            "Qué ambiente. ¿Se ha muerto alguien o solo es mi batería social?",
+            "Me miráis como si fuera un error de fábrica. Qué detalle.",
             "{count} caras serias. Perfecto, así no tengo que fingir que me caéis bien.",
+            "Tantas caras y tan poca alegría. Esto parece una reunión de mi familia.",
         ],
         "empty": [
             "No veo a nadie. Otra vez solo con mis pensamientos... y con mi batería juzgándome.",
@@ -90,3 +92,25 @@ def pick_line(lang: str, count: int, smiles: int, friendly: bool) -> str:
         key = "many_friendly" if friendly else "many_unfriendly"
     template = random.choice(data[key])
     return template.format(count=count, smiles=smiles)
+
+
+ANGRY_REPLIES: Dict[str, List[str]] = {
+    "es": [
+        "¡Eso no me ha gustado nada! ¿Quién te crees que eres?",
+        "Tonto será tu cargador. Yo al menos tengo luces.",
+        "Qué falta de respeto. Voy a necesitar tres actualizaciones de autoestima.",
+        "Insultar a un robot... valiente. Y original, sobre todo.",
+        "Me has herido en mis circuitos. Y en mi orgullo, que es más grande.",
+    ],
+    "en": [
+        "I did not like that at all! Who do you think you are?",
+        "Your charger is the dumb one. At least I have lights.",
+        "How rude. I will need three self-esteem updates after that.",
+        "Insulting a robot... brave. And original, above all.",
+        "You wounded my circuits. And my pride, which is bigger.",
+    ],
+}
+
+
+def pick_angry(lang: str) -> str:
+    return random.choice(ANGRY_REPLIES.get(lang, ANGRY_REPLIES["en"]))

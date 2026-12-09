@@ -42,7 +42,7 @@ VOLUME = max(0, min(65535, int(os.environ.get("COZMO_VOLUME", "60000"))))
 ANIM_TIMEOUT = 6.0
 
 # Battery saving: stop the 30 fps animation/audio stream when idle.
-ANIM_IDLE_SECS = float(os.environ.get("COZMO_ANIM_IDLE_SECS", "8") or 0)
+ANIM_IDLE_SECS = float(os.environ.get("COZMO_ANIM_IDLE_SECS", "3") or 0)
 
 # Camera resolution: qqvga (160x120) saves battery/bandwidth, qvga is 320x240.
 CAMERA_RESOLUTION = os.environ.get("COZMO_CAMERA_RESOLUTION", "qvga").strip().lower()
@@ -127,6 +127,7 @@ class Robot:
         self._speaking_until = 0.0
         self.last_spoken = ""
         self.last_spoken_at = 0.0
+        self._speech_cancel = threading.Event()
 
         # Backpack touch ("petting") edge detection.
         self._last_touch_raw: Optional[int] = None
@@ -459,6 +460,19 @@ class Robot:
             self._anim_active = False
         log.debug("Animation stream idle: disabled to save battery")
 
+    def stop_animation_stream(self) -> None:
+        """Immediately stop the 30 fps animation/audio stream after speech."""
+        with self._lock:
+            client = self._client
+        if client is None:
+            return
+        try:
+            client.enable_animations(False)
+        except Exception:  # noqa: BLE001
+            return
+        with self._lock:
+            self._anim_active = False
+
     def enter_low_power(self) -> None:
         """Disable the most power-hungry features to protect the battery."""
         client = self._get_client()
@@ -538,6 +552,19 @@ class Robot:
     # Speech / animations / lights
     # ------------------------------------------------------------------
 
+    def stop_speaking(self) -> None:
+        """Barge-in: cancel Cozmo's current speech/animation immediately."""
+        with self._lock:
+            client = self._client
+            self._speaking_until = 0.0
+            self.last_spoken_at = 0.0
+            self._speech_cancel.set()
+        if client is not None:
+            try:
+                client.anim_controller.cancel_anim()
+            except Exception:  # noqa: BLE001
+                pass
+
     def say(self, text: str) -> bool:
         """Speak text through Cozmo's speaker (blocks until speech ends).
 
@@ -552,6 +579,9 @@ class Robot:
         with self._lock:
             self.last_spoken = text
             self.last_spoken_at = time.time()
+            # Set the guard early: TTS synthesis itself takes 1-2 s, and the
+            # status loop / test must know Cozmo is about to speak.
+            self._speaking_until = time.time() + 30.0
         client = self._get_client()
         say_text = getattr(client, "say_text", None)
         if callable(say_text):
@@ -561,13 +591,14 @@ class Robot:
             say_text(text)
             time.sleep(duration)
             return True
-
         from .tts import synthesize, wav_duration
 
         path = synthesize(
             text, lang=self.tts_lang, voice=self.tts_voice, preset=self.tts_preset
         )
         if path is None:
+            with self._lock:
+                self._speaking_until = 0.0
             log.warning("No TTS audio generated for: %s", text[:60])
             if not self._tts_warned:
                 log.warning(
@@ -577,30 +608,48 @@ class Robot:
                 self._tts_warned = True
             return False
         duration = wav_duration(path)
+        if self._speech_cancel.is_set():
+            with self._lock:
+                self._speaking_until = 0.0
+            self._speech_cancel.clear()
+            log.info("Speech canceled during synthesis")
+            return False
         log.debug("TTS %.2f s -> %s", duration, text[:60])
         with self._lock:
             self._speaking_until = time.time() + duration + 1.0
         handler = None
         completed = False
+        canceled = False
         try:
             done = threading.Event()
+            self._speech_cancel.clear()
             self._wake_animations(client)
             handler = client.add_handler(
                 pycozmo.event.EvtAudioCompleted, lambda *_a: done.set(), one_shot=True
             )
             start = time.perf_counter()
             client.play_audio(str(path))
-            completed = done.wait(duration + 3.0)
+            deadline = time.time() + duration + 3.0
+            while not done.wait(0.1):
+                if self._speech_cancel.is_set():
+                    canceled = True
+                    log.info("Speech canceled by user (barge-in)")
+                    break
+                if time.time() >= deadline:
+                    break
+            completed = done.is_set() and not canceled
             elapsed = time.perf_counter() - start
             # A stale/early completion event must not let the next action cut
             # the phrase: always give the audio its full duration.
-            remaining = duration + 0.2 - elapsed
-            if remaining > 0:
-                time.sleep(remaining)
+            if not canceled:
+                remaining = duration + 0.2 - elapsed
+                if remaining > 0:
+                    time.sleep(remaining)
             log.debug(
-                "TTS wait %.2f s / %.2f s (completed=%s)", elapsed, duration, completed
+                "TTS wait %.2f s / %.2f s (completed=%s canceled=%s)",
+                elapsed, duration, completed, canceled,
             )
-            if not completed:
+            if not completed and not canceled:
                 log.warning(
                     "TTS completion timeout after %.1f s: %s", duration + 3.0, text[:60]
                 )
@@ -614,7 +663,8 @@ class Robot:
                     pass
             with self._lock:
                 self._last_anim_activity = time.time()
-                self._speaking_until = time.time() + 1.0
+                self._speaking_until = 0.0 if canceled else time.time() + 1.0
+            self._speech_cancel.clear()
         return completed
 
     def play_anim(self, name: str) -> bool:

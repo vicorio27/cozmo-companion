@@ -167,7 +167,7 @@ class EmotionState:
                 "boredom": round(self._boredom, 1),
             }
 
-    def set(self, emotion: str, reason: Optional[str] = None) -> bool:
+    def set(self, emotion: str, reason: Optional[str] = None, force: bool = False) -> bool:
         emotion = emotion.lower().strip()
         if emotion not in EMOTIONS:
             return False
@@ -177,7 +177,7 @@ class EmotionState:
             self._last_interaction = time.time()
             if reason:
                 self._boredom = max(0.0, self._boredom - 5)
-        if emotion != old and self._on_change:
+        if (emotion != old or force) and self._on_change:
             self._on_change(emotion, old)
         return True
 

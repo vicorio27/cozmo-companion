@@ -40,7 +40,12 @@ def faces_available() -> bool:
 class FaceDetector:
     """Detects faces in JPEG frames from Cozmo's camera."""
 
-    def __init__(self, scale_factor: float = 1.2, min_neighbors: int = 5) -> None:
+    def __init__(
+        self,
+        scale_factor: float = 1.2,
+        min_neighbors: int = 5,
+        min_size: Tuple[int, int] = (30, 30),
+    ) -> None:
         if not HAS_CV2:
             raise RuntimeError("opencv no está instalado (pip install opencv-python-headless)")
         cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
@@ -53,6 +58,7 @@ class FaceDetector:
             self._smile = None
         self._scale = scale_factor
         self._neighbors = min_neighbors
+        self._min_size = min_size
 
     def _decode(self, jpeg_bytes: bytes):
         frame = cv2.imdecode(np.frombuffer(jpeg_bytes, dtype=np.uint8), cv2.IMREAD_COLOR)
@@ -68,7 +74,7 @@ class FaceDetector:
             gray,
             scaleFactor=self._scale,
             minNeighbors=self._neighbors,
-            minSize=(30, 30),
+            minSize=self._min_size,
         )
         return sorted(
             ((int(x), int(y), int(w), int(h)) for x, y, w, h in faces),
@@ -98,6 +104,7 @@ class FaceDetector:
         if gray is None:
             return [], 0, (0, 0)
         boxes = self._detect_faces(gray)
+        boxes = [b for b in boxes if b[3] > 0 and 0.6 <= b[2] / b[3] <= 1.5]
         smiles = 0
         if self._smile is not None:
             for x, y, w, h in boxes:

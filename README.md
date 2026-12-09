@@ -23,8 +23,11 @@ Tested against a physical Cozmo (firmware **DEV 2458**, serial 211834892):
 - ✔️ **993 animations** loaded from the pycozmo asset bundle
 - ✔️ Offline TTS through Cozmo's speaker (WAV 22050 Hz/16-bit/mono → `play_audio`)
 - ✔️ Camera: photos saved and **live frames over the web WebSocket**
-- ✔️ Battery saver: animation stream turns **off after 8 s idle**, re-enables on speech, turns off again
+- ✔️ Battery saver: animation stream turns **off after 3 s idle**, re-enables on speech, turns off again
 - ✔️ Eye expressions and voice presets executed on the robot
+- ✔️ Social scan: detected a real face and smile, then spoke a personalized line (`photos/social_scan_last.jpg`)
+- ✔️ Voice conversation: PC mic → Spanish Vosk → LLM → emotion → speech, with barge-in and echo guard
+- ✔️ Fast model benchmark: LFM2-1.2B ~4–5 s per reply vs phi3 ~15 s cold on this CPU
 - ✔️ Physical event reactions implemented (pick-up, fall, cliff, charger, orientation, cube, petting)
 
 ## ✨ Features
@@ -37,7 +40,7 @@ Tested against a physical Cozmo (firmware **DEV 2458**, serial 211834892):
 - **Voice narration 🗣️** — before moving, Cozmo says what it is about to do: *"I'm raising my lift"*, *"Going forward"*, *"Looking down"*. Toggle with the **Narrate** button or `COZMO_NARRATE=0`.
 - **Local AI conversation** — Ollama with **8 bilingual personalities** (friendly, Ted, pirate, sage, roast, anime, depressed, baby). Uses `/api/chat` with real message history.
 - **Voice conversation with emotion 🎤** — speak into the **PC microphone** (Vosk): Cozmo sends it to the LLM, reads an emotion tag from the reply and changes lights/eyes **before** speaking. An echo guard ignores its own voice.
-- **Social scan 👀** — say *"Cozmo, mira a la gente"*: Cozmo looks around, detects **faces and smiles**, and either greets people or drops a dark, cheeky observation. `COZMO_SOCIAL_LLM=1` uses the LLM for more variety.
+- **Social scan 👀** — say *"Cozmo, mira a la gente"* (or *"busca caras"*, *"saluda"*): Cozmo says *"Looking for you…"*, detects **faces and smiles**, and either greets people or drops a dark, cheeky observation. It stops as soon as it finds a face. On the charger it **only moves its head** (no motor-heavy turns); off the charger it sweeps 360°. `COZMO_SOCIAL_LLM=1` uses the LLM for more variety.
 - **Offline voice commands** — Vosk + push-to-talk from the web. ES/EN parser: *"cozmo forward 2"*, *"dance"*, *"lights red"*, *"say hello"*. Anything that is not a command goes to the LLM.
 - **Emotional system** — 8 emotions (happy, sad, curious, excited, tired, bored, scared, **angry/indignant**) driving lights, eyes, animations and the LLM prompt. Gets bored if ignored and wakes up when you interact.
 - **Autonomous pet mode 🐾** — when idle, Cozmo acts on its own according to mood: explores, dances, asks for attention, rests. It never interrupts an active user.
@@ -132,9 +135,9 @@ Environment variables:
 | `COZMO_NARRATE` | `1` | Speak actions (`0` disables) |
 | `COZMO_TTS_VOICE` | auto by language | Exact TTS voice name |
 | `COZMO_TTS_PRESET` | `cozmo` | `normal`, `cozmo`, `robot`, `deep`, `chipmunk` |
-| `COZMO_ANIM_IDLE_SECS` | `8` | Disable the 30 fps animation stream after idle (`0` off) |
+| `COZMO_ANIM_IDLE_SECS` | `3` | Disable the 30 fps animation stream after idle (`0` off) |
 | `COZMO_CAMERA_RESOLUTION` | `qvga` | `qqvga` (160×120, saves battery), `qvga` (320×240), `cvga`, `vga` |
-| `COZMO_IDLE_DISCONNECT_MIN` | `15` | Disconnect after N min with no browser clients (`0` off) |
+| `COZMO_IDLE_DISCONNECT_MIN` | `10` | Disconnect after N min with no browser clients (`0` off) |
 | `COZMO_TOUCH_THRESHOLD` | `3000` | Backpack touch sensitivity (`0` disables petting) |
 | `COZMO_SOCIAL_LLM` | `0` | Use the LLM for social-scan lines (slower, more varied) |
 
@@ -160,14 +163,34 @@ Cozmo's face is a **128×64 monochrome blue OLED** (interlaced to 128×32) and t
 
 Available expressions: auto, neutral, happy, angry, sad, sleepy, heart, wink, dizzy, surprised, confused, smug, scared, focused, excited.
 
+## ⚡ Faster local model (recommended)
+
+The default `phi3` model can take ~15 s on a 4-core CPU. **LiquidAI LFM2-1.2B** (1.2B, edge, Spanish support, ~700 MB Q4_K_M) answers in **4–5 s**:
+
+```powershell
+New-Item -ItemType Directory -Force models | Out-Null
+curl.exe -L -o models\LFM2-1.2B-Q4_K_M.gguf `
+  https://huggingface.co/LiquidAI/LFM2-1.2B-GGUF/resolve/main/LFM2-1.2B-Q4_K_M.gguf
+@"
+FROM ./LFM2-1.2B-Q4_K_M.gguf
+"@ | Set-Content models\LFM2.Modelfile
+ollama create lfm2-1.2b -f models\LFM2.Modelfile
+python run.py --ollama-model lfm2-1.2b
+```
+
+Or set `COZMO_OLLAMA_MODEL=lfm2-1.2b`. Trade-off: phi3 writes slightly better jokes; LFM2 is much faster and still speaks Spanish. Social and indignant lines are curated, so they do not depend on the LLM.
+
 ## 🔋 Battery care
 
 Cozmo uses a small LiPo cell. The app reduces unnecessary drain automatically:
 
-- **Camera auto-off**: if nobody has the web panel open for 15 s (and no recording or face detection is active), the camera is turned off.
-- **Animation stream idle-off**: pycozmo normally sends display/audio packets at 30 fps forever. After 8 s without speech or animations, the stream is disabled; it re-enables automatically on demand.
+- **Camera auto-off**: if nobody has the web panel open for 8 s (and no recording or face detection is active), the camera is turned off.
+- **Animation stream idle-off**: pycozmo normally sends display/audio packets at 30 fps forever. After 3 s without speech or animations, the stream is disabled; it re-enables automatically on demand.
 - **Procedural face generator disabled**: we do not need the synthetic face; this avoids extra CPU/display traffic.
-- **Auto-disconnect**: with no browser clients, no pet mode, no recording and no wake-word for **15 min**, the connection is closed so the robot can sleep (`COZMO_IDLE_DISCONNECT_MIN`).
+- **Auto-disconnect**: with no browser clients, no pet mode, no recording and no wake-word for **10 min**, the connection is closed so the robot can sleep (`COZMO_IDLE_DISCONNECT_MIN`).
+- **Battery log**: every 30 s the app appends voltage, percentage, charging state, camera, animation stream, emotion and client count to `data/battery_log.csv`. Use it to see which activity matches each drop.
+- **The LLM is not the robot's battery**: Ollama runs on the PC; Cozmo only waits while it thinks. The real robot drains are the camera, the 30 fps display/audio stream, WiFi and motor turns.
+- **No heavy turns on the charger**: the charger does not always supply motor peaks, so a 360° scan while docked can *discharge* the battery. The social scan is head-only on the charger for exactly this reason.
 - **Low-battery protection**: below **3.5 V** it disables camera/animations, stops pet mode, lowers the head and turns lights off. A spoken warning appears below 3.6 V.
 - **Battery percentage** (3.4–4.2 V estimate) in the top bar, with a red low-battery pill.
 - **Camera resolution**: `COZMO_CAMERA_RESOLUTION=qqvga` cuts camera bandwidth/energy by ~4×.
@@ -184,6 +207,7 @@ Practical tips: charge around 3.6–3.7 V, avoid deep discharges and heat, do no
 | `baila` | `dance` | Dance |
 | `mira` / `explora` | `look around` | Look around |
 | `mira a la gente` | `look at people` | Scan faces/smiles and greet or roast |
+| `sal del cargador` | `leave the charger` | Explain it cannot leave the dock alone |
 | `foto` | `photo` | Take a photo |
 | `di hola mundo` | `say hello` | Speak (TTS) |
 | `luces rojas` | `lights red` | Change lights |
@@ -240,6 +264,8 @@ cozmo-companion/
 | Speech is cut off / too fast | Choose the **Normal** voice preset or a slower voice |
 | No reaction to pick-up/edge | Some events depend on firmware; enable DEBUG logs |
 | Petting is not detected | The backpack sensor is hardware v1.5+; tune `COZMO_TOUCH_THRESHOLD` or set `0` |
+| Battery drains even on the base | Check/clean the charger contacts and seat it properly: `data/battery_log.csv` shows `on_charger=0` when there is no contact. The LLM runs on the PC, not on Cozmo |
+| I want to measure drain | Leave `data/battery_log.csv` running; it records voltage, camera, stream and emotion every 30 s |
 | Lift position looked wrong | Firmware 2458 reports the lift angle in radians in the `lift_height_mm` field; the wrapper detects and converts it |
 | Broken emojis in the Windows console | Already handled: `run.py` reconfigures stdout to UTF-8 |
 | Imprecise turns | Calibrate `TURN_DEG_PER_SEC = 130` in `robot.py` |

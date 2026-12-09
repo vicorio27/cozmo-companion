@@ -35,7 +35,7 @@ from .perception import FaceDetector, faces_available, turn_angle_for_face
 from .pet_mode import PetMode
 from .recorder import VideoRecorder
 from .robot import Robot
-from .social import pick_line
+from .social import pick_angry, pick_line
 from .stt import VoskListener, stt_available
 from .tts import list_voices, preset_list, tts_available
 
@@ -96,8 +96,8 @@ LOG_STRINGS = {
         "evt_put_down_say": "¡Uf, tierra firme!",
         "evt_falling": "¡Me estoy cayendo! 😱",
         "evt_cliff": "¡Borde detectado! Retrocedo. ⚠️",
-        "evt_charging_start": "En el cargador: toca recargar 🔌",
-        "evt_charging_say": "Voy a cargar, no me molestes",
+        "evt_charging_start": "En el cargador: cargando 🔌",
+        "evt_charging_say": "Estoy cargando, pero puedo hablar",
         "evt_charged": "Batería cargada, ¡despierto! ⚡",
         "evt_charged_say": "¡Batería lista! ¿Qué jugamos?",
         "evt_upside_down": "¡Estoy del revés! Ayúdame 🙃",
@@ -111,6 +111,11 @@ LOG_STRINGS = {
             "Batería crítica: apago cámara y animaciones para protegerla. "
             "Ponme a cargar 🔋"
         ),
+        "social_search": "Buscándote... ¡hey, estoy buscándote! ¿Dónde estás?",
+        "cant_leave_charger": (
+            "No puedo salir del cargador yo solo; sácame tú y seguimos."
+        ),
+        "already_off_charger": "Ya estoy fuera del cargador.",
         "anim_assets_missing": (
             "Animaciones desactivadas: faltan los recursos de pycozmo. "
             "Ejecuta: pycozmo_resources.py download"
@@ -165,8 +170,8 @@ LOG_STRINGS = {
         "evt_put_down_say": "Ah, solid ground!",
         "evt_falling": "I'm falling! 😱",
         "evt_cliff": "Edge detected! Backing up. ⚠️",
-        "evt_charging_start": "On the charger: time to recharge 🔌",
-        "evt_charging_say": "Charging up, do not disturb",
+        "evt_charging_start": "On the charger: charging 🔌",
+        "evt_charging_say": "I'm charging, but I can still talk",
         "evt_charged": "Battery charged, I'm awake! ⚡",
         "evt_charged_say": "Battery full! What are we playing?",
         "evt_upside_down": "I'm upside down! Help 🙃",
@@ -180,6 +185,11 @@ LOG_STRINGS = {
             "Battery critical: turning off camera and animations to protect it. "
             "Please charge me 🔋"
         ),
+        "social_search": "Looking for you... hey, I'm looking for you! Where are you?",
+        "cant_leave_charger": (
+            "I cannot get off the charger by myself; take me off and we'll continue."
+        ),
+        "already_off_charger": "I'm already off the charger.",
         "anim_assets_missing": (
             "Animations disabled: pycozmo resources are missing. "
             "Run: pycozmo_resources.py download"
@@ -224,11 +234,11 @@ LOW_BATTERY_CRITICAL = 3.5  # volts: disable camera/animations to protect the Li
 LOW_BATTERY_INTERVAL = 180.0  # seconds between spoken warnings
 
 # Battery saving: turn the camera off when nobody is watching it.
-CAMERA_NO_VIEWER_SECS = 15.0
+CAMERA_NO_VIEWER_SECS = 8.0
 
 # Battery saving: disconnect after this many minutes with no browser clients.
 # 0 disables it. Pet mode, recording and wake-word listening keep it alive.
-IDLE_DISCONNECT_MIN = float(os.environ.get("COZMO_IDLE_DISCONNECT_MIN", "15") or 0)
+IDLE_DISCONNECT_MIN = float(os.environ.get("COZMO_IDLE_DISCONNECT_MIN", "10") or 0)
 
 
 WAKE_WORDS = ("cozmo", "cosmo")
@@ -257,6 +267,9 @@ class Hub:
         self._last_narrate = {}
         self._no_clients_since = None
         self._low_battery_mode = False
+        self._social_active = False
+        self._pending_speech = 0
+        self._last_battery_log = 0.0
         self.emotions = EmotionState(on_change=self._on_emotion_change)
         self.llm = OllamaClient(config.ollama_url, config.ollama_model)
         self.memory = Memory(config.data_dir / "companion.db")
@@ -288,6 +301,14 @@ class Hub:
         self._face_present = False
         self._face_absent_checks = 0
         self._face_task = None
+        self._social_detector = None
+        if self._faces_available:
+            try:
+                self._social_detector = FaceDetector(
+                    scale_factor=1.1, min_neighbors=3, min_size=(20, 20)
+                )
+            except RuntimeError:
+                self._social_detector = self._face_detector
 
         self._llm_ok = False
         self._llm_checked = 0.0
@@ -391,6 +412,7 @@ class Hub:
             "personality_display": self.llm.personality_display(self.lang),
             "personalities": self.llm.list_personalities(self.lang),
             "telemetry": self.robot.telemetry(),
+            "speaking": self.robot.is_speaking or self._pending_speech > 0,
             "animations_loaded": self.robot.animations_loaded,
             "anim_count": self.robot.animation_count,
             "tts_available": tts_available(),
@@ -429,6 +451,15 @@ class Hub:
         self._run_coro(self._handle_robot_event(name, value))
 
     async def _handle_robot_event(self, name: str, value: object) -> None:
+        # During the social scan, charger/cliff/orientation events are caused
+        # by the scan itself (turning on the dock). Do not let them change the
+        # mood or queue speech; only the cliff stop is kept for safety.
+        if self._social_active and name in (
+            "cliff", "picked_up", "orientation", "on_charger"
+        ):
+            if name == "cliff" and value:
+                self.robot.submit(self._safe(self.robot.stop_all_motors))
+            return
         now = time.time()
         cooldown = EVENT_COOLDOWNS.get(name, 2.0)
         if now - self._event_last.get(name, 0.0) < cooldown:
@@ -471,12 +502,10 @@ class Hub:
 
         if name == "on_charger":
             if value:
-                self.emotions.set("tired", reason="charging")
+                # Keep Cozmo awake and responsive while docked: no head/lift
+                # drop and no lights-off, just a friendly charging note.
                 await self.log_to_ui(self.t("evt_charging_start"), "ok")
                 r.submit(self._safe(r.say, self.t("evt_charging_say")))
-                r.submit(self._safe(r.move_lift, 0.0))
-                r.submit(self._safe(r.move_head, 0.0))
-                r.submit(self._safe(r.lights_off))
             else:
                 self.emotions.set("happy", reason="charged")
                 await self.log_to_ui(self.t("evt_charged"), "ok")
@@ -517,12 +546,24 @@ class Hub:
         self.emotions.interact()
         self.emotions.detect_from_text(text)
         pre_emotion = self.emotions.get()
-        history = self.memory.conversation_messages(turns=6)
+        history = self.memory.conversation_messages(turns=4)
         self.memory.add(KIND_USER, text, lang=self.lang, emotion=self.emotions.get())
+        # Insults get an immediate, reliable indignant comeback instead of a
+        # slow LLM round-trip.
+        if pre_emotion == "angry":
+            reply = pick_angry(self.lang)
+            self.emotions.set("angry", reason="user insult")
+            self.memory.add(KIND_COZMO, reply, lang=self.lang, emotion="angry")
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": reply})
+            if speak and self.robot.connected:
+                self._speak_async(reply)
+            return
         if not self.llm_ok():
             await self.log_to_ui(self.t("llm_down"), "warn")
             return
         loop = asyncio.get_running_loop()
+        await self.log_to_ui("🤔 Pensando...", "info")
+        llm_started = time.perf_counter()
         try:
             tag_emotion, reply = await loop.run_in_executor(
                 None,
@@ -537,6 +578,7 @@ class Hub:
         except RuntimeError as e:
             await self.log_to_ui(str(e), "error")
             return
+        log.debug("LLM reply in %.1f s", time.perf_counter() - llm_started)
         reply = (reply or "").strip()
         # Express the emotion of the reply (or infer it from its words) before
         # speaking, so lights/eyes match what Cozmo is about to say. If the
@@ -546,8 +588,6 @@ class Hub:
                 self.emotions.set("angry", reason="user insult")
             else:
                 self.emotions.set(tag_emotion, reason="llm reply")
-        elif reply:
-            self.emotions.detect_from_text(reply)
         if not reply:
             log.warning("LLM returned an empty reply; using fallback")
             if (
@@ -569,16 +609,7 @@ class Hub:
         self.memory.add(KIND_COZMO, reply, lang=self.lang, emotion=self.emotions.get())
         await self.broadcast({"type": "chat", "role": "cozmo", "text": reply})
         if speak and self.robot.connected:
-            animation = self.emotions.animation()
-
-            def speak_and_emote() -> None:
-                self.robot.say(reply)
-                # Body expression after the line, at most once every 20 s.
-                if time.time() - self._last_emotion_anim >= 20.0:
-                    self._last_emotion_anim = time.time()
-                    self.robot.play_anim(animation)
-
-            self.robot.submit(self._safe(speak_and_emote))
+            self._speak_async(reply)
 
     async def social_scan(self) -> None:
         """Look around, detect faces/smiles, then greet or roast the room."""
@@ -589,6 +620,14 @@ class Hub:
         await self.log_to_ui("👀 Escaneando la habitación...", "info")
         self.emotions.set("curious", reason="social scan")
         was_camera = r.camera_enabled
+        telemetry = r.telemetry()
+        on_charger = bool(telemetry.get("on_charger"))
+        prev_head_deg = telemetry.get("head_deg")
+        prev_head = (
+            0.5
+            if prev_head_deg is None
+            else max(0.0, min(1.0, (float(prev_head_deg) + 25.0) / 69.5))
+        )
 
         def wait_frame(timeout: float = 4.0):
             deadline = time.time() + timeout
@@ -599,44 +638,125 @@ class Hub:
                 time.sleep(0.1)
             return None
 
-        def analyze(data):
-            if not data or not self._face_detector:
-                return [], 0, 0
-            if hasattr(self._face_detector, "detect_jpeg_with_smiles"):
-                faces, smiles, (width, _h) = self._face_detector.detect_jpeg_with_smiles(data)
-                return faces, smiles, width
-            faces, (width, _h) = self._face_detector.detect_jpeg(data)
-            return faces, 0, width
+        detector = self._face_detector
 
-        best = ([], 0, 0)
+        def analyze(data):
+            if not data or not detector:
+                return [], 0, 0, data
+            if hasattr(detector, "detect_jpeg_with_smiles"):
+                faces, smiles, (width, _h) = detector.detect_jpeg_with_smiles(data)
+                return faces, smiles, width, data
+            faces, (width, _h) = detector.detect_jpeg(data)
+            return faces, 0, width, data
+
+        best = ([], 0, 0, None)
+        self._social_active = True
         try:
-            if not was_camera:
-                await loop.run_in_executor(None, r.set_camera, True)
-            data = await loop.run_in_executor(None, wait_frame, 4.0)
-            best = await loop.run_in_executor(None, analyze, data)
-            # Scan left/right to catch people outside the initial frame.
-            for angle in (30.0, -60.0, 30.0):
+            # Cozmo's default head angle points at the table; look up first.
+            try:
                 await loop.run_in_executor(
-                    None, lambda a=angle: r.submit(r.turn, a).result(timeout=10)
+                    None, lambda: r.submit(r.move_head, 0.8).result(timeout=10)
                 )
                 await asyncio.sleep(0.4)
-                data = await loop.run_in_executor(None, wait_frame, 2.0)
-                faces, smiles, width = await loop.run_in_executor(None, analyze, data)
-                if len(faces) > len(best[0]) or (
-                    len(faces) == len(best[0]) and smiles > best[1]
-                ):
-                    best = (faces, smiles, width)
+            except Exception:  # noqa: BLE001
+                pass
+            if not was_camera:
+                await loop.run_in_executor(None, r.set_camera, True)
+            self._speak_async(self.t("social_search"))
 
-            faces, smiles, width = best
+            if on_charger:
+                # No body turns while docked: the motor peak can outrun the
+                # charger and drain the battery. Search with the head only.
+                for head in (0.6, 0.75, 0.9):
+                    await loop.run_in_executor(
+                        None, lambda h=head: r.submit(r.move_head, h).result(timeout=10)
+                    )
+                    await asyncio.sleep(0.35)
+                    data = await loop.run_in_executor(None, wait_frame, 2.0)
+                    faces, smiles, width, frame = await loop.run_in_executor(
+                        None, analyze, data
+                    )
+                    if len(faces) > len(best[0]) or (
+                        len(faces) == len(best[0]) and smiles > best[1]
+                    ):
+                        best = (faces, smiles, width, frame)
+                    if best[0]:
+                        break
+            else:
+                # Free to turn: two full 360° passes at different head heights.
+                for head in (0.65, 0.8):
+                    await loop.run_in_executor(
+                        None, lambda h=head: r.submit(r.move_head, h).result(timeout=10)
+                    )
+                    await asyncio.sleep(0.3)
+                    data = await loop.run_in_executor(None, wait_frame, 2.0)
+                    faces, smiles, width, frame = await loop.run_in_executor(
+                        None, analyze, data
+                    )
+                    if len(faces) > len(best[0]) or (
+                        len(faces) == len(best[0]) and smiles > best[1]
+                    ):
+                        best = (faces, smiles, width, frame)
+                    if best[0]:
+                        break
+                    for _ in range(12):
+                        await loop.run_in_executor(
+                            None, lambda: r.submit(r.turn, 30.0).result(timeout=10)
+                        )
+                        await asyncio.sleep(0.3)
+                        data = await loop.run_in_executor(None, wait_frame, 2.0)
+                        faces, smiles, width, frame = await loop.run_in_executor(
+                            None, analyze, data
+                        )
+                        if len(faces) > len(best[0]) or (
+                            len(faces) == len(best[0]) and smiles > best[1]
+                        ):
+                            best = (faces, smiles, width, frame)
+                        if best[0]:
+                            break
+                    if best[0]:
+                        break
+
+            if best[0] and not on_charger:
+                # Center the largest face so Cozmo actually looks at them.
+                angle = turn_angle_for_face(best[0][0], best[2])
+                if angle:
+                    await loop.run_in_executor(
+                        None, lambda a=angle: r.submit(r.turn, a).result(timeout=10)
+                    )
+                    await asyncio.sleep(0.3)
+                    data = await loop.run_in_executor(None, wait_frame, 2.0)
+                    recentered = await loop.run_in_executor(None, analyze, data)
+                    if recentered[0]:
+                        best = recentered
+
+            faces, smiles, width, best_frame = best
             count = len(faces)
             max_ratio = (max(f[2] for f in faces) / width) if (faces and width) else 0.0
+            log.info(
+                "Social scan: faces=%d smiles=%d width=%d ratio=%.2f",
+                count, smiles, width, max_ratio,
+            )
+            if best_frame:
+                try:
+                    self.config.photos_dir.mkdir(parents=True, exist_ok=True)
+                    (self.config.photos_dir / "social_scan_last.jpg").write_bytes(best_frame)
+                except Exception:  # noqa: BLE001
+                    pass
             friendly = bool(count and (smiles > 0 or max_ratio > 0.22))
             context = (
                 f"Personas detectadas: {count}. Sonrisas detectadas: {smiles}. "
                 f"La cara más grande ocupa {max_ratio * 100:.0f}% del ancho. "
                 f"¿Parecen agradables? {'sí' if friendly else 'no'}"
             )
-            line = pick_line(self.lang, count, smiles, friendly)
+            if on_charger and count == 0:
+                line = (
+                    "Estoy atado al cargador; ponte delante de mí y hablamos."
+                    if self.lang == "es"
+                    else "I am stuck on the charger; stand in front of me and let's talk."
+                )
+            else:
+                line = pick_line(self.lang, count, smiles, friendly)
             if os.environ.get("COZMO_SOCIAL_LLM", "0") == "1" and self.llm_ok():
                 try:
                     candidate = await loop.run_in_executor(
@@ -647,16 +767,24 @@ class Hub:
                 except Exception as e:  # noqa: BLE001
                     log.warning("Social LLM failed, using curated line: %s", e)
             if friendly:
-                self.emotions.set("happy", reason="social scan")
+                self.emotions.set("happy", reason="social scan", force=True)
             elif count:
-                self.emotions.set("bored", reason="social scan")
+                self.emotions.set("bored", reason="social scan", force=True)
             else:
-                self.emotions.set("sad", reason="social scan")
+                self.emotions.set("sad", reason="social scan", force=True)
             await self.log_to_ui(f"👀 {line}", "ok")
             self.memory.add(KIND_COZMO, line, lang=self.lang, emotion=self.emotions.get())
             await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
-            r.submit(self._safe(r.say, line))
+            self._speak_async(line)
         finally:
+            self._social_active = False
+            try:
+                restore_head = 0.5 if on_charger else prev_head
+                await loop.run_in_executor(
+                    None, lambda: r.submit(r.move_head, restore_head).result(timeout=10)
+                )
+            except Exception:  # noqa: BLE001
+                pass
             if not was_camera:
                 try:
                     await loop.run_in_executor(None, r.set_camera, False)
@@ -740,7 +868,23 @@ class Hub:
         self._last_narrate[key] = now
         phrase = self.t(key)
         if phrase:
-            self.robot.submit(self._safe(self.robot.say, phrase))
+            self._speak_async(phrase)
+
+    def _speak_async(self, text: str) -> None:
+        """Queue speech and keep the status 'speaking' flag true while pending."""
+        if not self.robot.connected or not (text or "").strip():
+            return
+        self._pending_speech += 1
+
+        def task() -> None:
+            try:
+                self.robot.say(text)
+            finally:
+                self._pending_speech = max(0, self._pending_speech - 1)
+                if self._pending_speech == 0:
+                    self.robot.stop_animation_stream()
+
+        self.robot.submit(self._safe(task))
 
     async def execute_command(self, cmd: Command) -> None:
         self.emotions.interact()
@@ -794,6 +938,13 @@ class Hub:
             r.submit(self._safe(r.look_around))
         elif cmd.action == "social":
             asyncio.create_task(self.social_scan())
+        elif cmd.action == "leave_charger":
+            telemetry = r.telemetry()
+            if telemetry.get("on_charger"):
+                self.emotions.set("curious", reason="asked to leave")
+                self._speak_async(self.t("cant_leave_charger"))
+            else:
+                self._speak_async(self.t("already_off_charger"))
         elif cmd.action == "lift_up":
             self._narrate_action("narr_lift_up")
             r.submit(self._safe(r.move_lift, 1.0))
@@ -1020,6 +1171,9 @@ class Hub:
             self.broadcast_ts({"type": "log", "level": "warn", "message": self.t("wake_busy")})
             return
         if enabled:
+            # Barge-in only when Cozmo is actually speaking or has speech queued.
+            if self.robot.is_speaking or self._pending_speech > 0:
+                self.robot.stop_speaking()
             self.stt.start_listening()
         else:
             self.stt.stop_listening()
@@ -1089,7 +1243,14 @@ class Hub:
                 await self.log_to_ui(self.t("anim_assets_missing"), "warn")
             if not tts_available():
                 await self.log_to_ui(self.t("tts_unavailable"), "warn")
-            self.emotions.set("happy", reason="connected")
+            self.emotions.set("happy", reason="connected", force=True)
+            # Reset physical state from a previous session (e.g. head left up
+            # or red lights after a scare/social scan).
+            self.robot.submit(self._safe(self.robot.set_lights, self.emotions.color()))
+            self.robot.submit(
+                self._safe(self.robot.set_face, EMOTION_FACE.get("happy", "happy"))
+            )
+            self.robot.submit(self._safe(self.robot.move_head, 0.5))
         else:
             await self.log_to_ui(f"{self.t('connect_failed')} ({message})", "error")
         await self.broadcast(self.status())
@@ -1109,7 +1270,7 @@ class Hub:
                 elif self.robot.camera_enabled:
                     keep_faces = bool(self.faces_enabled and self._face_detector)
                     keep_recording = self.recorder.recording
-                    if not self.clients and not keep_faces and not keep_recording:
+                    if not self.clients and not keep_faces and not keep_recording and not self._social_active:
                         # Nobody is watching: turn the camera off to save battery.
                         if no_viewers_since is None:
                             no_viewers_since = time.time()
@@ -1177,8 +1338,45 @@ class Hub:
                 log.exception("status loop error")
             await asyncio.sleep(self.config.status_interval)
 
+    def _log_battery(self) -> None:
+        """Append a battery/activity sample to data/battery_log.csv every 30 s."""
+        now = time.time()
+        if now - self._last_battery_log < 30.0:
+            return
+        self._last_battery_log = now
+        if not self.robot.connected:
+            return
+        voltage = self.robot.battery_voltage()
+        if voltage is None:
+            return
+        telemetry = self.robot.telemetry()
+        row = [
+            time.strftime("%Y-%m-%d %H:%M:%S"),
+            f"{voltage:.2f}",
+            self.robot.battery_percent(),
+            int(bool(telemetry.get("on_charger"))),
+            int(bool(telemetry.get("charging"))),
+            int(self.robot.camera_enabled),
+            int(bool(getattr(self.robot, "_anim_active", False))),
+            self.emotions.get(),
+            len(self.clients),
+        ]
+        path = self.config.data_dir / "battery_log.csv"
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            new = not path.exists()
+            with open(path, "a", encoding="utf-8") as fh:
+                if new:
+                    fh.write(
+                        "ts,voltage,pct,on_charger,charging,camera,anim,emotion,clients\n"
+                    )
+                fh.write(",".join(str(value) for value in row) + "\n")
+        except OSError:
+            pass
+
     async def _maybe_warn_low_battery(self) -> None:
         """Warn on low battery and protect the LiPo when it is critical."""
+        self._log_battery()
         if not self.robot.connected:
             self._low_battery_mode = False
             return

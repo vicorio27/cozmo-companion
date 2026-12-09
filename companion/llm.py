@@ -142,6 +142,8 @@ RULES:
 def clean_response(text: str) -> str:
     """Remove surrounding quotes and cut off trailing hallucinated sections."""
     text = text.strip()
+    # Remove bracketed stage directions / stray tags such as "[tonta]".
+    text = re.sub(r"\[[^\]]{1,24}\]", "", text).strip()
     for delimiter in ("\n\n", "---", "User:", "Assistant:", "Instructions", "##"):
         if delimiter in text:
             text = text.split(delimiter, 1)[0]
@@ -225,6 +227,9 @@ class OllamaClient:
                 "num_predict": max_tokens,
             },
         }
+        # Qwen3 models spend the whole budget "thinking" unless disabled.
+        if "qwen3" in self.model.lower():
+            payload["think"] = False
         data = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
             self.base_url + "/api/chat",
