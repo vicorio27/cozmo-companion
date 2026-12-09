@@ -110,9 +110,10 @@ class PetMode:
         """Pick a mood-appropriate action and queue it on the robot thread."""
         emotion = self._emotions.get()
         phrases = PHRASES.get(emotion, {}).get(self.lang) or PHRASES.get(emotion, {}).get("en", [])
+        phrase = random.choice(phrases) if phrases else None
 
         def say_phrase() -> None:
-            self._robot.say(random.choice(phrases))
+            self._robot.say(phrase)
 
         options = []
         if emotion == "bored":
@@ -121,24 +122,24 @@ class PetMode:
                 ("pide atención", self._safe_anim("anim_bored_01")),
                 ("baila para llamar la atención", self._robot.dance),
             ]
-            if phrases:
-                options.append((f"dice «{random.choice(phrases)}»", say_phrase))
+            if phrase:
+                options.append((f"dice «{phrase}»", say_phrase))
         elif emotion == "curious":
             options = [
                 ("explora los alrededores", self._robot.look_around),
                 ("mira a un lado", lambda: self._robot.turn(random.uniform(20, 60))),
                 ("mira al otro lado", lambda: self._robot.turn(-random.uniform(20, 60))),
             ]
-            if phrases:
-                options.append((f"dice «{random.choice(phrases)}»", say_phrase))
+            if phrase:
+                options.append((f"dice «{phrase}»", say_phrase))
         elif emotion in ("happy", "excited"):
             options = [
                 ("baila de alegría", self._robot.dance),
                 ("hace una animación", self._safe_anim("anim_pounce_success_01")),
                 ("da un paseo corto", lambda: self._robot.drive(80.0, 80.0, 1.0)),
             ]
-            if phrases:
-                options.append((f"dice «{random.choice(phrases)}»", say_phrase))
+            if phrase:
+                options.append((f"dice «{phrase}»", say_phrase))
         elif emotion == "tired":
             options = [
                 ("baja la cabeza para descansar", self._rest_pose),
@@ -149,8 +150,8 @@ class PetMode:
                 ("baja la cabeza", lambda: self._robot.move_head(0.1)),
                 (None, None),
             ]
-            if phrases:
-                options.append((f"dice «{random.choice(phrases)}»", say_phrase))
+            if phrase:
+                options.append((f"dice «{phrase}»", say_phrase))
         elif emotion == "scared":
             options = [
                 ("retrocede con cuidado", lambda: self._robot.drive(-60.0, -60.0, 0.5)),

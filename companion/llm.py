@@ -190,25 +190,44 @@ class OllamaClient:
         self,
         user_text: str,
         emotion_modifier: Optional[str] = None,
+        history: Optional[list] = None,
         context: Optional[str] = None,
         timeout: int = 60,
         max_tokens: int = 80,
+        lang: str = "es",
     ) -> str:
-        """Send text to Ollama and return the cleaned response."""
+        """Send text to Ollama's chat endpoint and return the cleaned reply.
+
+        `history` is a list of {"role": "user"|"assistant", "content": str}
+        dicts, which produces a proper multi-turn conversation. The fallback
+        `context` string is appended to the system prompt for callers that
+        still provide pre-formatted history.
+        """
+        messages = [
+            {
+                "role": "system",
+                "content": self.build_system_prompt(emotion_modifier, context),
+            }
+        ]
+        for item in history or []:
+            role = item.get("role")
+            content = (item.get("content") or "").strip()
+            if role in ("user", "assistant") and content:
+                messages.append({"role": role, "content": content})
+        messages.append({"role": "user", "content": user_text})
+
         payload = {
             "model": self.model,
-            "prompt": user_text,
-            "system": self.build_system_prompt(emotion_modifier, context),
+            "messages": messages,
             "stream": False,
             "options": {
                 "temperature": 0.9,
                 "num_predict": max_tokens,
-                "stop": ["\n\n", "---", "User:", "Assistant:", "Instructions"],
             },
         }
         data = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
-            self.base_url + "/api/generate",
+            self.base_url + "/api/chat",
             data=data,
             headers={"Content-Type": "application/json"},
             method="POST",
@@ -216,9 +235,15 @@ class OllamaClient:
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 result = json.loads(resp.read().decode("utf-8"))
-                return clean_response(result.get("response", ""))
+                message = result.get("message") or {}
+                return clean_response(message.get("content", ""))
         except urllib.error.URLError as e:
             log.warning("Ollama unreachable at %s: %s", self.base_url, e)
+            if lang == "en":
+                raise RuntimeError(
+                    "Could not reach Ollama. Install it from https://ollama.com "
+                    f"and run: ollama pull {self.model}"
+                ) from e
             raise RuntimeError(
                 "No se pudo conectar con Ollama. Instálalo desde https://ollama.com "
                 f"y ejecuta: ollama pull {self.model}"

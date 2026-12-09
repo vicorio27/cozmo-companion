@@ -2,151 +2,209 @@
 
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![License](https://img.shields.io/badge/license-GPLv3-green)
-![Status](https://img.shields.io/badge/status-verificado%20%E2%9C%93-brightgreen)
+![Status](https://img.shields.io/badge/hardware-verified%20%E2%9C%93-brightgreen)
+![Made in Colombia](https://img.shields.io/badge/made%20in-Colombia%20%F0%9F%87%A8%F0%9F%87%B4-yellow)
 
-**Reemplazo moderno de la app oficial de Cozmo (descontinuada por Anki).** Controla tu Cozmo **sin la app móvil**: conexión directa por WiFi con [pycozmo](https://github.com/zayfod/pycozmo), panel web en tiempo real con WebSocket, conversación con IA local y comandos de voz offline — todo bilingüe **ES/EN**.
+[Español](README.es.md) · **English** · Made in Colombia 🇨🇴
 
-Reescritura moderna de [Cozmo Voice Commands](https://github.com/rizal72/Cozmo-Voice-Commands): el original quedó atado a Python 3.6 por el SDK de Anki; este proyecto usa **pycozmo sobre Python 3.10+**, FastAPI y arquitectura reactiva.
+**A modern replacement for the discontinued official Cozmo app.** Control your Cozmo **without the mobile app**: direct WiFi/UDP connection with [pycozmo](https://github.com/zayfod/pycozmo), a real-time web panel over WebSocket, local AI conversation and offline voice commands — all bilingual **ES/EN**.
 
-## ✅ Estado: verificado en vivo
+A modern rewrite of [Cozmo Voice Commands](https://github.com/rizal72/Cozmo-Voice-Commands): the original was stuck on Python 3.6 because of Anki's SDK; this project uses **pycozmo on Python 3.10+**, FastAPI and a reactive architecture.
 
-Suite de pruebas de humo ejecutada contra el servidor real (sin robot físico):
+## ✅ Verified on real hardware
 
-- ✔️ Servidor arranca; `/`, `/api/health` y estáticos responden 200
-- ✔️ 8/8 tests WebSocket: status, comandos, mood, errores, emociones, idioma, personalidad, ping/pong
-- ✔️ Chat LLM de extremo a extremo con Ollama (`phi3`)
-- ✔️ Parser de comandos ES/EN (avanza, baila, luces rojas, di hola, cómo estás...)
-- ✔️ Auto-descubrimiento del modelo Vosk desde el repo hermano Cozmo-Voice-Commands
+Tested against a physical Cozmo (firmware **DEV 2458**, serial 211834892):
 
-## ✨ Características
+- ✔️ WiFi/UDP connection (`172.31.1.x`), no mobile app and **no Npcap required**
+- ✔️ Battery voltage and rough percentage
+- ✔️ Backpack RGB lights
+- ✔️ Head position: **44.4° up**, back to **9.9°**
+- ✔️ Lift position: **32 mm → 92 mm** (0–100 %), with the firmware unit quirk handled
+- ✔️ **993 animations** loaded from the pycozmo asset bundle
+- ✔️ Offline TTS through Cozmo's speaker (WAV 22050 Hz/16-bit/mono → `play_audio`)
+- ✔️ Camera: photos saved and **live frames over the web WebSocket**
+- ✔️ Battery saver: animation stream turns **off after 8 s idle**, re-enables on speech, turns off again
+- ✔️ Eye expressions and voice presets executed on the robot
+- ✔️ Physical event reactions implemented (pick-up, fall, cliff, charger, orientation, cube, petting)
 
-- **Panel web en tiempo real** — WebSocket puro, sin recargas ni polling: cámara en vivo (5 fps), estado, batería, log.
-- **Control total del robot** — D-pad con hold-to-move + teclado (WASD/flechas), brazo y cabeza con sliders, luces RGB con paleta y selector de color, animaciones, voz TTS, fotos.
-- **Conversación con IA local** — Ollama con **8 personalidades bilingües**: amigable, Ted (humor negro), pirata, sabio, destructor, anime, depresivo y bebé. Cozmo *habla* las respuestas por su altavoz.
-- **Comandos de voz offline** — Vosk + push-to-talk desde la web. Parser ES/EN: *"cozmo avanza 2"*, *"baila"*, *"luces rojas"*, *"di hola mundo"*. Lo que no es comando se envía al LLM como conversación.
-- **Sistema emocional** — 7 emociones (feliz, triste, curioso, emocionado, cansado, aburrido, asustado) que cambian luces, animaciones y el prompt del LLM. Se aburre si lo ignoras.
-- **Modo mascota autónomo 🐾** — si lo activas y nadie juega con él, Cozmo actúa por su cuenta según su estado de ánimo: explora cuando está curioso, baila cuando está feliz, pide atención cuando se aburre, baja la cabeza cuando tiene sueño... Nunca interrumpe: detecta cuándo estás interactuando.
-- **Memoria persistente 🧠** — SQLite guarda cada conversación, comando y evento en `data/companion.db`. Las últimas interacciones se inyectan en el prompt del LLM: **Cozmo recuerda de qué hablabais**, incluso entre sesiones. Contador en la UI con botón de borrado.
-- **Grabación de video ⏺️** — graba lo que ve Cozmo en MP4 (OpenCV) o GIF (fallback con Pillow). Se guarda en `recordings/` y se sirve en `/recordings/<archivo>`.
-- **Detección de caras 👤** — OpenCV (Haar cascades incluidos, sin descargas). Cuando Cozmo te ve aparecer, se emociona, lo anuncia y **gira para mirarte** si estás descentrado. Con histéresis anti-parpadeo.
-- **Wake-word 🗣️** — escucha continua offline con Vosk: di **«Cozmo»** seguido de un comando (*"¡Cozmo, baila!"*) o solo *"Cozmo"* para que responda *"¿Sí?"*. Sin nubes, sin APIs externas.
-- **Fotos** — captura desde la cámara de Cozmo: se guardan en `photos/` y se descargan al navegador.
-- **UI bilingüe** — español/inglés con un clic (botón EN/ES).
+## ✨ Features
 
-## 🏗️ Arquitectura
+- **Real-time web panel** — pure WebSocket, no reloads or polling: live camera, status, battery, telemetry and log.
+- **Full robot control** — hold-to-move D-pad + keyboard (WASD/arrows), lift and head **absolute position** sliders, RGB backpack lights, **animation picker with all 993 clips**, TTS, photos.
+- **Reacts to the physical world 🤖** — pick-up/drop reactions, **edge detection that stops and backs up**, charger detection (sleeps while charging, wakes when removed), upside-down complaints, cube carrying.
+- **Petting 🐾** — the backpack touch sensor (hardware v1.5+) detects strokes: pink lights, a wiggle and a happy phrase.
+- **Live telemetry** — head angle, lift height, battery, charging, in-the-air, cube and orientation shown as chips in the UI.
+- **Voice narration 🗣️** — before moving, Cozmo says what it is about to do: *"I'm raising my lift"*, *"Going forward"*, *"Looking down"*. Toggle with the **Narrate** button or `COZMO_NARRATE=0`.
+- **Local AI conversation** — Ollama with **8 bilingual personalities** (friendly, Ted, pirate, sage, roast, anime, depressed, baby). Uses `/api/chat` with real message history.
+- **Offline voice commands** — Vosk + push-to-talk from the web. ES/EN parser: *"cozmo forward 2"*, *"dance"*, *"lights red"*, *"say hello"*. Anything that is not a command goes to the LLM.
+- **Emotional system** — 7 emotions (happy, sad, curious, excited, tired, bored, scared) driving lights, animations and the LLM prompt. Gets bored if ignored and wakes up when you interact.
+- **Autonomous pet mode 🐾** — when idle, Cozmo acts on its own according to mood: explores, dances, asks for attention, rests. It never interrupts an active user.
+- **Persistent memory 🧠** — SQLite stores every conversation, command and event in `data/companion.db`. Recent turns are injected as real chat messages, so **Cozmo remembers what you talked about**, even across sessions. Counter and clear button in the UI.
+- **Voice customization 🎙️** — pick the PC TTS voice and a character preset (**Cozmo**, normal, robot, deep, chipmunk) with pitch/rate processing. Test button in the UI.
+- **Eye expressions 👁️** — 14 static faces (neutral, happy, angry, sad, sleepy, heart, wink, dizzy, surprised, confused, smug, scared, focused, excited). They persist across speech and animations.
+- **Battery care 🔋** — camera auto-off when nobody is watching, 30 fps animation stream disabled while idle, auto-disconnect after inactivity, low-battery protection, camera resolution selector and battery percentage.
+- **Video recording ⏺️** — MP4 with OpenCV or animated GIF fallback.
+- **Face detection 👤** — OpenCV Haar cascades; Cozmo gets excited, announces you and turns to look at you.
+- **Wake word 🗣️** — continuous offline Vosk listening: say **"Cozmo"** followed by a command, or just "Cozmo" to get a *"Yes?"*.
+- **Photos** — capture from Cozmo's camera; saved to `photos/` and downloaded in the browser.
+- **Bilingual UI** — Spanish/English with one click.
+
+## 🏗️ Architecture
 
 ```
-Navegador ←—WebSocket—→ FastAPI (Hub, asyncio)
-                              │
-                              ├─→ ThreadPoolExecutor(1) → pycozmo → Cozmo (WiFi UDP)
-                              ├─→ VoskListener (thread) → micrófono
-                              └─→ OllamaClient → localhost:11434
+Browser ←—WebSocket—→ FastAPI (Hub, asyncio)
+                            │
+                            ├─→ ThreadPoolExecutor(1) → pycozmo → Cozmo (WiFi UDP)
+                            ├─→ VoskListener (thread) → microphone
+                            ├─→ OllamaClient → localhost:11434
+                            └─→ TTS (SAPI/espeak/say/pyttsx3) → WAV → Cozmo speaker
 ```
 
-| Módulo | Responsabilidad |
+| Module | Responsibility |
 |---|---|
-| `companion/robot.py` | Wrapper thread-safe de pycozmo: acciones serializadas en un executor, nunca se solapan en el cable |
-| `companion/server.py` | FastAPI + WebSocket hub; loops de cámara (5 fps) y estado (2 s) |
-| `companion/emotions.py` | Estado emocional con callback `on_change`; modificadores de prompt ES/EN |
-| `companion/llm.py` | Cliente Ollama con urllib (cero dependencias extra) + personalidades |
-| `companion/memory.py` | SQLite: interacciones persistentes + contexto conversacional para el LLM |
-| `companion/pet_mode.py` | Hilo de comportamiento autónomo guiado por la emoción actual |
-| `companion/perception.py` | Detección de caras con Haar cascades + cálculo de giro para centrarse |
-| `companion/recorder.py` | Grabación de video: MP4 con OpenCV, GIF animado con Pillow |
-| `companion/stt.py` | Hilo Vosk: push-to-talk y modo continuo para wake-word |
-| `companion/commands.py` | Parser bilingüe con números escritos (uno..diez / one..ten) y colores |
-| `companion/config.py` | Dataclass + variables de entorno `COZMO_*` + descubrimiento de modelo Vosk |
-| `companion/static/` | UI vanilla JS/CSS/HTML — sin build, sin frameworks |
+| `companion/robot.py` | Thread-safe pycozmo wrapper: serialized actions, real head/lift positions, lights, telemetry, event bridge, battery saver |
+| `companion/server.py` | FastAPI + WebSocket hub; camera (5 fps) and status (2 s) loops; physical-event reactions; narration |
+| `companion/emotions.py` | Emotional state with `on_change` callback; ES/EN LLM prompt modifiers |
+| `companion/llm.py` | Ollama `/api/chat` client with real history + personalities |
+| `companion/memory.py` | SQLite interactions + chat history for the LLM |
+| `companion/pet_mode.py` | Autonomous mood-driven behavior thread |
+| `companion/perception.py` | Haar-cascade face detection + turn-to-center angle |
+| `companion/recorder.py` | Video recording: MP4 with OpenCV, animated GIF with Pillow |
+| `companion/stt.py` | Vosk thread: push-to-talk and continuous wake-word modes |
+| `companion/tts.py` | Offline TTS to WAV, voice selection and character presets |
+| `companion/face.py` | 1-bit eye expressions rendered for Cozmo's OLED |
+| `companion/commands.py` | Bilingual parser with written numbers (uno..diez / one..ten) and colors |
+| `companion/config.py` | Dataclass + `COZMO_*` environment variables + Vosk model discovery |
+| `companion/static/` | Vanilla JS/CSS/HTML UI — no build step, no frameworks |
 
-## 📋 Requisitos
+## 📋 Requirements
 
-1. **Python 3.10+** (pycozmo funciona en Python moderno, a diferencia del SDK oficial).
-2. **Windows: [Npcap](https://npcap.com)** — necesario para la captura de paquetes de pycozmo. Linux: ejecutar con `sudo` o capabilities de red (`setcap`).
-3. **Opcional — IA:** [Ollama](https://ollama.com) + `ollama pull phi3`.
-4. **Opcional — voz:** micrófono + modelo Vosk (ver abajo).
-5. **Opcional — visión:** `opencv-python-headless<5` (ya en requirements) para detección de caras y video MP4. Sin OpenCV la app funciona igual, grabando GIFs.
+1. **Python 3.10+** (pycozmo works on modern Python, unlike the official SDK).
+2. **No Npcap required.** pycozmo talks plain UDP to `172.31.1.1:5551`. Npcap is only useful for the optional `pycozmo_dump.py` / pcap debugging tools.
+3. **Optional — AI:** [Ollama](https://ollama.com) + `ollama pull phi3`.
+4. **Optional — voice input:** microphone + Vosk model (see below).
+5. **Optional — vision:** `opencv-python-headless<5` (already in requirements) for face detection and MP4 video.
+6. **Animations:** run `pycozmo_resources.py download` once (993 clips, several hundred MB, extracted to `~/pycozmo/assets`).
+7. **Cozmo voice (TTS):** works out of the box on Windows (SAPI), Linux (espeak) and macOS (`say`). `pip install pyttsx3` adds a portable fallback. Volume via `COZMO_VOLUME` (0–65535).
 
-## 🚀 Instalación y ejecución
+## 🚀 Install & run
 
 ```bash
 git clone https://github.com/vicorio27/cozmo-companion.git
 cd cozmo-companion
 pip install -r requirements.txt
+pycozmo_resources.py download   # animations (recommended)
 python run.py
 ```
 
-Se abre automáticamente en `http://127.0.0.1:8000`.
+It opens at `http://127.0.0.1:8000`.
 
-**Para conectar con el robot:**
-1. Enciende Cozmo (levanta su brazo: emite su propia red WiFi).
-2. Conecta tu PC a la red WiFi de Cozmo (ej. `Cozmo_XXXXXX`).
-3. Pulsa **«Conectar»** en el panel web.
+**Connecting to the robot:**
+1. Wake Cozmo (place it on the charger or raise/lower its lift until the screen lights up).
+2. Connect your PC to Cozmo's WiFi (e.g. `Cozmo_XXXXXX`). The SSID may be **hidden**; the robot shows the PSK through lift movements.
+3. Click **Connect** in the web panel.
 
-### Opciones
+## ⚙️ Options
 
 ```
-python run.py --port 9000              # otro puerto
-python run.py --lang en                # interfaz en inglés
-python run.py --ollama-model llama3.2  # otro modelo de Ollama
-python run.py --ollama-url URL         # Ollama remoto
-python run.py --vosk-model RUTA        # modelo Vosk específico
-python run.py --fps 8                  # más fluidez de cámara
-python run.py --no-browser             # no abrir el navegador
-python run.py --log-level DEBUG        # logs detallados
+python run.py --host 0.0.0.0          # listen on the LAN
+python run.py --port 9000             # another port
+python run.py --lang en               # English UI/logs
+python run.py --ollama-model llama3.2 # another Ollama model
+python run.py --ollama-url URL        # remote Ollama
+python run.py --vosk-model PATH       # specific Vosk model
+python run.py --fps 8                 # smoother camera
+python run.py --no-browser            # do not open the browser
+python run.py --log-level DEBUG       # detailed logs
 ```
 
-También con variables de entorno: `COZMO_PORT`, `COZMO_LANG`, `COZMO_OLLAMA_URL`, `COZMO_OLLAMA_MODEL`, `COZMO_VOSK_MODEL`.
+Environment variables:
 
-## 🎙️ Modelo de voz (Vosk)
-
-El recognizer busca automáticamente un modelo en este orden:
-1. Variable de entorno `COZMO_VOSK_MODEL` (o `--vosk-model`)
-2. `./models/` de este proyecto
-3. `../Cozmo-Voice-Commands/cvc/models/vosk/` (repo hermano, si existe)
-
-Descarga recomendada (**español**, ~39 MB):
-
-```bash
-mkdir models && cd models
-curl -LO https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip
-unzip vosk-model-small-es-0.42.zip
-```
-
-Inglés: [vosk-model-small-en-us-0.15](https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip) (~40 MB).
-
-## 🎮 Comandos de voz / texto
-
-| Español | English | Acción |
+| Variable | Default | Purpose |
 |---|---|---|
-| `cozmo avanza 2` | `cozmo forward 2` | Avanzar N segundos |
-| `atrás` | `backward` | Retroceder |
-| `izquierda 45` | `left 45` | Girar N grados |
-| `baila` | `dance` | Bailar |
-| `mira` / `explora` | `look around` | Mirar alrededor |
-| `foto` | `photo` | Tomar foto |
-| `di hola mundo` | `say hello` | Hablar (TTS) |
-| `luces rojas` | `lights red` | Cambiar luces |
-| `duerme` | `sleep` | A dormir |
-| `feliz` / `triste` | `happy` / `sad` | Cambiar emoción |
-| `cómo estás` | `how are you` | Reportar su estado de ánimo |
-| `sube brazo` | `lift up` | Brazo arriba/abajo |
-| `cabeza arriba` | `head up` | Cabeza arriba/abajo |
+| `COZMO_HOST` / `COZMO_PORT` | `127.0.0.1` / `8000` | Web server bind |
+| `COZMO_LANG` | `es` | UI/log language (`es`/`en`) |
+| `COZMO_OLLAMA_URL` / `COZMO_OLLAMA_MODEL` | `http://localhost:11434` / `phi3` | LLM |
+| `COZMO_VOSK_MODEL` | auto-discovery | STT model |
+| `COZMO_VOLUME` | `60000` | Cozmo speaker volume (0–65535) |
+| `COZMO_NARRATE` | `1` | Speak actions (`0` disables) |
+| `COZMO_TTS_VOICE` | auto by language | Exact TTS voice name |
+| `COZMO_TTS_PRESET` | `cozmo` | `normal`, `cozmo`, `robot`, `deep`, `chipmunk` |
+| `COZMO_ANIM_IDLE_SECS` | `8` | Disable the 30 fps animation stream after idle (`0` off) |
+| `COZMO_CAMERA_RESOLUTION` | `qvga` | `qqvga` (160×120, saves battery), `qvga` (320×240), `cvga`, `vga` |
+| `COZMO_IDLE_DISCONNECT_MIN` | `15` | Disconnect after N min with no browser clients (`0` off) |
+| `COZMO_TOUCH_THRESHOLD` | `3000` | Backpack touch sensitivity (`0` disables petting) |
 
-Números también como palabra: *"avanza dos"*, *"gira tres"*. Si el texto **no es un comando**, se envía al LLM como conversación (si Ollama está activo).
+## 🎞️ Animation assets
 
-## 🧩 Estructura del proyecto
+`pycozmo_resources.py download` installs **993 clips**. The UI groups the 9 eye/face clips separately (*👁️ Eyes / face*) and lists the rest under *All animations*. Without assets, the app still works; animations are skipped with a clear warning.
+
+## 🎙️ Voice (TTS) & 👁️ Eyes
+
+### Voice
+
+pycozmo has **no built-in TTS**: it only exposes `play_audio(wav)` and `set_volume`. This project synthesizes speech locally and sends it to Cozmo's speaker. In the UI you can select:
+
+- **Voice**: any installed system voice (on this machine: Microsoft David, Zira, Sabina).
+- **Character preset**: Normal, **Cozmo** (brighter, light robot color), Robot (metallic ring modulation), Deep, Chipmunk.
+- **🔊 test button** to hear it immediately.
+
+Speech is cached in `data/tts/` by text + voice + preset.
+
+### Eyes
+
+Cozmo's face is a **128×64 monochrome blue OLED** (interlaced to 128×32) and the protocol carries **1 bit per pixel**. Software controls *which pixels are on* — shapes, blinks, expressions — but **there is no RGB channel**: the blue color is fixed by the panel hardware. That is why we can draw 14 different eye shapes but not turn them red or green. pycozmo also leaves the official `AnimFaceAnimation` triggers unimplemented, so most named firmware face animations cannot be replayed; only procedural keyframes and two pre-rendered bored faces are available in the bundle.
+
+Available expressions: auto, neutral, happy, angry, sad, sleepy, heart, wink, dizzy, surprised, confused, smug, scared, focused, excited.
+
+## 🔋 Battery care
+
+Cozmo uses a small LiPo cell. The app reduces unnecessary drain automatically:
+
+- **Camera auto-off**: if nobody has the web panel open for 15 s (and no recording or face detection is active), the camera is turned off.
+- **Animation stream idle-off**: pycozmo normally sends display/audio packets at 30 fps forever. After 8 s without speech or animations, the stream is disabled; it re-enables automatically on demand.
+- **Procedural face generator disabled**: we do not need the synthetic face; this avoids extra CPU/display traffic.
+- **Auto-disconnect**: with no browser clients, no pet mode, no recording and no wake-word for **15 min**, the connection is closed so the robot can sleep (`COZMO_IDLE_DISCONNECT_MIN`).
+- **Low-battery protection**: below **3.5 V** it disables camera/animations, stops pet mode, lowers the head and turns lights off. A spoken warning appears below 3.6 V.
+- **Battery percentage** (3.4–4.2 V estimate) in the top bar, with a red low-battery pill.
+- **Camera resolution**: `COZMO_CAMERA_RESOLUTION=qqvga` cuts camera bandwidth/energy by ~4×.
+
+Practical tips: charge around 3.6–3.7 V, avoid deep discharges and heat, do not leave it charging in a hot place, prefer `qqvga` when you just need to check the view, and store it at ~50 % if unused for weeks. Camera streaming and long animations are the biggest drains; the idle and auto-off rules above are what give the most extra runtime.
+
+## 🎮 Voice / typed commands
+
+| Spanish | English | Action |
+|---|---|---|
+| `cozmo avanza 2` | `cozmo forward 2` | Move forward N seconds |
+| `atrás` | `backward` | Move backward |
+| `izquierda 45` | `left 45` | Turn N degrees |
+| `baila` | `dance` | Dance |
+| `mira` / `explora` | `look around` | Look around |
+| `foto` | `photo` | Take a photo |
+| `di hola mundo` | `say hello` | Speak (TTS) |
+| `luces rojas` | `lights red` | Change lights |
+| `duerme` | `sleep` | Head down, lights off |
+| `feliz` / `triste` | `happy` / `sad` | Change emotion |
+| `cómo estás` | `how are you` | Report mood |
+| `sube brazo` | `lift up` | Lift up/down |
+| `cabeza arriba` | `head up` | Head up/down |
+
+Numbers can be words too: *"avanza dos"*, *"turn three"*. Anything that is not a command goes to the LLM when Ollama is available.
+
+## 📁 Project structure
 
 ```
 cozmo-companion/
-├── run.py                  # launcher CLI (python run.py)
+├── run.py                  # CLI launcher
 ├── requirements.txt
-├── LICENSE                 # GPL v3
-├── photos/                 # fotos capturadas (git-ignored)
-├── recordings/             # videos grabados (git-ignored)
-├── models/                 # (opcional) modelos Vosk (git-ignored)
-├── data/                   # memoria SQLite (git-ignored)
+├── README.md               # English
+├── README.es.md            # Español
+├── photos/                 # captured photos (git-ignored)
+├── recordings/             # recorded videos (git-ignored)
+├── models/                 # optional Vosk models (git-ignored)
+├── data/                   # SQLite memory + TTS cache (git-ignored)
 └── companion/
-    ├── __init__.py         # __version__
+    ├── __init__.py
     ├── config.py
     ├── robot.py
     ├── server.py
@@ -157,6 +215,8 @@ cozmo-companion/
     ├── perception.py
     ├── recorder.py
     ├── stt.py
+    ├── tts.py
+    ├── face.py
     ├── commands.py
     └── static/
         ├── index.html
@@ -166,38 +226,58 @@ cozmo-companion/
 
 ## 🔧 Troubleshooting
 
-| Problema | Solución |
+| Problem | Fix |
 |---|---|
-| *"No se pudo conectar"* | Verifica que el PC está en la WiFi de Cozmo y que Npcap está instalado (Windows) |
-| *"Ollama no responde"* | `ollama serve` en otra terminal + `ollama pull phi3` |
-| El botón 🎤 no aparece | Falta modelo Vosk o PyAudio — revisa el banner de arranque |
-| Emojis rotos en consola Windows | Ya gestionado: `run.py` reconfigura stdout a UTF-8 |
-| Giro impreciso | Calibración `TURN_DEG_PER_SEC = 130` en `robot.py` — ajústala a tu unidad |
-| Voz TTS suena rara en español | Limitación del sintetizador de Cozmo (optimizado para inglés) |
+| *"Could not connect"* | Ensure the PC is on Cozmo's WiFi (it may be hidden; use the PSK shown by the robot). Npcap is **not** needed. |
+| *"Ollama not responding"* | `ollama serve` + `ollama pull phi3` |
+| The 🎤 button is missing | Missing Vosk model or PyAudio — check the startup banner |
+| Animations do not play | Run `pycozmo_resources.py download`; the UI warns when assets are missing |
+| Cozmo does not speak | Windows/Linux use SAPI/espeak; install `pyttsx3` if needed. Raise volume with `COZMO_VOLUME=65535` |
+| Speech is cut off / too fast | Choose the **Normal** voice preset or a slower voice |
+| No reaction to pick-up/edge | Some events depend on firmware; enable DEBUG logs |
+| Petting is not detected | The backpack sensor is hardware v1.5+; tune `COZMO_TOUCH_THRESHOLD` or set `0` |
+| Lift position looked wrong | Firmware 2458 reports the lift angle in radians in the `lift_height_mm` field; the wrapper detects and converts it |
+| Broken emojis in the Windows console | Already handled: `run.py` reconfigures stdout to UTF-8 |
+| Imprecise turns | Calibrate `TURN_DEG_PER_SEC = 130` in `robot.py` |
+| TTS sounds odd in Spanish | Limitation of the PC voice (not Cozmo's original voice) |
 
-## ⚠️ Limitaciones de pycozmo
+## ⚠️ pycozmo notes
 
-- No hay navegación al cargador ni detección de cargador.
-- Detección de caras limitada (sin nombres).
-- Algunas animaciones del SDK original pueden no existir (se ignoran con un warning en el log).
+- **No TTS** in pycozmo (only `play_audio`); Cozmo Companion provides offline TTS.
+- **`AnimFaceAnimation` triggers are not implemented** (TODO in pycozmo), so many named firmware face expressions cannot be replayed.
+- **Lift unit quirk**: firmware 2458 reports the lift *angle in radians* under the `lift_height_mm` field. The wrapper auto-detects and converts to 0–100 %.
+- **No navigation to the charger**, but charger presence and charging state **are** detected.
+- The backpack touch sensor only exists on hardware v1.5+ and its calibration is experimental.
+- Face detection has no names.
 
 ## 🗺️ Roadmap
 
-- [x] ~~Modo mascota autónomo (idle behaviors según emoción)~~ — v1.1.0
-- [x] ~~Memoria persistente de conversaciones (SQLite)~~ — v1.1.0
-- [x] ~~Grabación de video~~ — v1.2.0 (MP4/GIF)
-- [x] ~~Detección de caras con la cámara~~ — v1.2.0 (reacciona y te mira)
-- [x] ~~Wake-word ("¡Cozmo!") sin pulsar botón~~ — v1.2.0 (Vosk continuo, offline)
-- [ ] Detección de objetos genérica (YOLO/DNN)
-- [ ] Reconocimiento de caras con nombres
-- [ ] Triggers automáticos por eventos (cara → foto, batería baja → aviso)
+- [x] ~~Autonomous pet mode~~ — v1.1.0
+- [x] ~~Persistent conversation memory (SQLite)~~ — v1.1.0
+- [x] ~~Video recording~~ — v1.2.0
+- [x] ~~Camera face detection~~ — v1.2.0
+- [x] ~~Wake word ("Cozmo")~~ — v1.2.0
+- [x] ~~Real head/lift positions, lights and animations~~ — v1.3.0
+- [x] ~~Physical events: pick-up, fall, edge, charger, orientation~~ — v1.3.0
+- [x] ~~Backpack petting + live telemetry~~ — v1.3.0
+- [x] ~~LLM `/api/chat` with real message history~~ — v1.3.0
+- [x] ~~Voice selection/presets, eye expressions, battery care~~ — v1.3.0
+- [ ] Procedural OLED faces driven by emotion
+- [ ] Interactive LightCube (lights, battery, accelerometer)
+- [ ] `go_to_pose` ("go home") and position map
+- [ ] Animation audio playback (pycozmo currently ignores `AnimRobotAudio`)
+- [ ] Generic object detection (YOLO/DNN)
+- [ ] Named face recognition
+- [ ] Event triggers (face → photo, low battery → alert)
 
-## Créditos
+## 🙏 Credits
 
-- [pycozmo](https://github.com/zayfod/pycozmo) — la magia de la conexión directa.
-- [Cozmo Voice Commands](https://github.com/rizal72/Cozmo-Voice-Commands) de Riccardo Sallusti — base conceptual, personalidades y calibraciones.
-- [Vosk](https://alphacephei.com/vosk/) — STT offline. [Ollama](https://ollama.com) — LLM local.
+- [pycozmo](https://github.com/zayfod/pycozmo) — the magic of direct communication.
+- [Cozmo Voice Commands](https://github.com/rizal72/Cozmo-Voice-Commands) by Riccardo Sallusti — conceptual base, personalities and calibrations.
+- [Vosk](https://alphacephei.com/vosk/) — offline STT. [Ollama](https://ollama.com) — local LLM.
 
-## Licencia
+Made with ❤️ in **Colombia 🇨🇴** — here we speak Spanish, and the robot does too.
 
-GPL v3 (derivado de Cozmo Voice Commands).
+## License
+
+GPL v3 (derived from Cozmo Voice Commands).

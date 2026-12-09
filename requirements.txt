@@ -13,3 +13,7 @@ opencv-python-headless>=4.8,<5
 # Offline voice recognition (optional — app works without it)
 vosk>=0.3.45
 PyAudio>=0.2.14
+
+# Offline text-to-speech for Cozmo's speaker (optional).
+# Windows/Linux work out of the box (SAPI/espeak); pyttsx3 is a portable fallback.
+# pyttsx3>=3.0

@@ -48,6 +48,7 @@ body {
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--err); }
 .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
 .dot.busy { background: var(--warn); }
+.status-pill.low { border-color: var(--err); color: var(--err); }
 
 /* ---------- Layout ---------- */
 .grid {
@@ -155,6 +156,22 @@ body {
 .sliders label { display: flex; align-items: center; gap: 10px; font-size: 0.9rem; }
 .sliders input[type=range] { flex: 1; accent-color: var(--accent); }
 
+/* ---------- Telemetry + animations ---------- */
+.telemetry { display: flex; flex-wrap: wrap; gap: 6px; min-height: 0; }
+.chip {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 3px 9px;
+  font-size: 0.75rem;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.chip.on { border-color: var(--ok); color: var(--ok); }
+.chip.warn { border-color: var(--warn); color: var(--warn); }
+.anim-row { display: flex; gap: 8px; align-items: center; }
+.anim-select { flex: 1; max-width: none; }
+
 /* ---------- Lights ---------- */
 .lights { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; flex-wrap: wrap; }
 .swatches { display: flex; gap: 6px; }
@@ -194,6 +211,10 @@ input[type=color] { width: 32px; height: 32px; border: none; background: none; c
   outline: none;
 }
 .chat-input-row input:focus { border-color: var(--accent); }
+.voice-row { display: flex; gap: 8px; align-items: center; }
+.voice-row .select { flex: 1; max-width: none; }
+.face-row { display: flex; gap: 8px; align-items: center; font-size: 0.9rem; }
+.face-row .select { flex: 1; max-width: none; }
 .select {
   background: var(--bg-input); color: var(--text);
   border: 1px solid var(--border); border-radius: 8px;

@@ -6,9 +6,13 @@ it notifies listeners through an on_change callback.
 """
 from __future__ import annotations
 
+import re
 import threading
 import time
 from typing import Callable, Dict, List, Optional
+
+# Word tokenizer that keeps accented letters and drops punctuation/digits.
+_TOKEN_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
 
 # Emotion -> backpack light RGB.
 EMOTION_COLORS: Dict[str, tuple] = {
@@ -166,10 +170,13 @@ class EmotionState:
             return EMOTION_COLORS[self._emotion]
 
     def interact(self) -> None:
-        """Reset boredom when the user interacts."""
+        """Reset boredom when the user interacts; wake up if sleeping."""
         with self._lock:
             self._last_interaction = time.time()
             self._boredom = max(0.0, self._boredom - 3)
+            sleeping = self._emotion == "tired"
+        if sleeping:
+            self.set("curious", reason="woke up")
 
     def tick(self, dt: float = 1.0) -> bool:
         """Advance boredom; may transition to bored/tired. Returns True if mood changed."""
@@ -188,7 +195,7 @@ class EmotionState:
 
     def detect_from_text(self, text: str) -> bool:
         """Guess an emotion from user text and apply it. Returns True if applied."""
-        tokens = set(text.lower().split())
+        tokens = set(_TOKEN_RE.findall(text.lower()))
         if tokens & SCARY_WORDS:
             return self.set("scared", reason="startled")
         if tokens & EXCITED_WORDS:

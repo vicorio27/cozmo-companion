@@ -111,6 +111,17 @@ class Memory:
             lines.append(f"{speaker}: {row['text']}")
         return "\n".join(lines)
 
+    def conversation_messages(self, turns: int = 6) -> List[dict]:
+        """Last user/cozmo exchanges as Ollama chat messages (role/content)."""
+        rows = self.recent(limit=turns * 2, kinds=(KIND_USER, KIND_COZMO))
+        return [
+            {
+                "role": "user" if row["kind"] == KIND_USER else "assistant",
+                "content": row["text"],
+            }
+            for row in rows
+        ]
+
     def count(self) -> int:
         with self._lock:
             return int(self._conn.execute("SELECT COUNT(*) FROM interactions").fetchone()[0])

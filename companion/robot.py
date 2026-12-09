@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import io
 import logging
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Callable, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 log = logging.getLogger("companion.robot")
 
@@ -34,6 +35,70 @@ TURN_DEG_PER_SEC = 130.0
 MAX_DRIVE_DURATION = 3.0
 SPEAK_SECS_PER_CHAR = 0.08
 
+# Cozmo's speaker volume (0..65535). SAPI TTS tends to be quiet at the default.
+VOLUME = max(0, min(65535, int(os.environ.get("COZMO_VOLUME", "60000"))))
+
+# Animation playback may take longer than this only if the robot is stuck.
+ANIM_TIMEOUT = 6.0
+
+# Battery saving: stop the 30 fps animation/audio stream when idle.
+ANIM_IDLE_SECS = float(os.environ.get("COZMO_ANIM_IDLE_SECS", "8") or 0)
+
+# Camera resolution: qqvga (160x120) saves battery/bandwidth, qvga is 320x240.
+CAMERA_RESOLUTION = os.environ.get("COZMO_CAMERA_RESOLUTION", "qvga").strip().lower()
+
+# Approximate LiPo voltage window for the battery percentage estimate.
+BATTERY_EMPTY_V = 3.4
+BATTERY_FULL_V = 4.2
+
+# Backpack touch sensor: raw capacitive delta that counts as a "pet".
+# Set COZMO_TOUCH_THRESHOLD=0 to disable.
+TOUCH_THRESHOLD = int(os.environ.get("COZMO_TOUCH_THRESHOLD", "3000") or 0)
+TOUCH_COOLDOWN = 1.5  # seconds between detected pets
+
+# Physical limits (pycozmo 0.8): head -25°..+44.5°, lift 32..92 mm.
+FALLBACK_HEAD_RANGE = (-0.44, 0.78)  # radians
+FALLBACK_LIFT_RANGE = (32.0, 92.0)  # mm
+
+
+def assets_available() -> bool:
+    """True if the pycozmo resource bundle (animations) is downloaded."""
+    if not HAS_PYCOZMO:
+        return False
+    try:
+        from pycozmo import util
+
+        return (util.get_cozmo_asset_dir() / "resources.txt").exists()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _head_range() -> Tuple[float, float]:
+    try:
+        return (
+            pycozmo.robot.MIN_HEAD_ANGLE.radians,
+            pycozmo.robot.MAX_HEAD_ANGLE.radians,
+        )
+    except Exception:  # noqa: BLE001
+        return FALLBACK_HEAD_RANGE
+
+
+def _lift_range() -> Tuple[float, float]:
+    try:
+        return (
+            pycozmo.robot.MIN_LIFT_HEIGHT.mm,
+            pycozmo.robot.MAX_LIFT_HEIGHT.mm,
+        )
+    except Exception:  # noqa: BLE001
+        return FALLBACK_LIFT_RANGE
+
+
+def _make_light(rgb: Tuple[int, int, int]):
+    """Build a pycozmo LightState for the backpack LEDs."""
+    color = pycozmo.lights.Color(rgb=tuple(int(c) for c in rgb))
+    value = color.to_int16()
+    return pycozmo.protocol_encoder.LightState(on_color=value, off_color=value)
+
 
 class Robot:
     """High-level, thread-safe interface to a physical Cozmo via pycozmo."""
@@ -44,6 +109,55 @@ class Robot:
         self._lock = threading.RLock()
         self._exec = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cozmo")
         self._camera_enabled = False
+
+        # Animations are only usable once pycozmo's asset bundle is loaded.
+        self._anims_loaded = False
+        self._anim_names: List[str] = []
+        self._anim_error = ""
+
+        # Event bridge: on_event(name, value) is called from pycozmo's threads.
+        self.on_event: Optional[Callable[[str, object], None]] = None
+
+        # Speech synthesis language (updated by the server when the UI changes).
+        self.tts_lang = "es"
+        self.tts_voice = os.environ.get("COZMO_TTS_VOICE") or None
+        self.tts_preset = os.environ.get("COZMO_TTS_PRESET", "cozmo")
+        self._tts_warned = False
+
+        # Backpack touch ("petting") edge detection.
+        self._last_touch_raw: Optional[int] = None
+        self._last_touch_ts = 0.0
+
+        # Latest camera frame, cached from EvtNewRawCameraImage (PIL Image).
+        self._latest_frame = None
+
+        # Custom eye expression (1-bit display; color is fixed by the panel).
+        self._face_pkt = None
+        self._face_sent_at = 0.0
+        self._face_expression = "auto"
+
+        # Raw lift value from RobotState. Firmware 2458 reports the lift ANGLE
+        # in radians under the "lift_height_mm" field, unlike older builds.
+        self._lift_raw: Optional[float] = None
+
+        # Battery-saving state: the animation stream runs at 30 fps by default.
+        self._anim_active = True
+        self._last_anim_activity = time.time()
+        self._idle_stop = threading.Event()
+        self._idle_thread = threading.Thread(
+            target=self._idle_loop, name="cozmo-idle", daemon=True
+        )
+        self._idle_thread.start()
+
+    def _idle_loop(self) -> None:
+        """Periodically run idle_tick on the robot executor."""
+        while not self._idle_stop.wait(2.0):
+            if not self.connected:
+                continue
+            try:
+                self.submit(self.idle_tick)
+            except RuntimeError:  # executor already shut down
+                break
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -63,6 +177,26 @@ class Robot:
     def camera_enabled(self) -> bool:
         with self._lock:
             return self._camera_enabled
+
+    @property
+    def animations_loaded(self) -> bool:
+        with self._lock:
+            return self._anims_loaded
+
+    @property
+    def animation_error(self) -> str:
+        with self._lock:
+            return self._anim_error
+
+    @property
+    def animation_names(self) -> List[str]:
+        with self._lock:
+            return list(self._anim_names)
+
+    @property
+    def animation_count(self) -> int:
+        with self._lock:
+            return len(self._anim_names)
 
     def submit(self, fn: Callable, *args, **kwargs):
         """Queue an action on the robot thread."""
@@ -85,9 +219,27 @@ class Robot:
                 client.wait_for_robot(timeout=10.0)
             except TypeError:  # older pycozmo without timeout arg
                 client.wait_for_robot()
+            try:
+                client.set_volume(VOLUME)
+            except Exception:  # noqa: BLE001 - volume is best effort
+                pass
+            try:
+                # We never use generated procedural faces; disabling the
+                # generator saves CPU and display refresh traffic.
+                client.enable_procedural_face(False)
+            except Exception:  # noqa: BLE001
+                pass
+            with self._lock:
+                self._anim_active = True
+                self._last_anim_activity = time.time()
             with self._lock:
                 self._client = client
                 self._connected = True
+            try:
+                self._register_handlers(client)
+            except Exception as e:  # noqa: BLE001 - older pycozmo event names
+                log.warning("Could not register robot event handlers: %s", e)
+            self._load_animations(client)
             ok, msg = True, "connected"
             log.info("Connected to Cozmo")
         except Exception as e:  # noqa: BLE001 - report any failure to the UI
@@ -99,6 +251,99 @@ class Robot:
             except Exception:  # noqa: BLE001
                 log.exception("connect callback failed")
 
+    def _register_handlers(self, client) -> None:
+        """Bridge pycozmo robot events to the on_event callback."""
+        event = pycozmo.event
+
+        def bridge(name: str):
+            def handler(_cli, value):
+                self._emit(name, value)
+
+            return handler
+
+        events = {
+            event.EvtRobotPickedUpChange: "picked_up",
+            event.EvtRobotFallingChange: "falling",
+            event.EvtCliffDetectedChange: "cliff",
+            event.EvtRobotOnChargerChange: "on_charger",
+            event.EvtRobotChargingChange: "charging",
+            event.EvtRobotCarryingBlockChange: "carrying_block",
+            event.EvtRobotOrientationChange: "orientation",
+        }
+        for event_cls, name in events.items():
+            client.add_handler(event_cls, bridge(name))
+
+        # Camera frames (PIL images) for the live view, recorder and photos.
+        client.add_handler(pycozmo.event.EvtNewRawCameraImage, self._on_camera_image)
+
+        # Raw state packets carry the lift angle and the backpack touch sensor.
+        client.add_handler(pycozmo.protocol_encoder.RobotState, self._on_state_packet)
+
+    def _on_camera_image(self, _cli, image) -> None:
+        with self._lock:
+            self._latest_frame = image
+
+    def _emit(self, name: str, value: object) -> None:
+        cb = self.on_event
+        if cb is None:
+            return
+        try:
+            cb(name, value)
+        except Exception:  # noqa: BLE001 - never break the packet thread
+            log.exception("robot event callback failed (%s)", name)
+
+    def _on_state_packet(self, _cli, pkt) -> None:
+        """Cache the lift reading and detect backpack touches (petting)."""
+        try:
+            lift_raw = float(getattr(pkt, "lift_height_mm", 0.0) or 0.0)
+            with self._lock:
+                self._lift_raw = lift_raw
+        except Exception:  # noqa: BLE001
+            pass
+
+        if TOUCH_THRESHOLD <= 0:
+            return
+        try:
+            raw = int(getattr(pkt, "backpack_touch_sensor_raw", 0) or 0)
+        except Exception:  # noqa: BLE001
+            return
+        prev = self._last_touch_raw
+        self._last_touch_raw = raw
+        if prev is None:
+            return
+        now = time.time()
+        if abs(raw - prev) < TOUCH_THRESHOLD:
+            return
+        if now - self._last_touch_ts < TOUCH_COOLDOWN:
+            return
+        self._last_touch_ts = now
+        self._emit("petted", raw)
+
+    def _load_animations(self, client) -> None:
+        """Load the animation bundle if the pycozmo assets are present."""
+        if not assets_available():
+            with self._lock:
+                self._anims_loaded = False
+                self._anim_error = "assets_missing"
+            log.warning(
+                "pycozmo animation assets are missing: animations disabled. "
+                "Run: pycozmo_resources.py download"
+            )
+            return
+        try:
+            client.load_anims()
+            names = sorted(client.get_anim_names())
+            with self._lock:
+                self._anims_loaded = True
+                self._anim_names = names
+                self._anim_error = ""
+            log.info("Loaded %d Cozmo animations", len(names))
+        except Exception as e:  # noqa: BLE001
+            with self._lock:
+                self._anims_loaded = False
+                self._anim_error = str(e) or "load_failed"
+            log.warning("Could not load animations: %s", e)
+
     def disconnect(self) -> None:
         self._exec.submit(self._disconnect_blocking)
 
@@ -107,14 +352,26 @@ class Robot:
             client, self._client = self._client, None
             self._connected = False
             self._camera_enabled = False
+            self._anims_loaded = False
+            self._anim_names = []
+            self._last_touch_raw = None
+            self._latest_frame = None
+            self._lift_raw = None
+            self._anim_active = False
+            self._face_pkt = None
+            self._face_expression = "auto"
         if client is not None:
-            for method in (client.disconnect, client.stop):
+            for name in ("disconnect", "stop"):
+                method = getattr(client, name, None)
+                if method is None:
+                    continue
                 try:
                     method()
                 except Exception:  # noqa: BLE001
                     pass
 
     def shutdown(self) -> None:
+        self._idle_stop.set()
         self._disconnect_blocking()
         self._exec.shutdown(wait=False)
 
@@ -133,6 +390,99 @@ class Robot:
         return max(lo, min(hi, value))
 
     # ------------------------------------------------------------------
+    # Battery saving
+    # ------------------------------------------------------------------
+
+    def _wake_animations(self, client) -> None:
+        """Enable the animation/audio stream before using it."""
+        with self._lock:
+            active = self._anim_active
+            self._last_anim_activity = time.time()
+        if active:
+            return
+        try:
+            client.enable_animations(True)
+        except Exception:  # noqa: BLE001
+            return
+        with self._lock:
+            self._anim_active = True
+
+    def idle_tick(self) -> None:
+        """Stop the 30 fps animation/audio stream after a period of inactivity.
+
+        Runs on the robot executor so it never races with speech/animation.
+        """
+        # Keep a custom eye expression alive with one cheap packet every 20 s.
+        with self._lock:
+            face_pkt = self._face_pkt
+            face_sent = self._face_sent_at
+            face_client = self._client
+        if face_pkt is not None and face_client is not None and time.time() - face_sent > 20.0:
+            try:
+                face_client.conn.send(face_pkt)
+                time.sleep(0.05)
+                face_client.conn.send(face_pkt)
+                try:
+                    face_client.anim_controller.last_image_pkt = face_pkt
+                except Exception:  # noqa: BLE001
+                    pass
+                with self._lock:
+                    self._face_sent_at = time.time()
+            except Exception:  # noqa: BLE001
+                pass
+
+        if ANIM_IDLE_SECS <= 0:
+            return
+        with self._lock:
+            client = self._client
+            active = self._anim_active
+            last = self._last_anim_activity
+        if client is None or not active:
+            return
+        if time.time() - last < ANIM_IDLE_SECS:
+            return
+        try:
+            client.enable_animations(False)
+        except Exception:  # noqa: BLE001
+            return
+        with self._lock:
+            self._anim_active = False
+        log.debug("Animation stream idle: disabled to save battery")
+
+    def enter_low_power(self) -> None:
+        """Disable the most power-hungry features to protect the battery."""
+        client = self._get_client()
+        try:
+            client.enable_camera(enable=False)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            client.enable_animations(False)
+        except Exception:  # noqa: BLE001
+            pass
+        for fn in (lambda: self.move_head(0.0), self.lights_off):
+            try:
+                fn()
+            except Exception:  # noqa: BLE001
+                pass
+        with self._lock:
+            self._anim_active = False
+            self._camera_enabled = False
+            self._latest_frame = None
+
+    def _camera_resolution(self):
+        try:
+            res = pycozmo.protocol_encoder.ImageResolution
+            return {
+                "qqvga": res.QQVGA,
+                "qvga": res.QVGA,
+                "cvga": res.CVGA,
+                "vga": res.VGA,
+            }.get(CAMERA_RESOLUTION, res.QVGA)
+        except Exception:  # noqa: BLE001
+            return None
+
+    # ------------------------------------------------------------------
     # Movement (run on the robot thread via submit)
     # ------------------------------------------------------------------
 
@@ -146,6 +496,14 @@ class Robot:
         client = self._get_client()
         client.drive_wheels(lwheel_speed=0.0, rwheel_speed=0.0, duration=0.1)
 
+    def stop_all_motors(self) -> None:
+        """Emergency brake: stop wheels, head and lift."""
+        client = self._get_client()
+        try:
+            client.stop_all_motors()
+        except Exception:  # noqa: BLE001
+            client.drive_wheels(lwheel_speed=0.0, rwheel_speed=0.0, duration=0.1)
+
     def turn(self, degrees: float) -> None:
         """Turn in place; positive = left, negative = right."""
         speed = 100.0
@@ -155,43 +513,124 @@ class Robot:
         time.sleep(duration + 0.05)
 
     def move_lift(self, value: float) -> None:
-        """Move lift, 0.0 (down) to 1.0 (up)."""
-        self._get_client().move_lift(self._clamp(float(value), 0.0, 1.0))
+        """Move lift to an absolute position, 0.0 (down) to 1.0 (up)."""
+        lo, hi = _lift_range()
+        height = lo + self._clamp(float(value), 0.0, 1.0) * (hi - lo)
+        self._get_client().set_lift_height(height)
 
     def move_head(self, value: float) -> None:
-        """Move head, 0.0 (down) to 1.0 (up)."""
-        self._get_client().move_head(self._clamp(float(value), 0.0, 1.0))
+        """Move head to an absolute position, 0.0 (down) to 1.0 (up)."""
+        lo, hi = _head_range()
+        angle = lo + self._clamp(float(value), 0.0, 1.0) * (hi - lo)
+        self._get_client().set_head_angle(angle)
 
     # ------------------------------------------------------------------
     # Speech / animations / lights
     # ------------------------------------------------------------------
 
-    def say(self, text: str) -> None:
-        """Speak text with Cozmo's TTS voice (blocks for speech duration)."""
+    def say(self, text: str) -> bool:
+        """Speak text through Cozmo's speaker (blocks until speech ends).
+
+        Uses ``say_text`` when the pycozmo build provides it; otherwise
+        synthesizes a WAV locally and plays it with ``play_audio``. Returns
+        True when the audio completed (or timed out after playing) and False
+        when no audio could be generated/played.
+        """
         text = (text or "").strip()
         if not text:
-            return
+            return False
         client = self._get_client()
-        client.say_text(text)
-        time.sleep(max(1.0, len(text) * SPEAK_SECS_PER_CHAR))
+        say_text = getattr(client, "say_text", None)
+        if callable(say_text):
+            say_text(text)
+            time.sleep(max(1.0, len(text) * SPEAK_SECS_PER_CHAR))
+            return True
 
-    def play_anim(self, name: str) -> None:
-        """Play a named animation; tolerates unknown names."""
-        client = self._get_client()
+        from .tts import synthesize, wav_duration
+
+        path = synthesize(
+            text, lang=self.tts_lang, voice=self.tts_voice, preset=self.tts_preset
+        )
+        if path is None:
+            log.warning("No TTS audio generated for: %s", text[:60])
+            if not self._tts_warned:
+                log.warning(
+                    "Cozmo cannot speak: no offline TTS engine found. "
+                    "Install pyttsx3 (pip install pyttsx3)."
+                )
+                self._tts_warned = True
+            return False
+        duration = wav_duration(path)
+        log.debug("TTS %.2f s -> %s", duration, text[:60])
+        handler = None
+        completed = False
         try:
+            done = threading.Event()
+            self._wake_animations(client)
+            handler = client.add_handler(
+                pycozmo.event.EvtAudioCompleted, lambda *_a: done.set(), one_shot=True
+            )
+            client.play_audio(str(path))
+            completed = done.wait(duration + 3.0)
+            if not completed:
+                log.warning(
+                    "TTS completion timeout after %.1f s: %s", duration + 3.0, text[:60]
+                )
+        except Exception as e:  # noqa: BLE001
+            log.warning("Could not play TTS audio: %s", e)
+        finally:
+            if handler is not None:
+                try:
+                    client.del_handler(pycozmo.event.EvtAudioCompleted, handler)
+                except Exception:  # noqa: BLE001
+                    pass
+            with self._lock:
+                self._last_anim_activity = time.time()
+        return completed
+
+    def play_anim(self, name: str) -> bool:
+        """Play a named animation and block until it finishes.
+
+        Returns False when the animation bundle is unavailable or the name is
+        unknown, instead of raising (composite behaviors tolerate that).
+        """
+        client = self._get_client()
+        if not self.animations_loaded:
+            log.debug("Animation %s skipped: assets not loaded", name)
+            return False
+        try:
+            self._wake_animations(client)
             client.play_anim(name)
-            time.sleep(2.0)
+        except ValueError:
+            log.warning("Unknown animation: %s", name)
+            return False
         except Exception as e:  # noqa: BLE001
             log.warning("Animation %s failed: %s", name, e)
+            time.sleep(0.3)
+            return False
+        try:
+            client.wait_for(pycozmo.event.EvtAnimationCompleted, timeout=ANIM_TIMEOUT)
+        except Exception:  # noqa: BLE001 - timeout on very long clips
             time.sleep(0.5)
+        with self._lock:
+            self._last_anim_activity = time.time()
+            face_pkt = self._face_pkt
+        # pycozmo clears its last image when an animation ends; restore ours.
+        if face_pkt is not None:
+            try:
+                client.anim_controller.last_image_pkt = face_pkt
+            except Exception:  # noqa: BLE001
+                pass
+        return True
 
     def set_lights(self, rgb: Tuple[int, int, int]) -> None:
-        client = self._get_client()
-        light = pycozmo.lights.Light(pycozmo.lights.Color(int(rgb[0]), int(rgb[1]), int(rgb[2])))
-        client.set_all_backpack_lights(light)
+        self._get_client().set_all_backpack_lights(_make_light(rgb))
 
     def lights_off(self) -> None:
-        self.set_lights((0, 0, 0))
+        try:
+            self._get_client().set_backpack_lights_off()
+        except Exception:  # noqa: BLE001
+            self.set_lights((0, 0, 0))
 
     # ------------------------------------------------------------------
     # Composite behaviors
@@ -207,9 +646,9 @@ class Robot:
             client.drive_wheels(lwheel_speed=-100.0, rwheel_speed=100.0, duration=0.3)
             time.sleep(0.15)
         try:
-            client.move_lift(1.0)
-            time.sleep(0.4)
-            client.move_lift(0.0)
+            self.move_lift(1.0)
+            time.sleep(0.3)
+            self.move_lift(0.0)
         except Exception:  # noqa: BLE001
             pass
 
@@ -219,6 +658,81 @@ class Robot:
             self.turn(float(angle))
             time.sleep(0.2)
 
+    def react_petted(self) -> None:
+        """Happy wiggle when someone pets the backpack sensor."""
+        self.set_lights((255, 105, 180))
+        try:
+            self.move_head(1.0)
+            for _ in range(2):
+                self.move_lift(1.0)
+                time.sleep(0.2)
+                self.move_lift(0.0)
+                time.sleep(0.2)
+            self.play_anim("anim_pounce_success_01")
+        finally:
+            try:
+                self.move_head(0.5)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def set_face(self, expression: str) -> bool:
+        """Change the eye expression (shape only; the panel is monochrome).
+
+        Sends a single 1-bit DisplayImage packet. The idle loop refreshes it
+        every 20 s so it survives the display's burn-in timeout, even with the
+        animation stream disabled.
+        """
+        from pycozmo.image_encoder import ImageEncoder
+
+        from .face import EXPRESSIONS, render
+
+        if expression not in EXPRESSIONS:
+            return False
+        with self._lock:
+            client = self._client
+        if client is None:
+            return False
+        if expression == "auto":
+            with self._lock:
+                self._face_pkt = None
+                self._face_expression = "auto"
+            try:
+                client.anim_controller._clear_last_image_pkt()
+            except Exception:  # noqa: BLE001
+                pass
+            return True
+        image = render(expression)
+        if image is None:
+            return False
+        try:
+            packet = pycozmo.protocol_encoder.DisplayImage(
+                image=bytes(ImageEncoder(image).encode())
+            )
+            # Send twice: the OLED interlaces half the rows per image update,
+            # so two frames are needed to show the complete face.
+            client.conn.send(packet)
+            time.sleep(0.05)
+            client.conn.send(packet)
+            # Make the animation controller keep resending this frame instead
+            # of overwriting it with its own default image at 30 fps.
+            try:
+                client.anim_controller.last_image_pkt = packet
+            except Exception:  # noqa: BLE001
+                pass
+        except Exception as e:  # noqa: BLE001
+            log.warning("Could not display face %s: %s", expression, e)
+            return False
+        with self._lock:
+            self._face_pkt = packet
+            self._face_sent_at = time.time()
+            self._face_expression = expression
+        return True
+
+    @property
+    def face_expression(self) -> str:
+        with self._lock:
+            return self._face_expression
+
     # ------------------------------------------------------------------
     # Camera
     # ------------------------------------------------------------------
@@ -226,24 +740,34 @@ class Robot:
     def set_camera(self, enabled: bool) -> None:
         client = self._get_client()
         if enabled:
-            client.camera.start()
+            resolution = self._camera_resolution()
+            pkt = pycozmo.protocol_encoder.EnableCamera(
+                image_send_mode=pycozmo.protocol_encoder.ImageSendMode.Stream,
+                image_resolution=resolution,
+            )
+            client.conn.send(pkt)
+            client.conn.send(pycozmo.protocol_encoder.EnableColorImages(enable=False))
         else:
-            client.camera.stop()
+            client.enable_camera(enable=False)
         with self._lock:
             self._camera_enabled = bool(enabled)
+            if not enabled:
+                self._latest_frame = None
 
     def latest_jpeg(self, quality: int = 60) -> Optional[bytes]:
         """Return the latest camera frame as JPEG bytes, or None."""
         try:
             with self._lock:
                 client = self._client
-            if client is None or not getattr(client, "camera", None):
+                img = self._latest_frame
+            if img is None and client is not None:
+                img = getattr(client, "_latest_image", None)
+            if img is None:
                 return None
-            img = client.camera.latest_image
-            if img is None or not hasattr(img, "raw_image"):
-                return None
+            if hasattr(img, "raw_image"):  # older wrappers exposed a frame object
+                img = img.raw_image
             buf = io.BytesIO()
-            img.raw_image.save(buf, format="JPEG", quality=quality)
+            img.save(buf, format="JPEG", quality=quality)
             return buf.getvalue()
         except Exception:  # noqa: BLE001
             return None
@@ -274,3 +798,95 @@ class Robot:
             return round(float(voltage), 2) if voltage else None
         except Exception:  # noqa: BLE001
             return None
+
+    def firmware_info(self) -> dict:
+        """Firmware/serial details reported by the robot, if any."""
+        with self._lock:
+            client = self._client
+        if client is None:
+            return {}
+        sig = getattr(client, "robot_fw_sig", None) or {}
+        return {
+            "version": sig.get("version"),
+            "build": sig.get("build"),
+            "serial": getattr(client, "serial_number", None),
+        }
+
+    def battery_percent(self) -> Optional[int]:
+        """Rough LiPo percentage from the reported voltage (3.4-4.2 V)."""
+        voltage = self.battery_voltage()
+        if not voltage:
+            return None
+        span = BATTERY_FULL_V - BATTERY_EMPTY_V
+        pct = (voltage - BATTERY_EMPTY_V) / span * 100.0
+        return int(max(0, min(100, round(pct))))
+
+    def configure_tts(self, voice: Optional[str] = None, preset: Optional[str] = None) -> None:
+        """Change the TTS voice/character. Empty voice means automatic."""
+        if voice is not None:
+            self.tts_voice = voice or None
+        if preset is not None:
+            from .tts import PRESETS
+
+            if preset in PRESETS:
+                self.tts_preset = preset
+
+    def _lift_position(self) -> Tuple[float, float]:
+        """Return (ratio 0..1, height_mm), tolerating firmware unit quirks.
+
+        Some builds (e.g. firmware 2458) report the lift *angle in radians*
+        under the `lift_height_mm` field. Values in [-0.7, 1.3] are treated as
+        radians, which covers the physical range (≈ -0.20 .. +0.79 rad).
+        """
+        with self._lock:
+            raw = self._lift_raw
+            client = self._client
+        lo, hi = _lift_range()
+        if raw is not None:
+            if -0.7 <= raw <= 1.3:
+                try:
+                    lift = pycozmo.robot.LiftPosition(
+                        angle=pycozmo.util.Angle(radians=raw)
+                    )
+                    return self._clamp(lift.ratio, 0.0, 1.0), round(lift.height.mm, 1)
+                except Exception:  # noqa: BLE001
+                    pass
+            return self._clamp((raw - lo) / (hi - lo), 0.0, 1.0), round(raw, 1)
+        if client is not None:
+            try:
+                lift = client.lift_position
+                ratio = self._clamp(lift.ratio, 0.0, 1.0)
+                return ratio, round(lift.height.mm, 1)
+            except Exception:  # noqa: BLE001
+                pass
+        return 0.0, lo
+
+    def telemetry(self) -> dict:
+        """Live pose/status snapshot for the UI (safe to call anytime)."""
+        with self._lock:
+            client = self._client
+            lift_raw = self._lift_raw
+        if client is None:
+            return {}
+        try:
+            flags = pycozmo.robot.RobotStatusFlag
+            status = int(getattr(client, "robot_status", 0) or 0)
+            orientation = getattr(client, "robot_orientation", None)
+            orientation_name = getattr(orientation, "name", "") if orientation else ""
+            lift_ratio, lift_mm = self._lift_position()
+            return {
+                "head_deg": round(client.head_angle.degrees, 1),
+                "lift": round(lift_ratio, 2),
+                "lift_mm": lift_mm,
+                "lift_raw": lift_raw,
+                "on_charger": bool(status & flags.IS_ON_CHARGER),
+                "charging": bool(status & flags.IS_CHARGING),
+                "picked_up": bool(status & flags.IS_PICKED_UP),
+                "carrying_block": bool(status & flags.IS_CARRYING_BLOCK),
+                "falling": bool(status & flags.IS_FALLING),
+                "cliff": bool(status & flags.CLIFF_DETECTED),
+                "moving": bool(status & flags.IS_MOVING),
+                "orientation": orientation_name,
+            }
+        except Exception:  # noqa: BLE001
+            return {}

@@ -14,6 +14,15 @@ const I18N = {
     chat: "Conversación", chat_ph: "Escríbele algo a Cozmo...",
     cmd_ph: "Comando: «cozmo avanza 2», «baila»...",
     emotions: "Emociones", listening: "Escuchando...", pet: "Mascota",
+    narrate: "Narrar",
+    voice_title: "Voz del PC (TTS)", voice_preset_title: "Tipo de voz",
+    voice_test_title: "Probar voz", voice_auto: "Automática (idioma)",
+    anim_none: "— sin animaciones —", anim_assets_missing: "Faltan recursos de pycozmo",
+    anim_play_title: "Reproducir animación", anim_refresh_title: "Recargar lista",
+    anim_group_face: "👁️ Ojos / cara", anim_group_all: "Todas las animaciones",
+    face_label: "Ojos", face_title: "Expresión de ojos (el color azul es fijo del panel)",
+    tele_charging: "Cargando", tele_picked: "En el aire", tele_cube: "Con cubo",
+    tele_cliff: "Borde", tele_tilted: "Del revés",
   },
   en: {
     offline: "Offline", connected: "Connected", connecting: "Connecting...",
@@ -24,6 +33,13 @@ const I18N = {
     chat: "Conversation", chat_ph: "Say something to Cozmo...",
     cmd_ph: "Command: \"cozmo forward 2\", \"dance\"...",
     emotions: "Emotions", listening: "Listening...", pet: "Pet",
+    narrate: "Narrate",
+    anim_none: "— no animations —", anim_assets_missing: "pycozmo resources missing",
+    anim_play_title: "Play animation", anim_refresh_title: "Reload list",
+    anim_group_face: "👁️ Eyes / face", anim_group_all: "All animations",
+    face_label: "Eyes", face_title: "Eye expression (the blue panel color is fixed)",
+    tele_charging: "Charging", tele_picked: "In the air", tele_cube: "Holding cube",
+    tele_cliff: "Edge", tele_tilted: "Upside down",
   },
 };
 let lang = "es";
@@ -32,6 +48,7 @@ const t = (k) => (I18N[lang] && I18N[lang][k]) || k;
 function applyI18n() {
   document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll("[data-i18n-ph]").forEach((el) => { el.placeholder = t(el.dataset.i18nPh); });
+  document.querySelectorAll("[data-i18n-title]").forEach((el) => { el.title = t(el.dataset.i18nTitle); });
   $("btn-lang").textContent = lang === "es" ? "EN" : "ES";
   document.documentElement.lang = lang;
   updateConnUI();
@@ -40,8 +57,10 @@ function applyI18n() {
 /* ---------------- State ---------------- */
 let ws = null;
 let reconnectTimer = null;
-let state = { connected: false, camera: false, stt_listening: false, stt_available: false };
+let state = { connected: false, camera: false, stt_listening: false, stt_available: false, animations_loaded: false };
 let cameraOn = false;
+let listening = false;
+let animRequested = false;
 
 const EMOTION_EMOJIS = {
   happy: "😊", sad: "😢", curious: "🤔", excited: "🤩",
@@ -58,7 +77,11 @@ function connectWS() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(`${proto}://${location.host}/ws`);
 
-  ws.onopen = () => { log("WebSocket conectado", "ok"); send({ action: "get_status" }); };
+  ws.onopen = () => {
+    log("WebSocket conectado", "ok");
+    send({ action: "get_status" });
+    send({ action: "voices" });
+  };
   ws.onclose = () => {
     log("WebSocket cerrado, reintentando...", "warn");
     setConnState(false);
@@ -86,6 +109,8 @@ function handleMessage(msg) {
     case "stt": onSTT(msg); break;
     case "photo": onPhoto(msg); break;
     case "recording_saved": log(`🎬 ${msg.file} → ${msg.url}`, "ok"); break;
+    case "anim_list": onAnimList(msg); break;
+    case "voices": onVoices(msg); break;
     case "pong": break;
   }
 }
@@ -93,12 +118,22 @@ function handleMessage(msg) {
 /* ---------------- Status ---------------- */
 function onStatus(s) {
   const wasConnected = state.connected;
+  const wasAnimLoaded = !!state.animations_loaded;
   state = { ...state, ...s };
   if (s.lang && s.lang !== lang) { lang = s.lang; applyI18n(); }
 
   $("version").textContent = "v" + (s.version || "?");
   setConnState(s.connected);
-  $("battery").textContent = s.battery ? s.battery.toFixed(2) + "V" : "—";
+  if (s.battery) {
+    const pct = (s.battery_pct !== null && s.battery_pct !== undefined)
+      ? ` · ${s.battery_pct}%` : "";
+    $("battery").textContent = s.battery.toFixed(2) + "V" + pct;
+  } else {
+    $("battery").textContent = "—";
+  }
+  $("battery-pill").classList.toggle(
+    "low", !!s.low_battery || (s.battery_pct != null && s.battery_pct < 20)
+  );
 
   // Emotion
   if (s.emotion) {
@@ -109,26 +144,64 @@ function onStatus(s) {
       b.classList.toggle("active", b.dataset.emotion === s.emotion.name));
   }
 
-  // Personalities
+  // Personalities (rebuild on language change too)
   if (s.personalities) {
     const sel = $("personality");
-    if (sel.options.length !== Object.keys(s.personalities).length) {
+    if (sel.dataset.lang !== lang || sel.options.length !== Object.keys(s.personalities).length) {
       sel.innerHTML = "";
       for (const [key, label] of Object.entries(s.personalities)) {
         const opt = document.createElement("option");
         opt.value = key; opt.textContent = label;
         sel.appendChild(opt);
       }
+      sel.dataset.lang = lang;
     }
     sel.value = s.personality;
   }
 
+  // Voice (TTS) presets and selected voice
+  if (s.tts_presets) {
+    const sel = $("voice-preset");
+    if (sel.dataset.lang !== lang || sel.options.length !== Object.keys(s.tts_presets).length) {
+      sel.innerHTML = "";
+      for (const [key, label] of Object.entries(s.tts_presets)) {
+        sel.appendChild(new Option(label, key));
+      }
+      sel.dataset.lang = lang;
+    }
+    if (s.tts_preset) sel.value = s.tts_preset;
+  }
+  const vsel = $("voice-select");
+  if (vsel.options.length > 1 && !vsel.matches(":focus")) {
+    vsel.value = s.tts_voice || "";
+  }
+
+  // Eye expression (shape only; panel color is fixed)
+  if (s.face_expressions) {
+    const fsel = $("face-select");
+    if (fsel.dataset.lang !== lang || fsel.options.length !== Object.keys(s.face_expressions).length) {
+      fsel.innerHTML = "";
+      for (const [key, label] of Object.entries(s.face_expressions)) {
+        fsel.appendChild(new Option(label, key));
+      }
+      fsel.dataset.lang = lang;
+    }
+    fsel.value = s.face || "auto";
+  }
+
+  // Telemetry + animation picker
+  renderTelemetry(s.telemetry);
+  syncAnimations(s, wasConnected, wasAnimLoaded);
+
   // STT button
+  listening = !!s.stt_listening;
   $("btn-mic").style.display = s.stt_available ? "" : "none";
-  $("btn-mic").classList.toggle("listening", !!s.stt_listening);
+  $("btn-mic").classList.toggle("listening", listening);
+  $("btn-mic").disabled = !!s.wake_mode;
 
   // Pet mode + memory
   $("btn-pet").classList.toggle("active", !!s.pet_mode);
+  $("btn-narrate").classList.toggle("active", !!s.narrate);
   if (s.memory_count !== undefined) $("mem-count").textContent = s.memory_count;
 
   // Recording + faces + wake-word
@@ -137,7 +210,6 @@ function onStatus(s) {
   $("btn-faces").classList.toggle("active", !!s.faces_enabled);
   $("btn-wake").style.display = s.stt_available ? "" : "none";
   $("btn-wake").classList.toggle("active", !!s.wake_mode);
-  $("btn-mic").disabled = !!s.wake_mode;
 
   // Camera button
   cameraOn = !!s.camera;
@@ -145,6 +217,101 @@ function onStatus(s) {
 
   enableControls(s.connected);
   if (s.connected !== wasConnected) updateConnUI();
+}
+
+/* ---------------- Telemetry ---------------- */
+function renderTelemetry(tel) {
+  const box = $("telemetry");
+  if (!tel || !Object.keys(tel).length) { box.innerHTML = ""; return; }
+  const chips = [];
+  chips.push(`<span class="chip">${t("head")} ${Math.round(tel.head_deg)}°</span>`);
+  chips.push(`<span class="chip">${t("lift")} ${Math.round((tel.lift || 0) * 100)}%</span>`);
+  if (tel.on_charger) chips.push(`<span class="chip on">${tel.charging ? "⚡" : "🔌"} ${t("tele_charging")}</span>`);
+  if (tel.picked_up) chips.push(`<span class="chip warn">✋ ${t("tele_picked")}</span>`);
+  if (tel.carrying_block) chips.push(`<span class="chip">🧱 ${t("tele_cube")}</span>`);
+  if (tel.cliff) chips.push(`<span class="chip warn">⚠️ ${t("tele_cliff")}</span>`);
+  if (tel.orientation && tel.orientation !== "ON_THREADS")
+    chips.push(`<span class="chip warn">🙃 ${t("tele_tilted")}</span>`);
+  box.innerHTML = chips.join("");
+
+  // Keep sliders in sync with the real position unless the user is dragging.
+  if (!sliderDrag.lift && tel.lift !== undefined) {
+    $("slider-lift").value = Math.round(tel.lift * 100);
+  }
+  if (!sliderDrag.head && tel.head_deg !== undefined) {
+    const pct = ((tel.head_deg + 25) / 69.5) * 100; // -25°..+44.5°
+    $("slider-head").value = Math.max(0, Math.min(100, Math.round(pct)));
+  }
+}
+
+/* ---------------- Animations ---------------- */
+function setAnimPlaceholder(label) {
+  const sel = $("anim-select");
+  if (sel.dataset.placeholder === label) return;
+  sel.dataset.placeholder = label;
+  sel.innerHTML = "";
+  const opt = document.createElement("option");
+  opt.value = ""; opt.textContent = label;
+  sel.appendChild(opt);
+  sel.disabled = true;
+  $("btn-anim-play").disabled = true;
+}
+
+function syncAnimations(s, wasConnected, wasAnimLoaded) {
+  if (!s.connected) {
+    animRequested = false;
+    setAnimPlaceholder(t("anim_none"));
+    $("btn-anim-refresh").disabled = true;
+    return;
+  }
+  $("btn-anim-refresh").disabled = false;
+  if (s.animations_loaded) {
+    if (!wasConnected || !wasAnimLoaded) requestAnimList();
+  } else {
+    setAnimPlaceholder(t("anim_assets_missing"));
+  }
+}
+
+function requestAnimList() {
+  if (animRequested) return;
+  animRequested = true;
+  send({ action: "anim_list" });
+}
+
+function onAnimList(msg) {
+  const sel = $("anim-select");
+  const names = msg.names || [];
+  sel.dataset.placeholder = "";
+  sel.innerHTML = "";
+  if (!names.length) {
+    setAnimPlaceholder(t("anim_assets_missing"));
+    return;
+  }
+  const faceWords = ["eyes", "eyeson", "eye_", "neutral_eyes"];
+  const faceNames = names.filter((n) => faceWords.some((k) => n.includes(k)));
+  const rest = names.filter((n) => !faceNames.includes(n));
+  for (const [label, list] of [[t("anim_group_face"), faceNames], [t("anim_group_all"), rest]]) {
+    if (!list.length) continue;
+    const group = document.createElement("optgroup");
+    group.label = label;
+    for (const name of list) group.appendChild(new Option(name, name));
+    sel.appendChild(group);
+  }
+  sel.disabled = false;
+  $("btn-anim-play").disabled = false;
+}
+
+/* ---------------- Voices ---------------- */
+function onVoices(msg) {
+  const sel = $("voice-select");
+  const current = sel.value;
+  sel.innerHTML = "";
+  sel.appendChild(new Option(t("voice_auto"), ""));
+  for (const voice of msg.voices || []) {
+    const label = voice.culture ? `${voice.name} (${voice.culture})` : voice.name;
+    sel.appendChild(new Option(label, voice.name));
+  }
+  sel.value = state.tts_voice || current || "";
 }
 
 function setConnState(connected) {
@@ -189,10 +356,12 @@ function onPhoto(msg) {
 function onSTT(msg) {
   const bar = $("stt-bar");
   if (msg.state === "listening") {
+    listening = true;
     bar.style.display = "flex";
     $("stt-partial").textContent = msg.partial || t("listening");
     $("btn-mic").classList.add("listening");
   } else {
+    listening = false;
     bar.style.display = "none";
     $("btn-mic").classList.remove("listening");
   }
@@ -309,10 +478,26 @@ function throttle(fn, ms) {
     if (now - last >= ms) { last = now; fn(...args); }
   };
 }
+const sliderDrag = { lift: false, head: false };
+["lift", "head"].forEach((key) => {
+  const el = $(`slider-${key}`);
+  el.addEventListener("pointerdown", () => { sliderDrag[key] = true; });
+  window.addEventListener("pointerup", () => { sliderDrag[key] = false; });
+});
 $("slider-lift").addEventListener("input", throttle((e) =>
   send({ action: "lift", value: e.target.value / 100 }), 100));
 $("slider-head").addEventListener("input", throttle((e) =>
   send({ action: "head", value: e.target.value / 100 }), 100));
+
+/* Animations */
+$("btn-anim-play").addEventListener("click", () => {
+  const name = $("anim-select").value;
+  if (name) send({ action: "anim", name });
+});
+$("btn-anim-refresh").addEventListener("click", () => {
+  animRequested = false;
+  requestAnimList();
+});
 
 /* Lights */
 const swatchesBox = $("swatches");
@@ -366,7 +551,6 @@ $("btn-cmd-send").addEventListener("click", sendCommand);
 $("cmd-input").addEventListener("keydown", (e) => { if (e.key === "Enter") sendCommand(); });
 
 /* Mic */
-let listening = false;
 $("btn-mic").addEventListener("click", () => {
   listening = !listening;
   send({ action: "stt", enabled: listening });
@@ -375,6 +559,26 @@ $("btn-mic").addEventListener("click", () => {
 /* Pet mode */
 $("btn-pet").addEventListener("click", () =>
   send({ action: "pet", enabled: !state.pet_mode }));
+
+/* Narration */
+$("btn-narrate").addEventListener("click", () =>
+  send({ action: "narrate", enabled: !state.narrate }));
+
+/* Voice (TTS) */
+function sendTts() {
+  send({
+    action: "tts",
+    voice: $("voice-select").value,
+    preset: $("voice-preset").value,
+  });
+}
+$("voice-select").addEventListener("change", sendTts);
+$("voice-preset").addEventListener("change", sendTts);
+$("btn-voice-test").addEventListener("click", () => send({ action: "tts_test" }));
+
+/* Eye expression */
+$("face-select").addEventListener("change", () =>
+  send({ action: "face", expression: $("face-select").value }));
 
 /* Memory clear */
 $("btn-mem-clear").addEventListener("click", () => {

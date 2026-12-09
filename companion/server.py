@@ -13,6 +13,7 @@ import asyncio
 import base64
 import json
 import logging
+import os
 import random
 import time
 from pathlib import Path
@@ -26,6 +27,7 @@ from . import __version__
 from .commands import COLORS, Command, parse
 from .config import Config
 from .emotions import EmotionState, emotion_list
+from .face import expression_list
 from .llm import OllamaClient
 from .memory import KIND_COMMAND, KIND_COZMO, KIND_EVENT, KIND_USER, Memory
 from .perception import FaceDetector, faces_available, turn_angle_for_face
@@ -33,6 +35,7 @@ from .pet_mode import PetMode
 from .recorder import VideoRecorder
 from .robot import Robot
 from .stt import VoskListener, stt_available
+from .tts import list_voices, preset_list, tts_available
 
 log = logging.getLogger("companion.server")
 
@@ -71,6 +74,53 @@ LOG_STRINGS = {
         "rec_on": "⏺️ Grabando video...",
         "rec_saved": "🎬 Video guardado",
         "rec_empty": "No hay frames que guardar (¿cámara activada?)",
+        # Physical events
+        "evt_picked_up": "¡Me has levantado! 🙌",
+        "evt_picked_up_say": "¡Eh, que me mareo!",
+        "evt_put_down": "De vuelta en el suelo",
+        "evt_put_down_say": "¡Uf, tierra firme!",
+        "evt_falling": "¡Me estoy cayendo! 😱",
+        "evt_cliff": "¡Borde detectado! Retrocedo. ⚠️",
+        "evt_charging_start": "En el cargador: toca recargar 🔌",
+        "evt_charging_say": "Voy a cargar, no me molestes",
+        "evt_charged": "Batería cargada, ¡despierto! ⚡",
+        "evt_charged_say": "¡Batería lista! ¿Qué jugamos?",
+        "evt_upside_down": "¡Estoy del revés! Ayúdame 🙃",
+        "evt_upside_down_say": "¡No veo nada! Ponme de pie.",
+        "evt_cube": "¡He cogido un cubo! 🧱",
+        "evt_petted": "¡Le has acariciado! 🐾",
+        "evt_petted_say": "¡Qué gustito!",
+        "evt_low_battery": "Batería baja, ponme en el cargador 🔋",
+        "evt_low_battery_say": "Tengo poca batería...",
+        "evt_battery_critical": (
+            "Batería crítica: apago cámara y animaciones para protegerla. "
+            "Ponme a cargar 🔋"
+        ),
+        "anim_assets_missing": (
+            "Animaciones desactivadas: faltan los recursos de pycozmo. "
+            "Ejecuta: pycozmo_resources.py download"
+        ),
+        "anim_assets_ok": "Animaciones cargadas: %d",
+        "tts_unavailable": (
+            "Voz de Cozmo no disponible: instala un motor TTS offline "
+            "(pip install pyttsx3)"
+        ),
+        "narration_on": "Narración activada: Cozmo dirá lo que hace 🗣️",
+        "narration_off": "Narración desactivada",
+        "narr_lift_up": "Estoy subiendo los brazos",
+        "narr_lift_down": "Estoy bajando los brazos",
+        "narr_head_up": "Levanto la cabeza",
+        "narr_head_down": "Bajo la cabeza",
+        "narr_forward": "Voy hacia adelante",
+        "narr_backward": "Voy hacia atrás",
+        "narr_left": "Giro a la izquierda",
+        "narr_right": "Giro a la derecha",
+        "narr_dance": "¡A bailar!",
+        "narr_look": "Voy a mirar alrededor",
+        "narr_photo": "Sonríe, que te hago una foto",
+        "narr_sleep": "Me voy a dormir",
+        "narr_lights": "Cambio las luces",
+        "narr_anim": "Reproduzco una animación",
     },
     "en": {
         "connecting": "Connecting to Cozmo over WiFi...",
@@ -93,8 +143,78 @@ LOG_STRINGS = {
         "rec_on": "⏺️ Recording video...",
         "rec_saved": "🎬 Video saved",
         "rec_empty": "No frames to save (is the camera on?)",
+        # Physical events
+        "evt_picked_up": "You picked me up! 🙌",
+        "evt_picked_up_say": "Whoa, I'm dizzy!",
+        "evt_put_down": "Back on the ground",
+        "evt_put_down_say": "Ah, solid ground!",
+        "evt_falling": "I'm falling! 😱",
+        "evt_cliff": "Edge detected! Backing up. ⚠️",
+        "evt_charging_start": "On the charger: time to recharge 🔌",
+        "evt_charging_say": "Charging up, do not disturb",
+        "evt_charged": "Battery charged, I'm awake! ⚡",
+        "evt_charged_say": "Battery full! What are we playing?",
+        "evt_upside_down": "I'm upside down! Help 🙃",
+        "evt_upside_down_say": "I can't see anything! Stand me up.",
+        "evt_cube": "I picked up a cube! 🧱",
+        "evt_petted": "You petted me! 🐾",
+        "evt_petted_say": "That tickles!",
+        "evt_low_battery": "Battery low, put me on the charger 🔋",
+        "evt_low_battery_say": "I'm running out of battery...",
+        "evt_battery_critical": (
+            "Battery critical: turning off camera and animations to protect it. "
+            "Please charge me 🔋"
+        ),
+        "anim_assets_missing": (
+            "Animations disabled: pycozmo resources are missing. "
+            "Run: pycozmo_resources.py download"
+        ),
+        "anim_assets_ok": "Animations loaded: %d",
+        "tts_unavailable": (
+            "Cozmo's voice is unavailable: install an offline TTS engine "
+            "(pip install pyttsx3)"
+        ),
+        "narration_on": "Narration enabled: Cozmo will say what he does 🗣️",
+        "narration_off": "Narration disabled",
+        "narr_lift_up": "I'm raising my lift",
+        "narr_lift_down": "I'm lowering my lift",
+        "narr_head_up": "Looking up",
+        "narr_head_down": "Looking down",
+        "narr_forward": "Going forward",
+        "narr_backward": "Going backward",
+        "narr_left": "Turning left",
+        "narr_right": "Turning right",
+        "narr_dance": "Let's dance!",
+        "narr_look": "Looking around",
+        "narr_photo": "Smile, taking a photo",
+        "narr_sleep": "Going to sleep",
+        "narr_lights": "Changing the lights",
+        "narr_anim": "Playing an animation",
     },
 }
+
+# Per-event debounce so hardware flags do not spam the UI.
+EVENT_COOLDOWNS = {
+    "picked_up": 3.0,
+    "falling": 3.0,
+    "cliff": 3.0,
+    "on_charger": 5.0,
+    "carrying_block": 5.0,
+    "orientation": 8.0,
+    "petted": 1.0,
+}
+
+LOW_BATTERY_VOLTAGE = 3.6  # volts
+LOW_BATTERY_CRITICAL = 3.5  # volts: disable camera/animations to protect the LiPo
+LOW_BATTERY_INTERVAL = 180.0  # seconds between spoken warnings
+
+# Battery saving: turn the camera off when nobody is watching it.
+CAMERA_NO_VIEWER_SECS = 15.0
+
+# Battery saving: disconnect after this many minutes with no browser clients.
+# 0 disables it. Pet mode, recording and wake-word listening keep it alive.
+IDLE_DISCONNECT_MIN = float(os.environ.get("COZMO_IDLE_DISCONNECT_MIN", "15") or 0)
+
 
 WAKE_WORDS = ("cozmo", "cosmo")
 WAKE_ACKS = {
@@ -113,6 +233,15 @@ class Hub:
         self.clients: Set[WebSocket] = set()
 
         self.robot = Robot()
+        self.robot.on_event = self._on_robot_event
+        self.robot.tts_lang = self.lang
+        self._event_last = {}
+        self._last_battery_warn = 0.0
+        self._last_emotion_anim = 0.0
+        self._narrate = os.environ.get("COZMO_NARRATE", "1") != "0"
+        self._last_narrate = {}
+        self._no_clients_since = None
+        self._low_battery_mode = False
         self.emotions = EmotionState(on_change=self._on_emotion_change)
         self.llm = OllamaClient(config.ollama_url, config.ollama_model)
         self.memory = Memory(config.data_dir / "companion.db")
@@ -225,6 +354,8 @@ class Hub:
             "connected": self.robot.connected,
             "robot_available": self.robot.available,
             "battery": self.robot.battery_voltage(),
+            "battery_pct": self.robot.battery_percent(),
+            "low_battery": self._low_battery_mode,
             "camera": self.robot.camera_enabled,
             "emotion": self.emotions.info(),
             "emotions": emotion_list(),
@@ -241,6 +372,16 @@ class Hub:
             "personality": self.llm.personality,
             "personality_display": self.llm.personality_display(self.lang),
             "personalities": self.llm.list_personalities(self.lang),
+            "telemetry": self.robot.telemetry(),
+            "animations_loaded": self.robot.animations_loaded,
+            "anim_count": self.robot.animation_count,
+            "tts_available": tts_available(),
+            "tts_voice": self.robot.tts_voice,
+            "tts_preset": self.robot.tts_preset,
+            "tts_presets": preset_list(self.lang),
+            "narrate": self._narrate,
+            "face": self.robot.face_expression,
+            "face_expressions": expression_list(self.lang),
             "lang": self.lang,
             "version": __version__,
         }
@@ -254,13 +395,99 @@ class Hub:
         log.info("Emotion: %s -> %s", old, new)
         self.broadcast_ts(self.status())
         if self.robot.connected:
-            def express() -> None:
-                try:
-                    self.robot.set_lights(self.emotions.color())
-                    self.robot.play_anim(self.emotions.animation())
-                except Exception:  # noqa: BLE001
-                    pass
-            self.robot.submit(express)
+            # Lights update immediately; animations at most once every 8 s so
+            # rapid mood changes do not queue several clips and delay replies.
+            self.robot.submit(self._safe(self.robot.set_lights, self.emotions.color()))
+            now = time.time()
+            if now - self._last_emotion_anim >= 8.0:
+                self._last_emotion_anim = now
+                self.robot.submit(self._safe(self.robot.play_anim, self.emotions.animation()))
+
+    # ------------------------------------------------------------------
+    # Physical events (called from pycozmo's threads via Robot.on_event)
+    # ------------------------------------------------------------------
+
+    def _on_robot_event(self, name: str, value: object) -> None:
+        """Bridge pycozmo events into the asyncio loop (any thread)."""
+        self._run_coro(self._handle_robot_event(name, value))
+
+    async def _handle_robot_event(self, name: str, value: object) -> None:
+        now = time.time()
+        cooldown = EVENT_COOLDOWNS.get(name, 2.0)
+        if now - self._event_last.get(name, 0.0) < cooldown:
+            return
+        self._event_last[name] = now
+        r = self.robot
+
+        if name == "cliff":
+            if not value:
+                return
+            telemetry = r.telemetry()
+            if telemetry.get("picked_up") or telemetry.get("falling"):
+                return  # held in the air: there is no ground to protect from
+            r.submit(self._safe(r.stop_all_motors))
+            r.submit(self._safe(r.drive, -80.0, -80.0, 0.8))
+            self.emotions.set("scared", reason="cliff")
+            await self.log_to_ui(self.t("evt_cliff"), "warn")
+            self.memory.add(KIND_EVENT, "cliff detected", lang=self.lang)
+            return
+
+        if name == "falling":
+            if value:
+                r.submit(self._safe(r.stop_all_motors))
+                self.emotions.set("scared", reason="falling")
+                await self.log_to_ui(self.t("evt_falling"), "warn")
+            return
+
+        if name == "picked_up":
+            if value:
+                self.emotions.set("excited", reason="picked up")
+                await self.log_to_ui(self.t("evt_picked_up"))
+                r.submit(self._safe(r.say, self.t("evt_picked_up_say")))
+                r.submit(self._safe(r.move_head, 1.0))
+            else:
+                self.emotions.set("happy", reason="put down")
+                await self.log_to_ui(self.t("evt_put_down"), "ok")
+                r.submit(self._safe(r.say, self.t("evt_put_down_say")))
+                r.submit(self._safe(r.move_head, 0.5))
+            return
+
+        if name == "on_charger":
+            if value:
+                self.emotions.set("tired", reason="charging")
+                await self.log_to_ui(self.t("evt_charging_start"), "ok")
+                r.submit(self._safe(r.say, self.t("evt_charging_say")))
+                r.submit(self._safe(r.move_lift, 0.0))
+                r.submit(self._safe(r.move_head, 0.0))
+                r.submit(self._safe(r.lights_off))
+            else:
+                self.emotions.set("happy", reason="charged")
+                await self.log_to_ui(self.t("evt_charged"), "ok")
+                r.submit(self._safe(r.say, self.t("evt_charged_say")))
+            return
+
+        if name == "carrying_block":
+            if value:
+                self.emotions.set("curious", reason="cube")
+                await self.log_to_ui(self.t("evt_cube"))
+            return
+
+        if name == "orientation":
+            orientation = getattr(value, "name", str(value))
+            if orientation in ("ON_FACE", "ON_BACK", "ON_LEFT_SIDE", "ON_RIGHT_SIDE"):
+                self.emotions.set("scared", reason="orientation")
+                await self.log_to_ui(self.t("evt_upside_down"), "warn")
+                r.submit(self._safe(r.say, self.t("evt_upside_down_say")))
+            return
+
+        if name == "petted":
+            self.emotions.interact()
+            self.emotions.set("happy", reason="petted")
+            await self.log_to_ui(self.t("evt_petted"), "ok")
+            self.memory.add(KIND_EVENT, "petted", lang=self.lang)
+            r.submit(self._safe(r.react_petted))
+            r.submit(self._safe(r.say, self.t("evt_petted_say")))
+            return
 
     # ------------------------------------------------------------------
     # Chat / LLM
@@ -272,11 +499,11 @@ class Hub:
             return
         self.emotions.interact()
         self.emotions.detect_from_text(text)
+        history = self.memory.conversation_messages(turns=6)
         self.memory.add(KIND_USER, text, lang=self.lang, emotion=self.emotions.get())
         if not self.llm_ok():
             await self.log_to_ui(self.t("llm_down"), "warn")
             return
-        context = self.memory.conversation_context(turns=6)
         loop = asyncio.get_running_loop()
         try:
             reply = await loop.run_in_executor(
@@ -284,7 +511,8 @@ class Hub:
                 lambda: self.llm.chat(
                     text,
                     emotion_modifier=self.emotions.modifier(self.lang),
-                    context=context,
+                    history=history,
+                    lang=self.lang,
                 ),
             )
         except RuntimeError as e:
@@ -353,6 +581,18 @@ class Hub:
             return False
         return True
 
+    def _narrate_action(self, key: str) -> None:
+        """Speak what Cozmo is about to do (queued before the action)."""
+        if not self._narrate or not self.robot.connected:
+            return
+        now = time.time()
+        if now - self._last_narrate.get(key, 0.0) < 2.0:
+            return
+        self._last_narrate[key] = now
+        phrase = self.t(key)
+        if phrase:
+            self.robot.submit(self._safe(self.robot.say, phrase))
+
     async def execute_command(self, cmd: Command) -> None:
         self.emotions.interact()
         self.memory.add(KIND_COMMAND, cmd.raw or cmd.action, lang=self.lang, emotion=self.emotions.get())
@@ -373,6 +613,11 @@ class Hub:
 
         if cmd.action == "sleep":
             self.emotions.set("tired", reason="user command")
+            if r.connected:
+                self._narrate_action("narr_sleep")
+                r.submit(self._safe(r.move_head, 0.0))
+                r.submit(self._safe(r.move_lift, 0.0))
+                r.submit(self._safe(r.lights_off))
             return
 
         if not self._require_robot():
@@ -380,37 +625,59 @@ class Hub:
 
         if cmd.action == "forward":
             secs = min(max(cmd.number or 1.0, 0.3), 3.0)
+            self._narrate_action("narr_forward")
             r.submit(self._safe(r.drive, 100.0, 100.0, secs))
         elif cmd.action == "backward":
             secs = min(max(cmd.number or 1.0, 0.3), 3.0)
+            self._narrate_action("narr_backward")
             r.submit(self._safe(r.drive, -100.0, -100.0, secs))
         elif cmd.action == "left":
+            self._narrate_action("narr_left")
             r.submit(self._safe(r.turn, cmd.number or 90.0))
         elif cmd.action == "right":
+            self._narrate_action("narr_right")
             r.submit(self._safe(r.turn, -(cmd.number or 90.0)))
         elif cmd.action == "dance":
+            self._narrate_action("narr_dance")
             r.submit(self._safe(r.dance))
         elif cmd.action == "look":
+            self._narrate_action("narr_look")
             r.submit(self._safe(r.look_around))
         elif cmd.action == "lift_up":
+            self._narrate_action("narr_lift_up")
             r.submit(self._safe(r.move_lift, 1.0))
         elif cmd.action == "lift_down":
+            self._narrate_action("narr_lift_down")
             r.submit(self._safe(r.move_lift, 0.0))
         elif cmd.action == "head_up":
+            self._narrate_action("narr_head_up")
             r.submit(self._safe(r.move_head, 1.0))
         elif cmd.action == "head_down":
+            self._narrate_action("narr_head_down")
             r.submit(self._safe(r.move_head, 0.0))
         elif cmd.action == "say":
             r.submit(self._safe(r.say, cmd.text))
         elif cmd.action == "lights":
             if cmd.color in COLORS:
+                self._narrate_action("narr_lights")
                 r.submit(self._safe(r.set_lights, COLORS[cmd.color]))
         elif cmd.action == "photo":
+            self._narrate_action("narr_photo")
             r.submit(self._take_photo)
 
     def _take_photo(self) -> None:
-        """Runs on the robot thread; saves and broadcasts the photo."""
+        """Runs on the robot thread; saves and broadcasts the photo.
+
+        If the live camera is off, it is enabled just long enough to capture a
+        frame and then turned off again to save battery.
+        """
+        auto_camera = not self.robot.camera_enabled
         try:
+            if auto_camera:
+                self.robot.set_camera(True)
+            deadline = time.time() + 4.0
+            while time.time() < deadline and self.robot.latest_jpeg() is None:
+                time.sleep(0.1)
             self.config.photos_dir.mkdir(parents=True, exist_ok=True)
             filename = f"cozmo_{int(time.time())}.jpg"
             data = self.robot.save_photo(self.config.photos_dir / filename)
@@ -424,6 +691,12 @@ class Hub:
                 self.send_error_ts("camera" if self.lang == "en" else "sin imagen de cámara")
         except Exception as e:  # noqa: BLE001
             self.send_error_ts(str(e))
+        finally:
+            if auto_camera:
+                try:
+                    self.robot.set_camera(False)
+                except Exception:  # noqa: BLE001
+                    pass
 
     # ------------------------------------------------------------------
     # WebSocket message dispatch
@@ -461,12 +734,26 @@ class Hub:
                 r.submit(self._safe(r.say, text))
         elif action == "anim":
             if self._require_robot():
+                self._narrate_action("narr_anim")
                 r.submit(self._safe(r.play_anim, str(msg.get("name", ""))))
+        elif action == "anim_list":
+            names = r.animation_names if r.connected else []
+            await ws.send_text(json.dumps(
+                {
+                    "type": "anim_list",
+                    "names": names,
+                    "loaded": r.animations_loaded,
+                    "error": r.animation_error,
+                },
+                ensure_ascii=False,
+            ))
         elif action == "dance":
             if self._require_robot():
+                self._narrate_action("narr_dance")
                 r.submit(self._safe(r.dance))
         elif action == "look":
             if self._require_robot():
+                self._narrate_action("narr_look")
                 r.submit(self._safe(r.look_around))
         elif action == "lights":
             if self._require_robot():
@@ -482,6 +769,7 @@ class Hub:
                 r.submit(self._safe(r.set_camera, False))
         elif action == "photo":
             if self._require_robot():
+                self._narrate_action("narr_photo")
                 r.submit(self._take_photo)
         elif action == "emotion":
             self.emotions.set(str(msg.get("name", "")), reason="user")
@@ -520,6 +808,29 @@ class Hub:
                 await self.broadcast(self.status())
         elif action == "pet":
             self._toggle_pet(bool(msg.get("enabled", True)))
+        elif action == "narrate":
+            self._narrate = bool(msg.get("enabled", True))
+            await self.log_to_ui(
+                self.t("narration_on" if self._narrate else "narration_off"),
+                "ok" if self._narrate else "info",
+            )
+            await self.broadcast(self.status())
+        elif action == "voices":
+            loop = asyncio.get_running_loop()
+            voices = await loop.run_in_executor(None, list_voices)
+            await ws.send_text(json.dumps(
+                {"type": "voices", "voices": voices}, ensure_ascii=False
+            ))
+        elif action == "tts":
+            self.robot.configure_tts(voice=msg.get("voice"), preset=msg.get("preset"))
+            await self.broadcast(self.status())
+        elif action == "tts_test":
+            if self._require_robot():
+                phrase = "Hola, soy Cozmo" if self.lang == "es" else "Hi, I'm Cozmo"
+                r.submit(self._safe(r.say, phrase))
+        elif action == "face":
+            if self._require_robot():
+                r.submit(self._safe(r.set_face, str(msg.get("expression", "auto"))))
         elif action == "memory_clear":
             self.memory.clear()
             self.memory.add(KIND_EVENT, "memory cleared", lang=self.lang)
@@ -535,6 +846,7 @@ class Hub:
             if lang in LOG_STRINGS:
                 self.lang = lang
                 self.pet.lang = lang
+                self.robot.tts_lang = lang
                 await self.broadcast(self.status())
         else:
             await ws.send_text(json.dumps({"type": "error", "message": f"unknown action: {action}"}))
@@ -615,7 +927,17 @@ class Hub:
 
     async def _on_connect_done(self, ok: bool, message: str) -> None:
         if ok:
+            self._low_battery_mode = False
+            self._no_clients_since = None
             await self.log_to_ui(self.t("connected"), "ok")
+            if self.robot.animations_loaded:
+                await self.log_to_ui(
+                    self.t("anim_assets_ok") % self.robot.animation_count, "ok"
+                )
+            else:
+                await self.log_to_ui(self.t("anim_assets_missing"), "warn")
+            if not tts_available():
+                await self.log_to_ui(self.t("tts_unavailable"), "warn")
             self.emotions.set("happy", reason="connected")
         else:
             await self.log_to_ui(f"{self.t('connect_failed')} ({message})", "error")
@@ -628,27 +950,45 @@ class Hub:
     async def _camera_loop(self) -> None:
         interval = 1.0 / max(self.config.camera_fps, 1.0)
         face_future = None
+        no_viewers_since = None
         while True:
             try:
-                if self.clients and self.robot.connected and self.robot.camera_enabled:
-                    data = self.robot.latest_jpeg(self.config.camera_quality)
-                    if data:
-                        await self.broadcast({
-                            "type": "camera",
-                            "image": base64.b64encode(data).decode(),
-                        })
-                        if self.recorder.recording:
-                            self.recorder.add_frame(data)
-                        if self.faces_enabled and self._face_detector:
-                            if face_future is not None and face_future.done():
-                                faces, (width, _h) = face_future.result()
-                                face_future = None
-                                await self._on_faces(faces, width)
-                            if face_future is None:
-                                loop = asyncio.get_running_loop()
-                                face_future = loop.run_in_executor(
-                                    None, self._face_detector.detect_jpeg, data
-                                )
+                if not self.robot.connected:
+                    no_viewers_since = None
+                elif self.robot.camera_enabled:
+                    keep_faces = bool(self.faces_enabled and self._face_detector)
+                    keep_recording = self.recorder.recording
+                    if not self.clients and not keep_faces and not keep_recording:
+                        # Nobody is watching: turn the camera off to save battery.
+                        if no_viewers_since is None:
+                            no_viewers_since = time.time()
+                        elif time.time() - no_viewers_since > CAMERA_NO_VIEWER_SECS:
+                            log.info("Camera off: no viewers for %.0f s", CAMERA_NO_VIEWER_SECS)
+                            self.robot.submit(self._safe(self.robot.set_camera, False))
+                            no_viewers_since = None
+                    else:
+                        no_viewers_since = None
+
+                    if self.clients or keep_faces or keep_recording:
+                        data = self.robot.latest_jpeg(self.config.camera_quality)
+                        if data:
+                            if self.clients:
+                                await self.broadcast({
+                                    "type": "camera",
+                                    "image": base64.b64encode(data).decode(),
+                                })
+                            if keep_recording:
+                                self.recorder.add_frame(data)
+                            if keep_faces:
+                                if face_future is not None and face_future.done():
+                                    faces, (width, _h) = face_future.result()
+                                    face_future = None
+                                    await self._on_faces(faces, width)
+                                if face_future is None:
+                                    loop = asyncio.get_running_loop()
+                                    face_future = loop.run_in_executor(
+                                        None, self._face_detector.detect_jpeg, data
+                                    )
             except Exception:  # noqa: BLE001
                 log.exception("camera loop error")
             await asyncio.sleep(interval)
@@ -679,10 +1019,66 @@ class Hub:
                     self._llm_ok = await loop.run_in_executor(None, self.llm.is_reachable)
                     self._llm_checked = time.time()
                 self.emotions.tick(dt=self.config.status_interval)
+                await self._maybe_warn_low_battery()
+                await self._maybe_auto_disconnect()
                 await self.broadcast(self.status())
             except Exception:  # noqa: BLE001
                 log.exception("status loop error")
             await asyncio.sleep(self.config.status_interval)
+
+    async def _maybe_warn_low_battery(self) -> None:
+        """Warn on low battery and protect the LiPo when it is critical."""
+        if not self.robot.connected:
+            self._low_battery_mode = False
+            return
+        voltage = self.robot.battery_voltage()
+        if not voltage:
+            return
+        telemetry = self.robot.telemetry()
+        if telemetry.get("on_charger") or telemetry.get("charging"):
+            self._low_battery_mode = False
+            return
+        if voltage < LOW_BATTERY_CRITICAL:
+            if not self._low_battery_mode:
+                self._low_battery_mode = True
+                self.robot.submit(self._safe(self.robot.enter_low_power))
+                if self.pet.running:
+                    self.pet.stop()
+                await self.log_to_ui(self.t("evt_battery_critical"), "warn")
+            return  # skip speech: protect the remaining charge
+        if voltage >= LOW_BATTERY_VOLTAGE:
+            self._low_battery_mode = False
+            return
+        if time.time() - self._last_battery_warn < LOW_BATTERY_INTERVAL:
+            return
+        self._last_battery_warn = time.time()
+        await self.log_to_ui(self.t("evt_low_battery"), "warn")
+        self.robot.submit(self._safe(self.robot.say, self.t("evt_low_battery_say")))
+
+    async def _maybe_auto_disconnect(self) -> None:
+        """Disconnect after long inactivity so Cozmo can sleep and save power."""
+        if IDLE_DISCONNECT_MIN <= 0 or not self.robot.connected:
+            self._no_clients_since = None
+            return
+        busy = (
+            bool(self.clients)
+            or self.pet.running
+            or self.recorder.recording
+            or self.wake_mode
+            or (self.stt is not None and self.stt.listening)
+        )
+        if busy:
+            self._no_clients_since = None
+            return
+        now = time.time()
+        if self._no_clients_since is None:
+            self._no_clients_since = now
+            return
+        if now - self._no_clients_since < IDLE_DISCONNECT_MIN * 60:
+            return
+        self._no_clients_since = None
+        log.info("Auto-disconnecting: %.0f min idle to save battery", IDLE_DISCONNECT_MIN)
+        self.robot.disconnect()
 
 
 def create_app(config: Config) -> FastAPI:

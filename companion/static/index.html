@@ -66,10 +66,26 @@
         <input type="range" id="slider-head" min="0" max="100" value="50" disabled>
       </label>
     </div>
+    <div class="telemetry" id="telemetry"></div>
+    <div class="anim-row">
+      <select id="anim-select" class="select anim-select" disabled>
+        <option value="">—</option>
+      </select>
+      <button class="btn btn-small" id="btn-anim-play" disabled
+              data-i18n-title="anim_play_title" title="Reproducir animación">▶</button>
+      <button class="btn btn-small btn-ghost" id="btn-anim-refresh" disabled
+              data-i18n-title="anim_refresh_title" title="Recargar lista">⟳</button>
+    </div>
+    <div class="face-row">
+      <span data-i18n="face_label">Ojos</span>
+      <select id="face-select" class="select"
+              data-i18n-title="face_title" title="Expresión de ojos (el color azul es fijo del panel)"></select>
+    </div>
     <div class="row wrap">
       <button class="btn" id="btn-dance" disabled>🕺 <span data-i18n="dance">Bailar</span></button>
       <button class="btn" id="btn-look" disabled>👀 <span data-i18n="look">Explorar</span></button>
       <button class="btn" id="btn-pet">🐾 <span data-i18n="pet">Mascota</span></button>
+      <button class="btn" id="btn-narrate">🗣️ <span data-i18n="narrate">Narrar</span></button>
     </div>
     <div class="lights">
       <span data-i18n="lights">Luces</span>:
@@ -102,6 +118,11 @@
     <div class="chat-input-row">
       <input type="text" id="cmd-input" data-i18n-ph="cmd_ph" placeholder="Comando: «cozmo avanza 2», «baila»...">
       <button class="btn" id="btn-cmd-send">⌨️</button>
+    </div>
+    <div class="voice-row">
+      <select id="voice-select" class="select" data-i18n-title="voice_title" title="Voz del PC (TTS)"></select>
+      <select id="voice-preset" class="select" data-i18n-title="voice_preset_title" title="Tipo de voz"></select>
+      <button class="btn btn-small" id="btn-voice-test" data-i18n-title="voice_test_title" title="Probar voz">🔊</button>
     </div>
   </section>
 
