@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import csv
 import difflib
 import json
 import logging
 import os
 import random
 import time
+from collections import deque
 from pathlib import Path
 from typing import Optional, Set
 
@@ -270,6 +272,8 @@ class Hub:
         self._social_active = False
         self._pending_speech = 0
         self._last_battery_log = 0.0
+        self._battery_history: deque = deque(maxlen=120)
+        self._load_battery_history()
         self.emotions = EmotionState(on_change=self._on_emotion_change)
         self.llm = OllamaClient(config.ollama_url, config.ollama_model)
         self.memory = Memory(config.data_dir / "companion.db")
@@ -402,6 +406,7 @@ class Hub:
             "stt_listening": self.stt.listening if self.stt else False,
             "llm_ok": self._llm_ok,
             "llm_model": self.llm.model,
+            "battery_history": list(self._battery_history),
             "pet_mode": self.pet.running,
             "memory_count": self.memory.count(),
             "recording": self.recorder.recording,
@@ -1143,6 +1148,20 @@ class Hub:
             if self.llm.set_personality(name):
                 await self.log_to_ui(f"🎭 {self.llm.personality_display(self.lang)}")
                 await self.broadcast(self.status())
+        elif action == "models":
+            loop = asyncio.get_running_loop()
+            models = await loop.run_in_executor(None, self.llm.installed_models)
+            await ws.send_text(json.dumps(
+                {"type": "models", "models": models, "current": self.llm.model},
+                ensure_ascii=False,
+            ))
+        elif action == "model":
+            name = str(msg.get("name", ""))
+            if self.llm.set_model(name):
+                loop = asyncio.get_running_loop()
+                self._llm_ok = await loop.run_in_executor(None, self.llm.is_reachable)
+                await self.log_to_ui(f"🧠 {name}", "ok")
+                await self.broadcast(self.status())
         elif action == "lang":
             lang = str(msg.get("lang", ""))
             if lang in LOG_STRINGS:
@@ -1338,6 +1357,28 @@ class Hub:
                 log.exception("status loop error")
             await asyncio.sleep(self.config.status_interval)
 
+    def _load_battery_history(self) -> None:
+        """Seed the in-memory battery chart from the CSV log."""
+        path = self.config.data_dir / "battery_log.csv"
+        try:
+            with open(path, newline="", encoding="utf-8") as fh:
+                rows = list(csv.reader(fh))
+        except OSError:
+            return
+        for row in rows[-121:]:
+            if not row or row[0] == "ts":
+                continue
+            try:
+                self._battery_history.append({
+                    "t": row[0].split()[-1],
+                    "v": round(float(row[1]), 3),
+                    "pct": int(row[2]) if row[2] else None,
+                    "on": int(row[3] or 0),
+                    "chg": int(row[4] or 0),
+                })
+            except (IndexError, ValueError):
+                continue
+
     def _log_battery(self) -> None:
         """Append a battery/activity sample to data/battery_log.csv every 30 s."""
         now = time.time()
@@ -1373,6 +1414,13 @@ class Hub:
                 fh.write(",".join(str(value) for value in row) + "\n")
         except OSError:
             pass
+        self._battery_history.append({
+            "t": time.strftime("%H:%M:%S"),
+            "v": round(voltage, 3),
+            "pct": self.robot.battery_percent(),
+            "on": int(bool(telemetry.get("on_charger"))),
+            "chg": int(bool(telemetry.get("charging"))),
+        })
 
     async def _maybe_warn_low_battery(self) -> None:
         """Warn on low battery and protect the LiPo when it is critical."""

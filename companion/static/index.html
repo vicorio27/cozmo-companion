@@ -124,6 +124,11 @@
       <select id="voice-preset" class="select" data-i18n-title="voice_preset_title" title="Tipo de voz"></select>
       <button class="btn btn-small" id="btn-voice-test" data-i18n-title="voice_test_title" title="Probar voz">🔊</button>
     </div>
+    <div class="model-row">
+      <span data-i18n="model_label">IA</span>
+      <select id="model-select" class="select" data-i18n-title="model_title" title="Modelo de IA (Ollama)"></select>
+      <button class="btn btn-small btn-ghost" id="btn-model-refresh" data-i18n-title="model_refresh" title="Recargar modelos">⟳</button>
+    </div>
   </section>
 
   <!-- EMOCIONES -->
@@ -137,6 +142,20 @@
       </div>
     </div>
     <div class="emotion-buttons" id="emotion-buttons"></div>
+  </section>
+
+  <!-- BATERÍA -->
+  <section class="card battery-card">
+    <div class="card-header">
+      <h2 data-i18n="battery_title">Batería</h2>
+      <span class="battery-state" id="battery-state">—</span>
+    </div>
+    <div class="battery-stats">
+      <div class="battery-big" id="battery-big">—</div>
+      <div class="battery-detail" id="battery-detail"></div>
+    </div>
+    <canvas id="battery-chart" height="90"></canvas>
+    <p class="hint" data-i18n="battery_hint">Voltaje registrado cada 30 s (últimas muestras).</p>
   </section>
 
   <!-- LOG -->

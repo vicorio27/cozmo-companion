@@ -33,6 +33,17 @@ def split_emotion(text: str) -> Tuple[Optional[str], str]:
     cleaned = EMOTION_TAG_RE.sub("", text).strip()
     return emotion, cleaned
 
+
+def list_models(base_url: str, timeout: float = 2.0) -> list:
+    """List the model names installed in Ollama (best effort)."""
+    try:
+        url = base_url.rstrip("/") + "/api/tags"
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        return [m.get("name") for m in data.get("models", []) if m.get("name")]
+    except Exception:  # noqa: BLE001
+        return []
+
 PERSONALITIES: Dict[str, dict] = {
     "default": {
         "name": {"es": "Cozmo Amigable", "en": "Friendly Cozmo"},
@@ -189,6 +200,21 @@ class OllamaClient:
     @staticmethod
     def list_personalities(lang: str = "es") -> Dict[str, str]:
         return {k: v["name"].get(lang, v["name"]["en"]) for k, v in PERSONALITIES.items()}
+
+    # -- models --
+
+    def set_model(self, name: str) -> bool:
+        """Switch the Ollama model used for the next replies."""
+        name = (name or "").strip()
+        if not name:
+            return False
+        self.model = name
+        return True
+
+    def installed_models(self) -> list:
+        """Return the models available in Ollama (empty list on failure)."""
+        models = list_models(self.base_url)
+        return models if models else [self.model]
 
     # -- generation --
 

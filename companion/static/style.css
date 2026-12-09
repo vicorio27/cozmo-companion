@@ -215,6 +215,8 @@ input[type=color] { width: 32px; height: 32px; border: none; background: none; c
 .voice-row .select { flex: 1; max-width: none; }
 .face-row { display: flex; gap: 8px; align-items: center; font-size: 0.9rem; }
 .face-row .select { flex: 1; max-width: none; }
+.model-row { display: flex; gap: 8px; align-items: center; font-size: 0.9rem; }
+.model-row .select { flex: 1; max-width: none; }
 .select {
   background: var(--bg-input); color: var(--text);
   border: 1px solid var(--border); border-radius: 8px;
@@ -238,6 +240,18 @@ input[type=color] { width: 32px; height: 32px; border: none; background: none; c
 .emotion-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 .emotion-btn { font-size: 1.25rem; padding: 6px 9px; }
 .emotion-btn.active { border-color: var(--accent2); box-shadow: 0 0 8px rgba(255, 159, 67, 0.4); }
+
+/* ---------- Battery ---------- */
+.battery-card .battery-stats { display: flex; align-items: baseline; gap: 10px; }
+.battery-big { font-size: 1.9rem; font-weight: 700; letter-spacing: 0.5px; }
+.battery-detail { color: var(--text-dim); font-size: 0.85rem; }
+.battery-state {
+  font-size: 0.75rem; color: var(--text-dim);
+  border: 1px solid var(--border); border-radius: 999px;
+  padding: 3px 9px; white-space: nowrap;
+}
+.battery-state.charging { color: var(--ok); border-color: var(--ok); }
+#battery-chart { width: 100%; height: 90px; display: block; }
 
 /* ---------- Log ---------- */
 .log-card { grid-column: 1 / -1; }

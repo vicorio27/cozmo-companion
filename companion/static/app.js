@@ -23,6 +23,10 @@ const I18N = {
     face_label: "Ojos", face_title: "Expresión de ojos (el color azul es fijo del panel)",
     tele_charging: "Cargando", tele_picked: "En el aire", tele_cube: "Con cubo",
     tele_cliff: "Borde", tele_tilted: "Del revés",
+    model_label: "IA", model_title: "Modelo de IA (Ollama)",
+    model_refresh: "Recargar modelos",
+    battery_title: "Batería", battery_hint: "Voltaje registrado cada 30 s (últimas muestras).",
+    battery_charging: "Cargando", battery_on_base: "En la base", battery_unplugged: "Sin cargador",
   },
   en: {
     offline: "Offline", connected: "Connected", connecting: "Connecting...",
@@ -40,6 +44,10 @@ const I18N = {
     face_label: "Eyes", face_title: "Eye expression (the blue panel color is fixed)",
     tele_charging: "Charging", tele_picked: "In the air", tele_cube: "Holding cube",
     tele_cliff: "Edge", tele_tilted: "Upside down",
+    model_label: "AI", model_title: "AI model (Ollama)",
+    model_refresh: "Reload models",
+    battery_title: "Battery", battery_hint: "Voltage recorded every 30 s (latest samples).",
+    battery_charging: "Charging", battery_on_base: "On the base", battery_unplugged: "Unplugged",
   },
 };
 let lang = "es";
@@ -81,6 +89,7 @@ function connectWS() {
     log("WebSocket conectado", "ok");
     send({ action: "get_status" });
     send({ action: "voices" });
+    send({ action: "models" });
   };
   ws.onclose = () => {
     log("WebSocket cerrado, reintentando...", "warn");
@@ -111,6 +120,7 @@ function handleMessage(msg) {
     case "recording_saved": log(`🎬 ${msg.file} → ${msg.url}`, "ok"); break;
     case "anim_list": onAnimList(msg); break;
     case "voices": onVoices(msg); break;
+    case "models": onModels(msg); break;
     case "pong": break;
   }
 }
@@ -134,6 +144,16 @@ function onStatus(s) {
   $("battery-pill").classList.toggle(
     "low", !!s.low_battery || (s.battery_pct != null && s.battery_pct < 20)
   );
+  renderBattery(s);
+
+  // AI model (Ollama)
+  if (s.llm_model) {
+    const msel = $("model-select");
+    if (![...msel.options].some((o) => o.value === s.llm_model)) {
+      msel.appendChild(new Option(s.llm_model, s.llm_model));
+    }
+    if (!msel.matches(":focus")) msel.value = s.llm_model;
+  }
 
   // Emotion
   if (s.emotion) {
@@ -217,6 +237,112 @@ function onStatus(s) {
 
   enableControls(s.connected);
   if (s.connected !== wasConnected) updateConnUI();
+}
+
+/* ---------------- Models ---------------- */
+function onModels(msg) {
+  const sel = $("model-select");
+  const models = msg.models || [];
+  const current = msg.current || state.llm_model || "";
+  sel.innerHTML = "";
+  for (const name of models) sel.appendChild(new Option(name, name));
+  if (current && !models.includes(current)) sel.appendChild(new Option(current, current));
+  if (!models.length) sel.appendChild(new Option(current || "—", current));
+  const saved = localStorage.getItem("cozmo_model");
+  const desired = saved && models.includes(saved) ? saved : current;
+  sel.value = desired;
+  if (desired && desired !== current) send({ action: "model", name: desired });
+}
+
+/* ---------------- Battery panel ---------------- */
+function renderBattery(s) {
+  const tel = s.telemetry || {};
+  const voltage = typeof s.battery === "number" ? s.battery : null;
+  $("battery-big").textContent = voltage !== null ? voltage.toFixed(2) + " V" : "—";
+  const parts = [];
+  if (s.battery_pct !== null && s.battery_pct !== undefined) parts.push(`${s.battery_pct}%`);
+  $("battery-detail").textContent = parts.join(" · ");
+  const base = tel.on_charger
+    ? (tel.charging ? "⚡ " + t("battery_charging") : "🔌 " + t("battery_on_base"))
+    : "🔋 " + t("battery_unplugged");
+  $("battery-state").textContent = base;
+  $("battery-state").classList.toggle("charging", !!tel.charging);
+  drawBatteryChart(s.battery_history || []);
+}
+
+function drawBatteryChart(history) {
+  const canvas = $("battery-chart");
+  if (!canvas) return;
+  const dpr = window.devicePixelRatio || 1;
+  const width = Math.max(canvas.clientWidth || canvas.parentElement.clientWidth || 260, 160);
+  const height = 90;
+  if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+
+  const values = history
+    .map((p) => (typeof p.v === "number" ? p.v : parseFloat(p.v)))
+    .filter((v) => Number.isFinite(v));
+  if (values.length < 2) {
+    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--text-dim").trim() || "#8b96ad";
+    ctx.font = "12px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("—", width / 2, height / 2);
+    return;
+  }
+
+  const min = Math.min(...values) - 0.02;
+  const max = Math.max(...values) + 0.02;
+  const span = Math.max(max - min, 0.05);
+  const pad = { left: 6, right: 6, top: 10, bottom: 16 };
+  const plotW = width - pad.left - pad.right;
+  const plotH = height - pad.top - pad.bottom;
+  const x = (i) => pad.left + (i / (values.length - 1)) * plotW;
+  const y = (v) => pad.top + (1 - (v - min) / span) * plotH;
+
+  const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#4da3ff";
+  const low = values[values.length - 1] < 3.5;
+
+  // Area fill
+  const grad = ctx.createLinearGradient(0, pad.top, 0, pad.top + plotH);
+  grad.addColorStop(0, low ? "rgba(231,76,60,0.35)" : "rgba(77,163,255,0.30)");
+  grad.addColorStop(1, "rgba(77,163,255,0.02)");
+  ctx.beginPath();
+  ctx.moveTo(x(0), pad.top + plotH);
+  values.forEach((v, i) => ctx.lineTo(x(i), y(v)));
+  ctx.lineTo(x(values.length - 1), pad.top + plotH);
+  ctx.closePath();
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Line
+  ctx.beginPath();
+  values.forEach((v, i) => (i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v))));
+  ctx.strokeStyle = low ? "#e74c3c" : accent;
+  ctx.lineWidth = 2;
+  ctx.lineJoin = "round";
+  ctx.stroke();
+
+  // Last point
+  const lastX = x(values.length - 1);
+  const lastY = y(values[values.length - 1]);
+  ctx.beginPath();
+  ctx.arc(lastX, lastY, 3, 0, Math.PI * 2);
+  ctx.fillStyle = low ? "#e74c3c" : accent;
+  ctx.fill();
+
+  // Min/max labels
+  const dim = getComputedStyle(document.documentElement).getPropertyValue("--text-dim").trim() || "#8b96ad";
+  ctx.fillStyle = dim;
+  ctx.font = "10px system-ui, sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText(max.toFixed(2) + "V", pad.left, height - 4);
+  ctx.textAlign = "right";
+  ctx.fillText(min.toFixed(2) + "V", width - pad.right, height - 4);
 }
 
 /* ---------------- Telemetry ---------------- */
@@ -527,6 +653,13 @@ Object.entries(EMOTION_EMOJIS).forEach(([name, emoji]) => {
 /* Personality */
 $("personality").addEventListener("change", (e) =>
   send({ action: "personality", name: e.target.value }));
+
+/* AI model */
+$("model-select").addEventListener("change", (e) => {
+  localStorage.setItem("cozmo_model", e.target.value);
+  send({ action: "model", name: e.target.value });
+});
+$("btn-model-refresh").addEventListener("click", () => send({ action: "models" }));
 
 /* Chat */
 function sendChat() {

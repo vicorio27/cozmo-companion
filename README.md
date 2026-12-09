@@ -48,6 +48,8 @@ Tested against a physical Cozmo (firmware **DEV 2458**, serial 211834892):
 - **Voice customization 🎙️** — pick the PC TTS voice and a character preset (**Cozmo**, normal, robot, deep, chipmunk) with pitch/rate processing. Test button in the UI.
 - **Eye expressions 👁️** — 14 static faces (neutral, happy, angry, sad, sleepy, heart, wink, dizzy, surprised, confused, smug, scared, focused, excited). They persist across speech and animations.
 - **Battery care 🔋** — camera auto-off when nobody is watching, 30 fps animation stream disabled while idle, auto-disconnect after inactivity, low-battery protection, camera resolution selector and battery percentage.
+- **Battery panel 📈** — voltage, percentage, charging state and a live sparkline of the last samples (one per 30 s), so you can see what each activity costs.
+- **AI model selector 🧠** — switch between the models installed in Ollama (phi3, LFM2-1.2B, qwen…) from the panel, without restarting the server. The choice is remembered in the browser.
 - **Video recording ⏺️** — MP4 with OpenCV or animated GIF fallback.
 - **Face detection 👤** — OpenCV Haar cascades; Cozmo gets excited, announces you and turns to look at you.
 - **Wake word 🗣️** — continuous offline Vosk listening: say **"Cozmo"** followed by a command, or just "Cozmo" to get a *"Yes?"*.
@@ -177,6 +179,8 @@ FROM ./LFM2-1.2B-Q4_K_M.gguf
 ollama create lfm2-1.2b -f models\LFM2.Modelfile
 python run.py --ollama-model lfm2-1.2b
 ```
+
+Once `lfm2-1.2b` is created it also appears in the **AI** selector in the web panel: switch models there without restarting the server.
 
 Or set `COZMO_OLLAMA_MODEL=lfm2-1.2b`. Trade-off: phi3 writes slightly better jokes; LFM2 is much faster and still speaks Spanish. Social and indignant lines are curated, so they do not depend on the LLM.
 
