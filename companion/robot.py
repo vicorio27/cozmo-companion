@@ -123,6 +123,10 @@ class Robot:
         self.tts_voice = os.environ.get("COZMO_TTS_VOICE") or None
         self.tts_preset = os.environ.get("COZMO_TTS_PRESET", "cozmo")
         self._tts_warned = False
+        # Echo guard: while Cozmo is speaking, ignore microphone input.
+        self._speaking_until = 0.0
+        self.last_spoken = ""
+        self.last_spoken_at = 0.0
 
         # Backpack touch ("petting") edge detection.
         self._last_touch_raw: Optional[int] = None
@@ -197,6 +201,12 @@ class Robot:
     def animation_count(self) -> int:
         with self._lock:
             return len(self._anim_names)
+
+    @property
+    def is_speaking(self) -> bool:
+        """True while Cozmo's own TTS is playing (used to ignore mic echo)."""
+        with self._lock:
+            return time.time() < self._speaking_until
 
     def submit(self, fn: Callable, *args, **kwargs):
         """Queue an action on the robot thread."""
@@ -539,11 +549,17 @@ class Robot:
         text = (text or "").strip()
         if not text:
             return False
+        with self._lock:
+            self.last_spoken = text
+            self.last_spoken_at = time.time()
         client = self._get_client()
         say_text = getattr(client, "say_text", None)
         if callable(say_text):
+            duration = max(1.0, len(text) * SPEAK_SECS_PER_CHAR)
+            with self._lock:
+                self._speaking_until = time.time() + duration + 1.0
             say_text(text)
-            time.sleep(max(1.0, len(text) * SPEAK_SECS_PER_CHAR))
+            time.sleep(duration)
             return True
 
         from .tts import synthesize, wav_duration
@@ -562,6 +578,8 @@ class Robot:
             return False
         duration = wav_duration(path)
         log.debug("TTS %.2f s -> %s", duration, text[:60])
+        with self._lock:
+            self._speaking_until = time.time() + duration + 1.0
         handler = None
         completed = False
         try:
@@ -596,6 +614,7 @@ class Robot:
                     pass
             with self._lock:
                 self._last_anim_activity = time.time()
+                self._speaking_until = time.time() + 1.0
         return completed
 
     def play_anim(self, name: str) -> bool:

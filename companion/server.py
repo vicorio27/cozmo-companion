@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import difflib
 import json
 import logging
 import os
@@ -34,6 +35,7 @@ from .perception import FaceDetector, faces_available, turn_angle_for_face
 from .pet_mode import PetMode
 from .recorder import VideoRecorder
 from .robot import Robot
+from .social import pick_line
 from .stt import VoskListener, stt_available
 from .tts import list_voices, preset_list, tts_available
 
@@ -50,6 +52,19 @@ EMOTION_NAMES = {
     "tired": {"es": "cansado", "en": "tired"},
     "bored": {"es": "aburrido", "en": "bored"},
     "scared": {"es": "asustado", "en": "scared"},
+    "angry": {"es": "indignado", "en": "angry"},
+}
+
+# Emotion -> eye expression (Cozmo's monochrome OLED shapes).
+EMOTION_FACE = {
+    "happy": "happy",
+    "sad": "sad",
+    "curious": "confused",
+    "excited": "excited",
+    "tired": "sleepy",
+    "bored": "smug",
+    "scared": "scared",
+    "angry": "angry",
 }
 
 LOG_STRINGS = {
@@ -289,11 +304,14 @@ class Hub:
                 on_final=lambda t: self._run_coro(self._on_wake_utterance(t)),
                 on_error=lambda m: self.send_error_ts(m),
             )
+        def on_final(text: str) -> None:
+            self.broadcast_ts({"type": "stt", "state": "off", "final": text})
+            self._run_coro(self._on_voice_final(text))
+
         return VoskListener(
             self.config.vosk_model,
             on_partial=lambda t: self.broadcast_ts({"type": "stt", "state": "listening", "partial": t}),
-            on_final=lambda t: self.broadcast_ts({"type": "stt", "state": "off", "final": t})
-            and self._run_coro(self._on_voice_final(t)),
+            on_final=on_final,
             on_state=lambda on: self.broadcast_ts({"type": "stt", "state": "listening" if on else "off"}),
             on_error=lambda m: self.send_error_ts(m),
         )
@@ -395,13 +413,12 @@ class Hub:
         log.info("Emotion: %s -> %s", old, new)
         self.broadcast_ts(self.status())
         if self.robot.connected:
-            # Lights update immediately; animations at most once every 8 s so
-            # rapid mood changes do not queue several clips and delay replies.
+            # Lights and eyes change immediately; body animations are played
+            # after speech (see handle_chat) so they never delay a reply.
             self.robot.submit(self._safe(self.robot.set_lights, self.emotions.color()))
-            now = time.time()
-            if now - self._last_emotion_anim >= 8.0:
-                self._last_emotion_anim = now
-                self.robot.submit(self._safe(self.robot.play_anim, self.emotions.animation()))
+            face = EMOTION_FACE.get(new)
+            if face:
+                self.robot.submit(self._safe(self.robot.set_face, face))
 
     # ------------------------------------------------------------------
     # Physical events (called from pycozmo's threads via Robot.on_event)
@@ -499,6 +516,7 @@ class Hub:
             return
         self.emotions.interact()
         self.emotions.detect_from_text(text)
+        pre_emotion = self.emotions.get()
         history = self.memory.conversation_messages(turns=6)
         self.memory.add(KIND_USER, text, lang=self.lang, emotion=self.emotions.get())
         if not self.llm_ok():
@@ -506,31 +524,160 @@ class Hub:
             return
         loop = asyncio.get_running_loop()
         try:
-            reply = await loop.run_in_executor(
+            tag_emotion, reply = await loop.run_in_executor(
                 None,
                 lambda: self.llm.chat(
                     text,
                     emotion_modifier=self.emotions.modifier(self.lang),
                     history=history,
                     lang=self.lang,
+                    return_emotion=True,
                 ),
             )
         except RuntimeError as e:
             await self.log_to_ui(str(e), "error")
             return
         reply = (reply or "").strip()
+        # Express the emotion of the reply (or infer it from its words) before
+        # speaking, so lights/eyes match what Cozmo is about to say. If the
+        # user insulted it, keep the indignation even if the model softens it.
+        if tag_emotion and tag_emotion in EMOTION_NAMES:
+            if pre_emotion == "angry" and tag_emotion != "angry":
+                self.emotions.set("angry", reason="user insult")
+            else:
+                self.emotions.set(tag_emotion, reason="llm reply")
+        elif reply:
+            self.emotions.detect_from_text(reply)
         if not reply:
-            return
+            log.warning("LLM returned an empty reply; using fallback")
+            if (
+                pre_emotion == "angry"
+                or tag_emotion == "angry"
+                or self.emotions.get() == "angry"
+            ):
+                reply = (
+                    "¡Eso no me ha gustado nada! ¿Quién te crees que eres?"
+                    if self.lang == "es"
+                    else "I did not like that at all! Who do you think you are?"
+                )
+            else:
+                reply = (
+                    "Me he quedado sin palabras... qué incómodo."
+                    if self.lang == "es"
+                    else "I am speechless... awkward."
+                )
         self.memory.add(KIND_COZMO, reply, lang=self.lang, emotion=self.emotions.get())
         await self.broadcast({"type": "chat", "role": "cozmo", "text": reply})
         if speak and self.robot.connected:
-            self.robot.submit(self._safe(self.robot.say, reply))
+            animation = self.emotions.animation()
+
+            def speak_and_emote() -> None:
+                self.robot.say(reply)
+                # Body expression after the line, at most once every 20 s.
+                if time.time() - self._last_emotion_anim >= 20.0:
+                    self._last_emotion_anim = time.time()
+                    self.robot.play_anim(animation)
+
+            self.robot.submit(self._safe(speak_and_emote))
+
+    async def social_scan(self) -> None:
+        """Look around, detect faces/smiles, then greet or roast the room."""
+        if not self._require_robot():
+            return
+        r = self.robot
+        loop = asyncio.get_running_loop()
+        await self.log_to_ui("👀 Escaneando la habitación...", "info")
+        self.emotions.set("curious", reason="social scan")
+        was_camera = r.camera_enabled
+
+        def wait_frame(timeout: float = 4.0):
+            deadline = time.time() + timeout
+            while time.time() < deadline:
+                data = r.latest_jpeg(70)
+                if data:
+                    return data
+                time.sleep(0.1)
+            return None
+
+        def analyze(data):
+            if not data or not self._face_detector:
+                return [], 0, 0
+            if hasattr(self._face_detector, "detect_jpeg_with_smiles"):
+                faces, smiles, (width, _h) = self._face_detector.detect_jpeg_with_smiles(data)
+                return faces, smiles, width
+            faces, (width, _h) = self._face_detector.detect_jpeg(data)
+            return faces, 0, width
+
+        best = ([], 0, 0)
+        try:
+            if not was_camera:
+                await loop.run_in_executor(None, r.set_camera, True)
+            data = await loop.run_in_executor(None, wait_frame, 4.0)
+            best = await loop.run_in_executor(None, analyze, data)
+            # Scan left/right to catch people outside the initial frame.
+            for angle in (30.0, -60.0, 30.0):
+                await loop.run_in_executor(
+                    None, lambda a=angle: r.submit(r.turn, a).result(timeout=10)
+                )
+                await asyncio.sleep(0.4)
+                data = await loop.run_in_executor(None, wait_frame, 2.0)
+                faces, smiles, width = await loop.run_in_executor(None, analyze, data)
+                if len(faces) > len(best[0]) or (
+                    len(faces) == len(best[0]) and smiles > best[1]
+                ):
+                    best = (faces, smiles, width)
+
+            faces, smiles, width = best
+            count = len(faces)
+            max_ratio = (max(f[2] for f in faces) / width) if (faces and width) else 0.0
+            friendly = bool(count and (smiles > 0 or max_ratio > 0.22))
+            context = (
+                f"Personas detectadas: {count}. Sonrisas detectadas: {smiles}. "
+                f"La cara más grande ocupa {max_ratio * 100:.0f}% del ancho. "
+                f"¿Parecen agradables? {'sí' if friendly else 'no'}"
+            )
+            line = pick_line(self.lang, count, smiles, friendly)
+            if os.environ.get("COZMO_SOCIAL_LLM", "0") == "1" and self.llm_ok():
+                try:
+                    candidate = await loop.run_in_executor(
+                        None, lambda: self.llm.social_line(context, lang=self.lang, timeout=12)
+                    )
+                    if candidate:
+                        line = candidate
+                except Exception as e:  # noqa: BLE001
+                    log.warning("Social LLM failed, using curated line: %s", e)
+            if friendly:
+                self.emotions.set("happy", reason="social scan")
+            elif count:
+                self.emotions.set("bored", reason="social scan")
+            else:
+                self.emotions.set("sad", reason="social scan")
+            await self.log_to_ui(f"👀 {line}", "ok")
+            self.memory.add(KIND_COZMO, line, lang=self.lang, emotion=self.emotions.get())
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+            r.submit(self._safe(r.say, line))
+        finally:
+            if not was_camera:
+                try:
+                    await loop.run_in_executor(None, r.set_camera, False)
+                except Exception:  # noqa: BLE001
+                    pass
 
     # ------------------------------------------------------------------
     # Voice (STT callbacks run on the Vosk thread)
     # ------------------------------------------------------------------
 
     async def _on_voice_final(self, text: str) -> None:
+        if self.robot.is_speaking:
+            log.info("Ignoring mic echo while Cozmo speaks: %s", text[:80])
+            return
+        last = getattr(self.robot, "last_spoken", "")
+        last_at = getattr(self.robot, "last_spoken_at", 0.0)
+        if last and time.time() - last_at < 8.0:
+            ratio = difflib.SequenceMatcher(None, text.lower(), last.lower()).ratio()
+            if ratio > 0.55:
+                log.info("Ignoring echo of Cozmo's speech (%.2f): %s", ratio, text[:80])
+                return
         await self.broadcast({"type": "chat", "role": "user", "text": text, "via": "voice"})
         cmd = parse(text)
         if cmd:
@@ -541,6 +688,8 @@ class Hub:
 
     async def _on_wake_utterance(self, text: str) -> None:
         """Continuous listening: only react when the wake word is present."""
+        if self.robot.is_speaking:
+            return
         lower = text.lower()
         wake = next((w for w in WAKE_WORDS if w in lower), None)
         if wake is None:
@@ -643,6 +792,8 @@ class Hub:
         elif cmd.action == "look":
             self._narrate_action("narr_look")
             r.submit(self._safe(r.look_around))
+        elif cmd.action == "social":
+            asyncio.create_task(self.social_scan())
         elif cmd.action == "lift_up":
             self._narrate_action("narr_lift_up")
             r.submit(self._safe(r.move_lift, 1.0))
@@ -1145,6 +1296,9 @@ def create_app(config: Config) -> FastAPI:
                     continue
                 await hub.dispatch(msg, ws)
         except WebSocketDisconnect:
+            pass
+        except RuntimeError:
+            # Client vanished during the WiFi switch / page reload.
             pass
         finally:
             hub.clients.discard(ws)

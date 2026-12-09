@@ -36,8 +36,10 @@ Probado contra un Cozmo físico (firmware **DEV 2458**, serial 211834892):
 - **Telemetría en vivo** — ángulo de cabeza, altura del brazo, batería, cargando, en el aire, cubo y orientación, como chips en la UI.
 - **Narración por voz 🗣️** — antes de moverse, Cozmo dice lo que va a hacer: *"Estoy subiendo los brazos"*, *"Voy hacia adelante"*, *"Bajo la cabeza"*. Se activa/desactiva con el botón **Narrar** o `COZMO_NARRATE=0`.
 - **Conversación con IA local** — Ollama con **8 personalidades bilingües** (amigable, Ted, pirata, sabio, destructor, anime, depresivo, bebé). Usa `/api/chat` con historial real de mensajes.
+- **Conversación por voz con emoción 🎤** — habla por el **micrófono del PC** (Vosk): Cozmo lo manda al LLM, lee una etiqueta de emoción en la respuesta y cambia luces/ojos **antes** de hablar. Un guard de eco ignora su propia voz.
+- **Escaneo social 👀** — di *«Cozmo, mira a la gente»*: gira, detecta **caras y sonrisas** y saluda o suelta una observación con humor negro y pícaro. Con `COZMO_SOCIAL_LLM=1` usa el LLM para más variedad.
 - **Comandos de voz offline** — Vosk + push-to-talk desde la web. Parser ES/EN: *"cozmo avanza 2"*, *"baila"*, *"luces rojas"*, *"di hola"*. Lo que no es comando va al LLM.
-- **Sistema emocional** — 7 emociones (feliz, triste, curioso, emocionado, cansado, aburrido, asustado) que cambian luces, animaciones y el prompt del LLM. Se aburre si lo ignoras y despierta cuando interactúas.
+- **Sistema emocional** — 8 emociones (feliz, triste, curioso, emocionado, cansado, aburrido, asustado, **indignado**) que cambian luces, ojos, animaciones y el prompt del LLM. Se aburre si lo ignoras y despierta cuando interactúas.
 - **Modo mascota autónomo 🐾** — si está inactivo, actúa según su ánimo: explora, baila, pide atención, descansa. Nunca interrumpe a un usuario activo.
 - **Memoria persistente 🧠** — SQLite guarda cada conversación, comando y evento en `data/companion.db`. Los turnos recientes se inyectan como mensajes reales: **Cozmo recuerda de qué hablabais**, incluso entre sesiones. Contador y botón de borrado en la UI.
 - **Personalización de voz 🎙️** — elige la voz TTS del PC y un preset de personaje (**Cozmo**, normal, robot, grave, ardilla) con procesado de tono/velocidad. Botón de prueba en la UI.
@@ -134,6 +136,7 @@ Variables de entorno:
 | `COZMO_CAMERA_RESOLUTION` | `qvga` | `qqvga` (160×120, ahorra batería), `qvga` (320×240), `cvga`, `vga` |
 | `COZMO_IDLE_DISCONNECT_MIN` | `15` | Desconectar tras N min sin clientes web (`0` off) |
 | `COZMO_TOUCH_THRESHOLD` | `3000` | Sensibilidad del sensor del lomo (`0` desactiva caricias) |
+| `COZMO_SOCIAL_LLM` | `0` | Usar el LLM para las frases sociales (más lento, más variedad) |
 
 ## 🎞️ Recursos de animaciones
 
@@ -180,6 +183,7 @@ Consejos prácticos: carga alrededor de 3.6–3.7 V, evita descargas profundas y
 | `izquierda 45` | `left 45` | Girar N grados |
 | `baila` | `dance` | Bailar |
 | `mira` / `explora` | `look around` | Mirar alrededor |
+| `mira a la gente` | `look at people` | Escanear caras/sonrisas y saludar o soltar una pulla |
 | `foto` | `photo` | Tomar foto |
 | `di hola mundo` | `say hello` | Hablar (TTS) |
 | `luces rojas` | `lights red` | Cambiar luces |

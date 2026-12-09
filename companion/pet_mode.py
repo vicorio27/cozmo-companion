@@ -36,6 +36,10 @@ PHRASES = {
         "es": ["¿Qué hay por aquí?", "Mmm, interesante"],
         "en": ["what is over here", "hmm, interesting"],
     },
+    "angry": {
+        "es": ["¡Qué indignante!", "No me gusta nada eso"],
+        "en": ["how outrageous", "I do not like that at all"],
+    },
 }
 
 USER_IDLE_GRACE = 15.0  # seconds of user inactivity before the pet acts
@@ -157,6 +161,14 @@ class PetMode:
                 ("retrocede con cuidado", lambda: self._robot.drive(-60.0, -60.0, 0.5)),
                 (None, None),
             ]
+        elif emotion == "angry":
+            options = [
+                ("se queja", self._safe_anim("anim_reacttoblock_frustrated_01")),
+                ("gira la espalda", lambda: self._robot.turn(-40.0)),
+                (None, None),
+            ]
+            if phrase:
+                options.append((f"dice «{phrase}»", say_phrase))
 
         options = [(d, fn) for d, fn in options if fn is not None]
         if not options:

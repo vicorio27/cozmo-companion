@@ -7,15 +7,31 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import socket
 import urllib.error
 import urllib.request
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 from urllib.parse import urlparse
 
 log = logging.getLogger("companion.llm")
 
 DEFAULT_PERSONALITY = "default"
+
+EMOTION_TAG_RE = re.compile(
+    r"\[\s*(?:emotion\s*:\s*)?"
+    r"(happy|sad|angry|curious|excited|tired|bored|scared)\s*\]",
+    re.IGNORECASE,
+)
+
+
+def split_emotion(text: str) -> Tuple[Optional[str], str]:
+    """Extract the first [emotion] tag from an LLM reply and remove all tags."""
+    text = (text or "").strip()
+    matches = EMOTION_TAG_RE.findall(text)
+    emotion = matches[0].lower() if matches else None
+    cleaned = EMOTION_TAG_RE.sub("", text).strip()
+    return emotion, cleaned
 
 PERSONALITIES: Dict[str, dict] = {
     "default": {
@@ -184,38 +200,22 @@ class OllamaClient:
             parts.append(emotion_modifier)
         if context:
             parts.append(f"Recent conversation:\n{context}")
+        parts.append(
+            "EMOTION TAG: start your answer with exactly one tag from "
+            "[happy] [sad] [angry] [curious] [excited] [tired] [bored] [scared], "
+            "then a space and your reply. Example: [angry] That is not fair! "
+            "Use [angry] when the user insults or disrespects you."
+        )
         return "\n".join(parts)
 
-    def chat(
+    def _post_chat(
         self,
-        user_text: str,
-        emotion_modifier: Optional[str] = None,
-        history: Optional[list] = None,
-        context: Optional[str] = None,
+        messages: list,
         timeout: int = 60,
         max_tokens: int = 80,
         lang: str = "es",
     ) -> str:
-        """Send text to Ollama's chat endpoint and return the cleaned reply.
-
-        `history` is a list of {"role": "user"|"assistant", "content": str}
-        dicts, which produces a proper multi-turn conversation. The fallback
-        `context` string is appended to the system prompt for callers that
-        still provide pre-formatted history.
-        """
-        messages = [
-            {
-                "role": "system",
-                "content": self.build_system_prompt(emotion_modifier, context),
-            }
-        ]
-        for item in history or []:
-            role = item.get("role")
-            content = (item.get("content") or "").strip()
-            if role in ("user", "assistant") and content:
-                messages.append({"role": role, "content": content})
-        messages.append({"role": "user", "content": user_text})
-
+        """POST a messages array to Ollama and return the raw content."""
         payload = {
             "model": self.model,
             "messages": messages,
@@ -236,7 +236,7 @@ class OllamaClient:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 result = json.loads(resp.read().decode("utf-8"))
                 message = result.get("message") or {}
-                return clean_response(message.get("content", ""))
+                return message.get("content", "")
         except urllib.error.URLError as e:
             log.warning("Ollama unreachable at %s: %s", self.base_url, e)
             if lang == "en":
@@ -248,3 +248,72 @@ class OllamaClient:
                 "No se pudo conectar con Ollama. Instálalo desde https://ollama.com "
                 f"y ejecuta: ollama pull {self.model}"
             ) from e
+
+    def social_line(self, context: str, lang: str = "es", timeout: int = 40) -> str:
+        """Generate a dark/cheeky line after scanning the room."""
+        system = (
+            "You are Cozmo, a tiny robot with sharp dark humour and a cheeky, "
+            "slightly green (flirty, never explicit) edge. You just scanned the room. "
+            "If the people seem friendly (smiles), greet them warmly. If they do not, "
+            "make a darkly funny observation or a gentle roast. One or two short "
+            "sentences in the same language as the context. Never use slurs, explicit "
+            "sexual content, or insults about protected traits."
+        )
+        if lang.startswith("es"):
+            system += (
+                " Responde SIEMPRE en español. Estilo: observación corta, humor negro "
+                "y un toque pícaro. Ejemplo de tono (no lo repitas): «Dos caras y una "
+                "sola sonrisa: ya sé quién está fingiendo.»"
+            )
+        else:
+            system += (
+                " Always answer in English. Style: a short dark-humoured observation "
+                "with a cheeky edge. Example tone (do not repeat it): \"Two faces and "
+                "one smile: I already know who is faking it.\""
+            )
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": f"{context}\n\nWrite Cozmo's line."},
+        ]
+        raw = self._post_chat(messages, timeout=timeout, max_tokens=90, lang=lang)
+        _, reply = split_emotion(raw)
+        return clean_response(reply)
+
+    def chat(
+        self,
+        user_text: str,
+        emotion_modifier: Optional[str] = None,
+        history: Optional[list] = None,
+        context: Optional[str] = None,
+        timeout: int = 60,
+        max_tokens: int = 80,
+        lang: str = "es",
+        return_emotion: bool = False,
+    ):
+        """Send text to Ollama's chat endpoint and return the cleaned reply.
+
+        `history` is a list of {"role": "user"|"assistant", "content": str}
+        dicts, which produces a proper multi-turn conversation. The fallback
+        `context` string is appended to the system prompt for callers that
+        still provide pre-formatted history. With ``return_emotion=True`` the
+        return value is ``(emotion_tag_or_None, reply)``.
+        """
+        messages = [
+            {
+                "role": "system",
+                "content": self.build_system_prompt(emotion_modifier, context),
+            }
+        ]
+        for item in history or []:
+            role = item.get("role")
+            content = (item.get("content") or "").strip()
+            if role in ("user", "assistant") and content:
+                messages.append({"role": role, "content": content})
+        messages.append({"role": "user", "content": user_text})
+
+        raw = self._post_chat(messages, timeout=timeout, max_tokens=max_tokens, lang=lang)
+        emotion, raw = split_emotion(raw)
+        reply = clean_response(raw)
+        if return_emotion:
+            return emotion, reply
+        return reply

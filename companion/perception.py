@@ -47,8 +47,34 @@ class FaceDetector:
         self._cascade = cv2.CascadeClassifier(cascade_path)
         if self._cascade.empty():
             raise RuntimeError("No se pudo cargar el clasificador Haar")
+        smile_path = cv2.data.haarcascades + "haarcascade_smile.xml"
+        self._smile = cv2.CascadeClassifier(smile_path)
+        if self._smile.empty():
+            self._smile = None
         self._scale = scale_factor
         self._neighbors = min_neighbors
+
+    def _decode(self, jpeg_bytes: bytes):
+        frame = cv2.imdecode(np.frombuffer(jpeg_bytes, dtype=np.uint8), cv2.IMREAD_COLOR)
+        if frame is None:
+            return None, (0, 0)
+        height, width = frame.shape[:2]
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        gray = cv2.equalizeHist(gray)
+        return gray, (width, height)
+
+    def _detect_faces(self, gray) -> List[FaceBox]:
+        faces = self._cascade.detectMultiScale(
+            gray,
+            scaleFactor=self._scale,
+            minNeighbors=self._neighbors,
+            minSize=(30, 30),
+        )
+        return sorted(
+            ((int(x), int(y), int(w), int(h)) for x, y, w, h in faces),
+            key=lambda b: b[2] * b[3],
+            reverse=True,
+        )
 
     def detect_jpeg(self, jpeg_bytes: bytes) -> Tuple[List[FaceBox], Tuple[int, int]]:
         """Detect faces in a JPEG image.
@@ -56,21 +82,34 @@ class FaceDetector:
         Returns (faces, (frame_width, frame_height)). Faces are sorted by
         area, largest first. Coordinates refer to the decoded frame.
         """
-        frame = cv2.imdecode(np.frombuffer(jpeg_bytes, dtype=np.uint8), cv2.IMREAD_COLOR)
-        if frame is None:
+        gray, size = self._decode(jpeg_bytes)
+        if gray is None:
             return [], (0, 0)
-        height, width = frame.shape[:2]
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        gray = cv2.equalizeHist(gray)
-        faces = self._cascade.detectMultiScale(
-            gray,
-            scaleFactor=self._scale,
-            minNeighbors=self._neighbors,
-            minSize=(30, 30),
-        )
-        boxes = sorted(((int(x), int(y), int(w), int(h)) for x, y, w, h in faces),
-                       key=lambda b: b[2] * b[3], reverse=True)
-        return boxes, (width, height)
+        return self._detect_faces(gray), size
+
+    def detect_jpeg_with_smiles(
+        self, jpeg_bytes: bytes
+    ) -> Tuple[List[FaceBox], int, Tuple[int, int]]:
+        """Detect faces and how many of them appear to be smiling.
+
+        Returns (faces, smiling_faces, (width, height)).
+        """
+        gray, size = self._decode(jpeg_bytes)
+        if gray is None:
+            return [], 0, (0, 0)
+        boxes = self._detect_faces(gray)
+        smiles = 0
+        if self._smile is not None:
+            for x, y, w, h in boxes:
+                roi = gray[y:y + h, x:x + w]
+                if roi.size == 0:
+                    continue
+                found = self._smile.detectMultiScale(
+                    roi, scaleFactor=1.7, minNeighbors=20, minSize=(15, 15)
+                )
+                if len(found):
+                    smiles += 1
+        return boxes, smiles, size
 
 
 def turn_angle_for_face(face: FaceBox, frame_width: int, max_angle: float = 35.0) -> Optional[float]:

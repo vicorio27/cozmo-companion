@@ -23,6 +23,7 @@ EMOTION_COLORS: Dict[str, tuple] = {
     "tired": (0, 0, 128),
     "bored": (255, 255, 0),
     "scared": (255, 0, 0),
+    "angry": (255, 40, 0),
 }
 
 EMOTIONS: Dict[str, dict] = {
@@ -89,6 +90,21 @@ EMOTIONS: Dict[str, dict] = {
         "boredom_rate": -1,
         "emoji": "😨",
     },
+    "angry": {
+        "animation": "anim_reacttoblock_frustrated_01",
+        "modifier": {
+            "es": (
+                "Estás indignado y enfadado por lo que te acaban de decir. "
+                "Responde con firmeza, sarcasmo o indignación, sin insultos."
+            ),
+            "en": (
+                "You are indignant and angry about what you were just told. "
+                "Respond firmly, with sarcasm or outrage, but do not insult."
+            ),
+        },
+        "boredom_rate": -1,
+        "emoji": "😠",
+    },
 }
 
 # Word triggers for automatic emotion detection (bilingual).
@@ -99,6 +115,15 @@ POSITIVE_WORDS = {
 NEGATIVE_WORDS = {
     "bad", "stupid", "dumb", "hate", "ugly", "stop", "shut",
     "malo", "tonto", "feo", "odio", "para", "basta", "cállate", "callate",
+}
+ANGRY_WORDS = {
+    "idiot", "idiots", "stupid", "dumb", "fool", "foolish", "hate", "awful",
+    "terrible", "disgusting", "rude", "unfair", "insult",
+    "idiota", "idiotas", "estupido", "estupidos", "estúpido", "estúpidos",
+    "tonto", "tonta", "tontos", "tontas", "imbecil", "imbeciles", "imbécil",
+    "imbéciles", "inutil", "inutiles", "inútil", "inútiles", "odio", "asco",
+    "indignante", "injusto", "grosero", "maleducado", "insulto", "basta",
+    "cállate", "callate",
 }
 EXCITED_WORDS = {
     "wow", "amazing", "cool", "party", "dance", "fun", "yay",
@@ -198,6 +223,8 @@ class EmotionState:
         tokens = set(_TOKEN_RE.findall(text.lower()))
         if tokens & SCARY_WORDS:
             return self.set("scared", reason="startled")
+        if tokens & ANGRY_WORDS:
+            return self.set("angry", reason="indignant")
         if tokens & EXCITED_WORDS:
             return self.set("excited", reason="user excited")
         if tokens & NEGATIVE_WORDS:

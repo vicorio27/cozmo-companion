@@ -64,7 +64,7 @@ let animRequested = false;
 
 const EMOTION_EMOJIS = {
   happy: "😊", sad: "😢", curious: "🤔", excited: "🤩",
-  tired: "😴", bored: "🙄", scared: "😨",
+  tired: "😴", bored: "🙄", scared: "😨", angry: "😠",
 };
 const SWATCH_COLORS = ["red", "green", "blue", "yellow", "purple", "orange", "white", "off"];
 const SWATCH_RGB = {

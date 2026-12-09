@@ -36,8 +36,10 @@ Tested against a physical Cozmo (firmware **DEV 2458**, serial 211834892):
 - **Live telemetry** — head angle, lift height, battery, charging, in-the-air, cube and orientation shown as chips in the UI.
 - **Voice narration 🗣️** — before moving, Cozmo says what it is about to do: *"I'm raising my lift"*, *"Going forward"*, *"Looking down"*. Toggle with the **Narrate** button or `COZMO_NARRATE=0`.
 - **Local AI conversation** — Ollama with **8 bilingual personalities** (friendly, Ted, pirate, sage, roast, anime, depressed, baby). Uses `/api/chat` with real message history.
+- **Voice conversation with emotion 🎤** — speak into the **PC microphone** (Vosk): Cozmo sends it to the LLM, reads an emotion tag from the reply and changes lights/eyes **before** speaking. An echo guard ignores its own voice.
+- **Social scan 👀** — say *"Cozmo, mira a la gente"*: Cozmo looks around, detects **faces and smiles**, and either greets people or drops a dark, cheeky observation. `COZMO_SOCIAL_LLM=1` uses the LLM for more variety.
 - **Offline voice commands** — Vosk + push-to-talk from the web. ES/EN parser: *"cozmo forward 2"*, *"dance"*, *"lights red"*, *"say hello"*. Anything that is not a command goes to the LLM.
-- **Emotional system** — 7 emotions (happy, sad, curious, excited, tired, bored, scared) driving lights, animations and the LLM prompt. Gets bored if ignored and wakes up when you interact.
+- **Emotional system** — 8 emotions (happy, sad, curious, excited, tired, bored, scared, **angry/indignant**) driving lights, eyes, animations and the LLM prompt. Gets bored if ignored and wakes up when you interact.
 - **Autonomous pet mode 🐾** — when idle, Cozmo acts on its own according to mood: explores, dances, asks for attention, rests. It never interrupts an active user.
 - **Persistent memory 🧠** — SQLite stores every conversation, command and event in `data/companion.db`. Recent turns are injected as real chat messages, so **Cozmo remembers what you talked about**, even across sessions. Counter and clear button in the UI.
 - **Voice customization 🎙️** — pick the PC TTS voice and a character preset (**Cozmo**, normal, robot, deep, chipmunk) with pitch/rate processing. Test button in the UI.
@@ -134,6 +136,7 @@ Environment variables:
 | `COZMO_CAMERA_RESOLUTION` | `qvga` | `qqvga` (160×120, saves battery), `qvga` (320×240), `cvga`, `vga` |
 | `COZMO_IDLE_DISCONNECT_MIN` | `15` | Disconnect after N min with no browser clients (`0` off) |
 | `COZMO_TOUCH_THRESHOLD` | `3000` | Backpack touch sensitivity (`0` disables petting) |
+| `COZMO_SOCIAL_LLM` | `0` | Use the LLM for social-scan lines (slower, more varied) |
 
 ## 🎞️ Animation assets
 
@@ -180,6 +183,7 @@ Practical tips: charge around 3.6–3.7 V, avoid deep discharges and heat, do no
 | `izquierda 45` | `left 45` | Turn N degrees |
 | `baila` | `dance` | Dance |
 | `mira` / `explora` | `look around` | Look around |
+| `mira a la gente` | `look at people` | Scan faces/smiles and greet or roast |
 | `foto` | `photo` | Take a photo |
 | `di hola mundo` | `say hello` | Speak (TTS) |
 | `luces rojas` | `lights red` | Change lights |
