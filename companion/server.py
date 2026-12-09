@@ -275,7 +275,7 @@ class Hub:
         self._battery_history: deque = deque(maxlen=120)
         self._load_battery_history()
         self.emotions = EmotionState(on_change=self._on_emotion_change)
-        self.llm = OllamaClient(config.ollama_url, config.ollama_model)
+        self.llm = OllamaClient(config.ollama_url, config.ollama_model, config.personality)
         self.memory = Memory(config.data_dir / "companion.db")
         self.pet = PetMode(
             self.robot,

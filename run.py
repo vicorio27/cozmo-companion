@@ -25,6 +25,11 @@ def parse_args(argv=None):
     parser.add_argument("--lang", choices=["es", "en"], default=None, help="UI/log language")
     parser.add_argument("--ollama-url", default=None, help="Ollama base URL")
     parser.add_argument("--ollama-model", default=None, help="Ollama model (default: phi3)")
+    parser.add_argument(
+        "--personality",
+        default=None,
+        help="Default personality key (default, ted, unleashed, pirate, sage, roast, anime, depressed, baby)",
+    )
     parser.add_argument("--vosk-model", default=None, help="Path to a Vosk model directory")
     parser.add_argument("--fps", type=float, default=None, help="Camera frames per second (default: 5)")
     parser.add_argument("--no-browser", action="store_true", help="Do not open the browser")
@@ -69,6 +74,8 @@ def main(argv=None) -> int:
         config.ollama_url = args.ollama_url
     if args.ollama_model:
         config.ollama_model = args.ollama_model
+    if args.personality:
+        config.personality = args.personality
     if args.vosk_model:
         from pathlib import Path
         config.vosk_model = Path(args.vosk_model)

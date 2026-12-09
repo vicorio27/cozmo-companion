@@ -116,6 +116,7 @@ python run.py --host 0.0.0.0          # escuchar en la LAN
 python run.py --port 9000             # otro puerto
 python run.py --lang en               # interfaz/logs en inglés
 python run.py --ollama-model llama3.2 # otro modelo de Ollama
+python run.py --personality unleashed # Cozmo ácido por defecto
 python run.py --ollama-url URL        # Ollama remoto
 python run.py --vosk-model RUTA       # modelo Vosk específico
 python run.py --fps 8                 # cámara más fluida
@@ -130,6 +131,7 @@ Variables de entorno:
 | `COZMO_HOST` / `COZMO_PORT` | `127.0.0.1` / `8000` | Bind del servidor web |
 | `COZMO_LANG` | `es` | Idioma de UI/logs (`es`/`en`) |
 | `COZMO_OLLAMA_URL` / `COZMO_OLLAMA_MODEL` | `http://localhost:11434` / `phi3` | LLM |
+| `COZMO_PERSONALITY` | `default` | Personalidad por defecto (`unleashed` para modo ácido) |
 | `COZMO_VOSK_MODEL` | autodescubrimiento | Modelo STT |
 | `COZMO_VOLUME` | `60000` | Volumen del altavoz (0–65535) |
 | `COZMO_NARRATE` | `1` | Narrar acciones (`0` lo desactiva) |

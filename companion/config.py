@@ -47,6 +47,9 @@ class Config:
         default_factory=lambda: os.environ.get("COZMO_OLLAMA_URL", "http://localhost:11434")
     )
     ollama_model: str = field(default_factory=lambda: os.environ.get("COZMO_OLLAMA_MODEL", "phi3"))
+    personality: str = field(
+        default_factory=lambda: os.environ.get("COZMO_PERSONALITY", "default")
+    )
 
     vosk_model: Optional[Path] = field(default_factory=find_vosk_model)
 
