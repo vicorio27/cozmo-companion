@@ -38,7 +38,7 @@ Tested against a physical Cozmo (firmware **DEV 2458**, serial 211834892):
 - **Petting 🐾** — the backpack touch sensor (hardware v1.5+) detects strokes: pink lights, a wiggle and a happy phrase.
 - **Live telemetry** — head angle, lift height, battery, charging, in-the-air, cube and orientation shown as chips in the UI.
 - **Voice narration 🗣️** — before moving, Cozmo says what it is about to do: *"I'm raising my lift"*, *"Going forward"*, *"Looking down"*. Toggle with the **Narrate** button or `COZMO_NARRATE=0`.
-- **Local AI conversation** — Ollama with **8 bilingual personalities** (friendly, Ted, pirate, sage, roast, anime, depressed, baby). Uses `/api/chat` with real message history.
+- **Local AI conversation** — Ollama with **9 bilingual personalities** (friendly, Ted, **unleashed**, pirate, sage, roast, anime, depressed, baby). Uses `/api/chat` with real message history.
 - **Voice conversation with emotion 🎤** — speak into the **PC microphone** (Vosk): Cozmo sends it to the LLM, reads an emotion tag from the reply and changes lights/eyes **before** speaking. An echo guard ignores its own voice.
 - **Social scan 👀** — say *"Cozmo, mira a la gente"* (or *"busca caras"*, *"saluda"*): Cozmo says *"Looking for you…"*, detects **faces and smiles**, and either greets people or drops a dark, cheeky observation. It stops as soon as it finds a face. On the charger it **only moves its head** (no motor-heavy turns); off the charger it sweeps 360°. `COZMO_SOCIAL_LLM=1` uses the LLM for more variety.
 - **Offline voice commands** — Vosk + push-to-talk from the web. ES/EN parser: *"cozmo forward 2"*, *"dance"*, *"lights red"*, *"say hello"*. Anything that is not a command goes to the LLM.
@@ -83,6 +83,7 @@ Browser ←—WebSocket—→ FastAPI (Hub, asyncio)
 | `companion/commands.py` | Bilingual parser with written numbers (uno..diez / one..ten) and colors |
 | `companion/config.py` | Dataclass + `COZMO_*` environment variables + Vosk model discovery |
 | `companion/static/` | Vanilla JS/CSS/HTML UI — no build step, no frameworks |
+| `tools/create_acid_model.py` | Phase 0: builds a standalone `qwen-acido` Ollama model from the **Cozmo Desatado** prompt |
 
 ## 📋 Requirements
 
@@ -183,6 +184,34 @@ python run.py --ollama-model lfm2-1.2b
 Once `lfm2-1.2b` is created it also appears in the **AI** selector in the web panel: switch models there without restarting the server.
 
 Or set `COZMO_OLLAMA_MODEL=lfm2-1.2b`. Trade-off: phi3 writes slightly better jokes; LFM2 is much faster and still speaks Spanish. Social and indignant lines are curated, so they do not depend on the LLM.
+
+## 🔥 Unleashed mode (Phase 0: prompt + temperature, no weight surgery)
+
+Select **Cozmo Desatado 🔥** in the personality selector. It uses a high-temperature prompt with dark humour, sharp insults and zero apologies. Guardrails: it attacks ideas and nonsense, never protected traits; no real threats, sexual content or slurs.
+
+For a standalone Ollama model with the same persona baked into its Modelfile:
+
+```powershell
+python tools/create_acid_model.py --base qwen3.5:0.8B --name qwen-acido
+```
+
+Then pick `qwen-acido` in the **AI** selector. Important: the web panel always sends its own system prompt, so the **personality selector** is what really applies; the Modelfile is useful for `ollama run qwen-acido` and other clients.
+
+Measured on this CPU (4 cores, no GPU):
+
+| Model | Latency | Verdict |
+|---|---|---|
+| `qwen3.5:0.8B` | ~9–11 s | Acid tone works for short lines, but Spanish loses coherence in longer replies. Not recommended for real conversation. |
+| `qwen3.5:4b` | ~30–39 s | Coherent and properly aggressive, but too slow for voice. |
+| `lfm2-1.2b` | ~9–13 s | Best speed/quality compromise in Phase 0; still the recommended base for the persona. |
+
+**Conclusion:** prompt + temperature is enough to change the tone, but it cannot make a tiny model smarter. If we later want a permanently stronger persona, the next step is **Heretic** weight surgery — but starting from a base that already speaks coherent Spanish, not from the 0.8B model.
+
+Reproduce the measurements with:
+
+```powershell
+python tools/acid_benchmark.py --models qwen3.5:0.8B lfm2-1.2b qwen3.5:4b
+```
 
 ## 🔋 Battery care
 

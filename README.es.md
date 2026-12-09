@@ -35,7 +35,7 @@ Probado contra un Cozmo físico (firmware **DEV 2458**, serial 211834892):
 - **Caricias 🐾** — el sensor táctil del lomo (hardware v1.5+) detecta cuando lo acaricias: luces rosas, meneo y frase de gusto.
 - **Telemetría en vivo** — ángulo de cabeza, altura del brazo, batería, cargando, en el aire, cubo y orientación, como chips en la UI.
 - **Narración por voz 🗣️** — antes de moverse, Cozmo dice lo que va a hacer: *"Estoy subiendo los brazos"*, *"Voy hacia adelante"*, *"Bajo la cabeza"*. Se activa/desactiva con el botón **Narrar** o `COZMO_NARRATE=0`.
-- **Conversación con IA local** — Ollama con **8 personalidades bilingües** (amigable, Ted, pirata, sabio, destructor, anime, depresivo, bebé). Usa `/api/chat` con historial real de mensajes.
+- **Conversación con IA local** — Ollama con **9 personalidades bilingües** (amigable, Ted, **desatado**, pirata, sabio, destructor, anime, depresivo, bebé). Usa `/api/chat` con historial real de mensajes.
 - **Conversación por voz con emoción 🎤** — habla por el **micrófono del PC** (Vosk): Cozmo lo manda al LLM, lee una etiqueta de emoción en la respuesta y cambia luces/ojos **antes** de hablar. Un guard de eco ignora su propia voz.
 - **Escaneo social 👀** — di *«Cozmo, mira a la gente»* (o *«busca caras»*, *«saluda»*): dice *«Buscándote…»*, detecta **caras y sonrisas** y saluda o suelta una observación con humor negro y pícaro. **Se detiene en cuanto encuentra una cara.** En el cargador **solo mueve la cabeza** (sin giros de motor); fuera del cargador barre 360°. `COZMO_SOCIAL_LLM=1` usa el LLM para más variedad.
 - **Comandos de voz offline** — Vosk + push-to-talk desde la web. Parser ES/EN: *"cozmo avanza 2"*, *"baila"*, *"luces rojas"*, *"di hola"*. Lo que no es comando va al LLM.
@@ -79,7 +79,8 @@ Navegador ←—WebSocket—→ FastAPI (Hub, asyncio)
 | `companion/face.py` | Expresiones de ojos 1-bit para el OLED de Cozmo |
 | `companion/commands.py` | Parser bilingüe con números escritos (uno..diez / one..ten) y colores |
 | `companion/config.py` | Dataclass + variables `COZMO_*` + descubrimiento del modelo Vosk |
-| `companion/static/` | UI vanilla JS/CSS/HTML — sin build, sin frameworks |
+| `companion/static/` | UI vanilla JS/CSS/HTML - sin build, sin frameworks |
+| `tools/create_acid_model.py` | Fase 0: crea un modelo Ollama `qwen-acido` independiente con el prompt de **Cozmo Desatado** |
 
 ## 📋 Requisitos
 
@@ -180,6 +181,34 @@ python run.py --ollama-model lfm2-1.2b
 Cuando `lfm2-1.2b` esté creado también aparece en el selector **IA** del panel web: cambia de modelo ahí sin reiniciar el servidor.
 
 O usa `COZMO_OLLAMA_MODEL=lfm2-1.2b`. Compromiso: phi3 escribe chistes algo mejores; LFM2 es mucho más rápido y habla español. Las frases sociales e indignadas están curadas, así que no dependen del LLM.
+
+## 🔥 Modo desatado (Fase 0: prompt + temperatura, sin cirugía de pesos)
+
+Selecciona **Cozmo Desatado 🔥** en el selector de personalidad. Usa un prompt con temperatura alta, humor negro, insultos afilados y cero disculpas. Guardarraíles: ataca ideas y tonterías, nunca rasgos protegidos; sin amenazas reales, contenido sexual ni slurs.
+
+Para tener un modelo Ollama independiente con la misma persona grabada en su Modelfile:
+
+```powershell
+python tools/create_acid_model.py --base qwen3.5:0.8B --name qwen-acido
+```
+
+Luego elige `qwen-acido` en el selector **IA**. Importante: el panel web siempre manda su propio system prompt, así que lo que realmente manda es el **selector de personalidad**; el Modelfile sirve para `ollama run qwen-acido` y otros clientes.
+
+Medido en esta CPU (4 núcleos, sin GPU):
+
+| Modelo | Latencia | Veredicto |
+|---|---|---|
+| `qwen3.5:0.8B` | ~9–11 s | El tono ácido funciona en frases cortas, pero el español pierde coherencia en respuestas largas. No recomendado para conversación real. |
+| `qwen3.5:4b` | ~30–39 s | Coherente y bien agresivo, pero demasiado lento para voz. |
+| `lfm2-1.2b` | ~9–13 s | Mejor equilibrio velocidad/calidad en Fase 0; sigue siendo la base recomendada para la persona. |
+
+**Conclusión:** el prompt + temperatura basta para cambiar el tono, pero no hace más listo a un modelo minúsculo. Si más adelante queremos una persona permanentemente más fuerte, el siguiente paso es la cirugía de pesos con **Heretic**, pero partiendo de una base que ya hable español coherente, no del 0.8B.
+
+Reproduce las medidas con:
+
+```powershell
+python tools/acid_benchmark.py --models qwen3.5:0.8B lfm2-1.2b qwen3.5:4b
+```
 
 ## 🔋 Cuidado de la batería
 
