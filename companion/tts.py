@@ -35,6 +35,8 @@ log = logging.getLogger("companion.tts")
 
 CACHE_DIR = PROJECT_ROOT / "data" / "tts"
 SAMPLE_RATE = 22050
+# Bump when the audio processing changes so stale cached WAVs are regenerated.
+CACHE_VERSION = 2
 CREATE_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 _TTS_WARNED = False
 
@@ -159,8 +161,8 @@ def _cache_path(text: str, lang: str, voice: Optional[str], preset: str) -> Path
     # Include the preset parameters so changing pitch/rate/effect does not
     # reuse stale cached audio generated with the previous settings.
     key = (
-        f"{lang}|{voice or ''}|{preset}|{settings['rate']}|{settings['pitch']}|"
-        f"{settings['effect']}|{text}"
+        f"v{CACHE_VERSION}|{lang}|{voice or ''}|{preset}|{settings['rate']}|"
+        f"{settings['pitch']}|{settings['effect']}|{text}"
     )
     digest = hashlib.sha1(key.encode("utf-8")).hexdigest()
     return CACHE_DIR / f"{digest}.wav"
@@ -352,6 +354,32 @@ def _normalize(src: Path, dst: Path) -> bool:
     return _write_wav(dst, samples)
 
 
+def _clean_audio(samples: array) -> array:
+    """Remove DC, trim leading/trailing silence and add short fades."""
+    if len(samples) < 10:
+        return samples
+    mean = sum(samples) / len(samples)
+    if abs(mean) > 1:
+        samples = array(
+            "h", (max(-32768, min(32767, int(x - mean))) for x in samples)
+        )
+    threshold = 300
+    first = 0
+    while first < len(samples) and abs(samples[first]) <= threshold:
+        first += 1
+    last = len(samples) - 1
+    while last > first and abs(samples[last]) <= threshold:
+        last -= 1
+    if first < last:
+        margin = int(0.03 * SAMPLE_RATE)
+        samples = samples[max(0, first - margin): min(len(samples), last + margin)]
+    fade = min(int(0.01 * SAMPLE_RATE), len(samples) // 2)
+    for i in range(fade):
+        samples[i] = int(samples[i] * i / fade)
+        samples[-1 - i] = int(samples[-1 - i] * i / fade)
+    return samples
+
+
 def _apply_effect(src: Path, dst: Path, pitch: int = 0, effect: str = "") -> bool:
     """Apply pitch shift and/or robot coloring, writing a playable WAV."""
     samples, rate = _read_mono(src)
@@ -379,7 +407,7 @@ def _apply_effect(src: Path, dst: Path, pitch: int = 0, effect: str = "") -> boo
             modulated = samples[i] * ((1.0 - depth) + depth * math.sin(two_pi_f * i))
             quantized = int(modulated / quantum) * quantum
             samples[i] = max(-32768, min(32767, quantized))
-    return _write_wav(dst, samples)
+    return _write_wav(dst, _clean_audio(samples))
 
 
 def synthesize(
