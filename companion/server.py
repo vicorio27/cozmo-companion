@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import random
+import threading
 import time
 import unicodedata
 from collections import deque
@@ -331,6 +332,7 @@ class Hub:
         self._awaiting_name_ts = 0.0
         self._awaiting_confirm_name: Optional[str] = None
         self._awaiting_confirm_ts = 0.0
+        self._confirm_stage = 0
         self._last_event_say_ts = 0.0
         self._recent_greetings: List[str] = []
 
@@ -591,12 +593,17 @@ class Hub:
                 except Exception:  # noqa: BLE001
                     pass
             if answer is True:
+                if self._confirm_stage < 2:
+                    await self._ask_name_confirm(cname, stage=self._confirm_stage + 1)
+                    return
+                self._confirm_stage = 0
                 joke = pick_name_joke(self.lang, cname)
                 await self.broadcast({"type": "chat", "role": "cozmo", "text": joke})
                 self._speak_async(joke)
                 asyncio.create_task(self._learn_face(cname, guided=True))
                 return
             if answer is False:
+                self._confirm_stage = 0
                 line = (
                     f"Vale, borrón y cuenta nueva, misterio. ¿Cómo te llamas entonces?"
                     if self.lang == "es"
@@ -607,6 +614,7 @@ class Hub:
                 self._ask_name()
                 return
             # Neither yes nor no: confirmation cancelled, message flows to chat.
+            self._confirm_stage = 0
         # Conversational enrollment: Cozmo just asked a stranger's name.
         if self._awaiting_name and time.time() - self._awaiting_name_ts < 300:
             name = self._parse_name_answer(text)
@@ -750,6 +758,36 @@ class Hub:
         self._ask_name()
         return line
 
+    def _camera_click(self) -> None:
+        """Camera-shutter double click on the PC speakers (photo taken!)."""
+        def _click() -> None:
+            try:
+                import winsound
+
+                winsound.Beep(2800, 35)
+                time.sleep(0.06)
+                winsound.Beep(2200, 45)
+            except Exception:  # noqa: BLE001 - non-Windows / no audio: silent no-op
+                pass
+
+        threading.Thread(target=_click, daemon=True).start()
+
+    def _pc_beep(self) -> None:
+        """Short PC-speaker chirp so humans know Cozmo is now listening."""
+        def _beep() -> None:
+            try:
+                import winsound
+
+                winsound.Beep(1200, 120)
+                winsound.Beep(1600, 180)
+            except Exception:  # noqa: BLE001 - non-Windows / no audio: silent no-op
+                pass
+
+        try:
+            asyncio.create_task(asyncio.to_thread(_beep))
+        except RuntimeError:
+            _beep()
+
     async def _listen_for_name(self) -> None:
         """Enable push-to-talk once Cozmo finished speaking (no barge-in cut)."""
         if self.wake_mode or not self.stt:
@@ -762,6 +800,7 @@ class Hub:
         if self.stt and not self.stt.listening and not self.wake_mode:
             try:
                 self.stt.start_listening()
+                self._pc_beep()  # audible "now talk" cue on the PC speakers
                 await self.log_to_ui("🎤 Te escucho: dime tu nombre", "info")
             except Exception as e:  # noqa: BLE001
                 log.warning("Could not start listening for name: %s", e)
@@ -818,19 +857,34 @@ class Hub:
             return True
         return None
 
-    async def _ask_name_confirm(self, name: str) -> None:
-        """Repeat the heard name, ask for confirmation and listen for sí/no."""
+    async def _ask_name_confirm(self, name: str, stage: int = 0) -> None:
+        """Repeat the heard name and ask for confirmation (three times).
+
+        Stage 0: "Is your name X?" · 1: "Are you really sure?" ·
+        2: "Last chance: really X?" Only the third yes proceeds.
+        """
         self._awaiting_name = False
         self._awaiting_confirm_name = name
         self._awaiting_confirm_ts = time.time()
+        self._confirm_stage = stage
         if self.stt and self.stt.listening and not self.wake_mode:
             try:
                 self.stt.stop_listening()
             except Exception:  # noqa: BLE001
                 pass
-        line = (
-            f"¿Te llamas {name}?" if self.lang == "es" else f"Is your name {name}?"
-        )
+        if self.lang == "es":
+            questions = [
+                f"¿Te llamas {name}?",
+                f"¿Seguro, seguro, que te llamas {name}?",
+                f"Última oportunidad: ¿de verdad te llamas {name}?",
+            ]
+        else:
+            questions = [
+                f"Is your name {name}?",
+                f"Are you really, really sure your name is {name}?",
+                f"Last chance: is your name really {name}?",
+            ]
+        line = questions[min(stage, 2)]
         await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
         self._speak_async(line)
         try:
@@ -915,6 +969,7 @@ class Hub:
                     )
                     if data:
                         frames.append(data)
+                        self._camera_click()
                     await asyncio.sleep(0.2)
 
             if guided:
@@ -1014,6 +1069,7 @@ class Hub:
                             if crop is not None:
                                 frames.append(data)
                                 good += 1
+                                self._camera_click()  # shutter sound: pose captured!
                             await asyncio.sleep(0.2)
                     log.info(
                         "Guided pose %d/%d: %d usable frames (total %d)",
@@ -1143,12 +1199,23 @@ class Hub:
                 pass
             await asyncio.sleep(0.35)
 
+        def analyze_fast(data):
+            """Presence-only check (single variant) used to verify a candidate."""
+            if not data or not detector:
+                return []
+            try:
+                faces, (_w, _h) = detector.detect_jpeg(data)
+                return faces
+            except Exception:  # noqa: BLE001
+                return []
+
         async def scan_current(attempts: int = 3) -> bool:
             """Analyze fresh frames at the current pose until a face is verified.
 
             A single-frame hit is only a candidate (dark rooms produce false
             positives on furniture): it must reappear on a second fresh frame
-            before we accept it and stop searching.
+            before we accept it and stop searching. Verification uses the
+            fast single-variant detector so it adds no real delay.
             """
             for _ in range(attempts):
                 mark = r.latest_frame_ts()
@@ -1167,14 +1234,9 @@ class Hub:
                         None,
                         lambda m=mark2: r.latest_jpeg_since(m, timeout=3.0, quality=70),
                     )
-                    faces2, smiles2, width2, frame2 = await loop.run_in_executor(
-                        None, analyze, data2
-                    )
-                    log.info(
-                        "Social scan verify: faces=%d smiles=%d", len(faces2), smiles2
-                    )
+                    faces2 = await loop.run_in_executor(None, analyze_fast, data2)
+                    log.info("Social scan verify(fast): faces=%d", len(faces2))
                     if faces2:
-                        consider(faces2, smiles2, width2, frame2)
                         return True
                     # Unverified candidate stays in `best` as fallback, but
                     # the search continues instead of assuming it was real.
@@ -1266,6 +1328,7 @@ class Hub:
                 try:
                     self.config.photos_dir.mkdir(parents=True, exist_ok=True)
                     (self.config.photos_dir / "social_scan_last.jpg").write_bytes(best_frame)
+                    self._camera_click()
                 except Exception:  # noqa: BLE001
                     pass
             friendly = bool(count and (smiles > 0 or max_ratio > 0.22))
@@ -1568,6 +1631,7 @@ class Hub:
             filename = f"cozmo_{int(time.time())}.jpg"
             data = self.robot.save_photo(self.config.photos_dir / filename)
             if data:
+                self._camera_click()
                 self.broadcast_ts({
                     "type": "photo",
                     "image": base64.b64encode(data).decode(),
