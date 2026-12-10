@@ -21,8 +21,8 @@
       <span id="conn-text">Offline</span>
     </div>
     <div class="status-pill" id="battery-pill" title="Batería">🔋 <span id="battery">—</span></div>
-    <button class="btn btn-primary" id="btn-connect">Conectar</button>
-    <button class="btn btn-ghost" id="btn-lang">EN</button>
+    <button class="btn btn-primary" id="btn-connect" data-help="connect">Conectar</button>
+    <button class="btn btn-ghost" id="btn-lang" data-help="lang">EN</button>
   </div>
 </header>
 
@@ -42,14 +42,14 @@
   <section class="card camera-card">
     <div class="card-header">
       <h2 data-i18n="camera">Cámara</h2>
-      <div class="row">
-        <button class="btn btn-small" id="btn-camera" disabled data-i18n="cam_on">Activar</button>
-        <button class="btn btn-small" id="btn-photo" disabled data-i18n-title="photo_title" title="Tomar foto">📸</button>
-        <button class="btn btn-small" id="btn-record" disabled data-i18n-title="record_title" title="Grabar video">⏺️</button>
-        <button class="btn btn-small" id="btn-faces" disabled data-i18n-title="faces_title" title="Detección de caras" style="display:none">👤</button>
-        <button class="btn btn-small" id="btn-learn-face" disabled data-i18n-title="learn_face_title" title="Aprender mi cara" style="display:none">🎓</button>
-        <select id="known-face-select" class="select" style="display:none;max-width:110px" title="Caras conocidas"></select>
-        <button class="btn btn-small btn-ghost" id="btn-forget-face" disabled data-i18n-title="forget_face_title" title="Olvidar cara seleccionada" style="display:none">🗑️</button>
+      <div class="row wrap">
+        <button class="btn btn-small" id="btn-camera" disabled data-i18n="cam_on" data-help="camera">Activar</button>
+        <button class="btn btn-small" id="btn-photo" disabled data-i18n-title="photo_title" title="Tomar foto" data-help="photo">📸</button>
+        <button class="btn btn-small" id="btn-record" disabled data-i18n-title="record_title" title="Grabar video" data-help="record">⏺️</button>
+        <button class="btn btn-small" id="btn-faces" disabled data-i18n-title="faces_title" title="Detección de caras" style="display:none" data-help="faces_live">👤</button>
+        <button class="btn btn-small" id="btn-learn-face" disabled data-i18n-title="learn_face_title" title="Aprender mi cara" style="display:none" data-help="learn_face">🎓</button>
+        <select id="known-face-select" class="select" style="display:none;max-width:110px" title="Caras conocidas" data-help="known_faces"></select>
+        <button class="btn btn-small btn-ghost" id="btn-forget-face" disabled data-i18n-title="forget_face_title" title="Olvidar cara seleccionada" style="display:none" data-help="forget_face">🗑️</button>
       </div>
     </div>
     <div class="camera-box">
@@ -65,7 +65,7 @@
   <section class="card" id="card-movement">
     <div class="card-header"><h2 data-i18n="movement">Movimiento</h2></div>
     <div class="dpad-wrap">
-      <div class="dpad">
+      <div class="dpad" data-help="dpad">
         <button class="dpad-btn up"    data-drive="0,100,100" title="W / ↑">▲</button>
         <button class="dpad-btn left"  data-drive="1,-100,100" title="A / ←">◀</button>
         <button class="dpad-btn stop"  id="btn-stop" title="S">■</button>
@@ -76,38 +76,38 @@
     </div>
     <div class="sliders">
       <label>💪 <span data-i18n="lift">Brazo</span>
-        <input type="range" id="slider-lift" min="0" max="100" value="50" disabled>
+        <input type="range" id="slider-lift" min="0" max="100" value="50" disabled data-help="lift">
       </label>
       <label>🗿 <span data-i18n="head">Cabeza</span>
-        <input type="range" id="slider-head" min="0" max="100" value="50" disabled>
+        <input type="range" id="slider-head" min="0" max="100" value="50" disabled data-help="head">
       </label>
     </div>
     <div class="telemetry" id="telemetry"></div>
     <div class="anim-row">
-      <select id="anim-select" class="select anim-select" disabled>
+      <select id="anim-select" class="select anim-select" disabled data-help="anim_select">
         <option value="">—</option>
       </select>
       <button class="btn btn-small" id="btn-anim-play" disabled
-              data-i18n-title="anim_play_title" title="Reproducir animación">▶</button>
+              data-i18n-title="anim_play_title" title="Reproducir animación" data-help="anim_play">▶</button>
       <button class="btn btn-small btn-ghost" id="btn-anim-refresh" disabled
-              data-i18n-title="anim_refresh_title" title="Recargar lista">⟳</button>
+              data-i18n-title="anim_refresh_title" title="Recargar lista" data-help="anim_refresh">⟳</button>
     </div>
     <div class="face-row">
       <span data-i18n="face_label">Ojos</span>
       <select id="face-select" class="select"
-              data-i18n-title="face_title" title="Expresión de ojos (el color azul es fijo del panel)"></select>
+              data-i18n-title="face_title" title="Expresión de ojos (el color azul es fijo del panel)" data-help="eyes"></select>
     </div>
     <div class="row wrap">
-      <button class="btn" id="btn-dance" disabled>🕺 <span data-i18n="dance">Bailar</span></button>
-      <button class="btn" id="btn-look" disabled>👀 <span data-i18n="look">Explorar</span></button>
-      <button class="btn" id="btn-pet">🐾 <span data-i18n="pet">Mascota</span></button>
-      <button class="btn" id="btn-narrate">🗣️ <span data-i18n="narrate">Narrar</span></button>
+      <button class="btn" id="btn-dance" disabled data-help="dance">🕺 <span data-i18n="dance">Bailar</span></button>
+      <button class="btn" id="btn-look" disabled data-help="look">👀 <span data-i18n="look">Explorar</span></button>
+      <button class="btn" id="btn-pet" data-help="pet">🐾 <span data-i18n="pet">Mascota</span></button>
+      <button class="btn" id="btn-narrate" data-help="narrate">🗣️ <span data-i18n="narrate">Narrar</span></button>
     </div>
-    <p class="hint" data-i18n="pet_hint">🆓 Modo libre (Mascota): actúa solo cada 18–45 s, te ve llegar, cuenta chistes, rompe la rutina y juega con cubos</p>
+    <p class="hint" data-i18n="pet_hint">🐾 Mascota autónoma: actúa solo cada 18–45 s, te ve llegar, cuenta chistes, rompe la rutina y juega con cubos. (Esto no es el modo de conversación Libre.)</p>
     <div class="lights">
       <span data-i18n="lights">Luces</span>:
-      <div class="swatches" id="swatches"></div>
-      <input type="color" id="color-picker" value="#00ff00" title="Color personalizado" disabled>
+      <div class="swatches" id="swatches" data-help="lights"></div>
+      <input type="color" id="color-picker" value="#00ff00" title="Color personalizado" disabled data-help="color_custom">
     </div>
   </section>
 
@@ -115,63 +115,81 @@
   <section class="card chat-card">
     <div class="card-header">
       <h2 data-i18n="chat">Conversación</h2>
-      <div class="row">
-        <span class="mem-pill" title="Memoria">🧠 <span id="mem-count">0</span>
-          <button class="mem-clear" id="btn-mem-clear" title="Borrar memoria">✕</button>
-        </span>
-        <select id="personality" class="select" title="Personalidad"></select>
-      </div>
+      <span class="mem-pill" title="Memoria">🧠 <span id="mem-count">0</span>
+        <button class="mem-clear" id="btn-mem-clear" title="Borrar memoria" data-help="memory_clear">✕</button>
+      </span>
     </div>
     <div class="chat-messages" id="chat-messages"></div>
-    <div class="talk-zone">
-      <button class="btn btn-primary btn-talk-big" id="btn-talk" data-i18n="talk" style="display:none">🎤 Hablar con Cozmo</button>
-      <p class="talk-hint" id="talk-hint">Pulsa Hablar y habla cuando suene la campanita.</p>
-      <button class="btn btn-small btn-ghost" id="btn-wake" style="display:none" data-i18n-title="wake_title" title="Wake-word: di «Cozmo»...">🗣️ <span data-i18n="wake_label">Wake «Cozmo»</span></button>
+
+    <!-- Solo voz: cómo te escucha Cozmo -->
+    <div class="conv-sub talk-sub" id="talk-subsection">
+      <div class="conv-sub-title" data-i18n="sec_talk_title">🎤 Hablar (voz)</div>
+      <div class="conv-mode-row" id="conv-mode-row" style="display:none">
+        <span class="conv-mode-caption" data-i18n="conv_mode_caption">¿Cómo te escucha?</span>
+        <div class="conv-seg" role="group" aria-label="Modo de conversación" data-help="conv_mode">
+          <button type="button" class="conv-seg-btn" id="conv-mode-button" data-mode="button" data-i18n="conv_button">🎤 Por botón</button>
+          <button type="button" class="conv-seg-btn" id="conv-mode-free" data-mode="free" data-i18n="conv_free">🆓 Libre</button>
+        </div>
+        <label class="conv-pause-wrap" id="conv-pause-wrap">
+          <span data-i18n="conv_pause_label">⏱ Pausa en Libre</span>
+          <select id="conv-pause-select" class="select" data-i18n-title="conv_pause_title" title="Pausa tras hablar Cozmo (modo libre)" data-help="conv_pause">
+            <option value="0.5">0.5 s</option>
+            <option value="1">1 s</option>
+            <option value="1.5" selected>1.5 s</option>
+            <option value="2">2 s</option>
+            <option value="3">3 s</option>
+            <option value="5">5 s</option>
+          </select>
+        </label>
+      </div>
+      <button class="btn btn-primary btn-talk-big" id="btn-talk" data-i18n="talk" style="display:none" data-help="talk">🎤 Hablar con Cozmo</button>
+      <p class="talk-hint" id="talk-hint">Modo Por botón: pulsa Hablar, espera la campanita y habla.</p>
+      <div class="stt-bar" id="stt-bar" style="display:none">
+        <span class="pulse"></span><span id="stt-partial">...</span>
+      </div>
+      <button class="btn btn-small btn-ghost" id="btn-wake" style="display:none" data-i18n-title="wake_title" title="Wake-word: di «Cozmo»..." data-help="wake">🗣️ <span data-i18n="wake_label">Wake «Cozmo»</span></button>
     </div>
-    <div class="stt-bar" id="stt-bar" style="display:none">
-      <span class="pulse"></span><span id="stt-partial">...</span>
+
+    <!-- Solo escribir -->
+    <div class="conv-sub">
+      <div class="conv-sub-title" data-i18n="sec_write_title">✍️ Escribirle</div>
+      <div class="chat-input-row">
+        <input type="text" id="chat-input" data-i18n-ph="chat_ph" placeholder="Escríbele algo a Cozmo...">
+        <button class="btn btn-primary" id="btn-chat-send" title="Enviar" data-help="chat_send">➤</button>
+      </div>
     </div>
-    <div class="chat-input-row">
-      <input type="text" id="chat-input" data-i18n-ph="chat_ph" placeholder="Escríbele algo a Cozmo...">
-      <button class="btn btn-primary" id="btn-chat-send" title="Enviar">➤</button>
+
+    <!-- Solo órdenes -->
+    <div class="conv-sub">
+      <div class="conv-sub-title" data-i18n="sec_cmd_title">⌨️ Órdenes</div>
+      <div class="chat-input-row">
+        <input type="text" id="cmd-input" data-i18n-ph="cmd_ph" placeholder="Comando: «cozmo avanza 2», «baila»...">
+        <button class="btn" id="btn-cmd-send" data-i18n-title="cmd_send_title" title="Ejecutar comando" data-help="cmd_send">⌨️</button>
+      </div>
+      <div class="cmd-help">
+        <div class="cmd-help-title" data-i18n="cmd_help_title">📋 Comandos que puedes decir — toca uno para usarlo:</div>
+        <div class="cmd-chips" id="cmd-chips" data-help="cmd_chips"></div>
+      </div>
     </div>
-    <div class="chat-input-row">
-      <input type="text" id="cmd-input" data-i18n-ph="cmd_ph" placeholder="Comando: «cozmo avanza 2», «baila»...">
-      <button class="btn" id="btn-cmd-send" data-i18n-title="cmd_send_title" title="Ejecutar comando">⌨️</button>
-    </div>
-    <div class="cmd-help">
-      <div class="cmd-help-title" data-i18n="cmd_help_title">📋 Comandos que puedes decir — toca uno para usarlo:</div>
-      <div class="cmd-chips" id="cmd-chips"></div>
-    </div>
+
+    <!-- Solo ajustes de voz/IA -->
     <details class="adv-settings">
-      <summary data-i18n="adv_settings">⚙️ Voz, IA y modo de conversación</summary>
+      <summary data-i18n="adv_settings">⚙️ Voz del PC, modelo IA y personalidad</summary>
       <div class="adv-body">
+        <div class="adv-label" data-i18n="voice_label">🔊 Voz del PC (así suena Cozmo)</div>
         <div class="voice-row">
-          <select id="voice-select" class="select" data-i18n-title="voice_title" title="Voz del PC (TTS)"></select>
-          <select id="voice-preset" class="select" data-i18n-title="voice_preset_title" title="Tipo de voz"></select>
-          <button class="btn btn-small" id="btn-voice-test" data-i18n-title="voice_test_title" title="Probar voz">🔊</button>
+          <select id="voice-select" class="select" data-i18n-title="voice_title" title="Voz del PC (TTS)" data-help="voice_select"></select>
+          <select id="voice-preset" class="select" data-i18n-title="voice_preset_title" title="Tipo de voz" data-help="voice_preset"></select>
+          <button class="btn btn-small" id="btn-voice-test" data-i18n-title="voice_test_title" title="Probar voz" data-help="voice_test">🔊</button>
         </div>
-        <div class="conv-row">
-          <span data-i18n="conv_label">Conversar</span>
-          <select id="conv-mode-select" class="select" data-i18n-title="conv_title" title="Modo de conversación" style="display:none">
-            <option value="button" data-i18n-opt="conv_button">🎤 Por botón</option>
-            <option value="free" data-i18n-opt="conv_free">🆓 Libre</option>
-          </select>
-          <select id="conv-pause-select" class="select" data-i18n-title="conv_pause_title" title="Pausa tras hablar Cozmo (modo libre)" style="display:none">
-            <option value="0.5">⏱ 0.5 s</option>
-            <option value="1">⏱ 1 s</option>
-            <option value="1.5" selected>⏱ 1.5 s</option>
-            <option value="2">⏱ 2 s</option>
-            <option value="3">⏱ 3 s</option>
-            <option value="5">⏱ 5 s</option>
-          </select>
-        </div>
+        <div class="adv-label" data-i18n="model_label">🧠 Modelo de IA</div>
         <div class="model-row">
-          <span data-i18n="model_label">IA</span>
-          <select id="model-select" class="select" data-i18n-title="model_title" title="Modelo de IA (Ollama)"></select>
-          <button class="btn btn-small btn-ghost" id="btn-model-refresh" data-i18n-title="model_refresh" title="Recargar modelos">⟳</button>
+          <select id="model-select" class="select" data-i18n-title="model_title" title="Modelo de IA (Ollama)" data-help="model_select"></select>
+          <button class="btn btn-small btn-ghost" id="btn-model-refresh" data-i18n-title="model_refresh" title="Recargar modelos" data-help="model_refresh">⟳</button>
         </div>
-        <button class="btn btn-small btn-ghost" id="btn-setup-restart" data-i18n="wizard_restart">🧙 Repetir asistente de configuración</button>
+        <div class="adv-label" data-i18n="personality_label">🎭 Personalidad de Cozmo</div>
+        <select id="personality" class="select adv-full" title="Personalidad" data-help="personality"></select>
+        <button class="btn btn-small btn-ghost" id="btn-setup-restart" data-i18n="wizard_restart" data-help="setup_restart">🧙 Repetir asistente de configuración</button>
       </div>
     </details>
   </section>
@@ -187,7 +205,7 @@
         <div class="boredom"><div class="boredom-fill" id="boredom-fill"></div></div>
       </div>
     </div>
-    <div class="emotion-buttons" id="emotion-buttons"></div>
+    <div class="emotion-buttons" id="emotion-buttons" data-help="emotions"></div>
   </section>
 
   <!-- BATERÍA -->
@@ -211,20 +229,20 @@
       <span class="battery-state" id="cube-state">—</span>
     </div>
     <div class="row wrap">
-      <button class="btn btn-small" id="btn-cube-search" disabled>🔍 <span data-i18n="cube_search">Buscar cubo</span></button>
-      <button class="btn btn-small" id="btn-cube-approach" disabled>➡️ <span data-i18n="cube_approach">Acercarse</span></button>
-      <button class="btn btn-small" id="btn-cube-push" disabled>👆 <span data-i18n="cube_push">Empujar</span></button>
-      <button class="btn btn-small" id="btn-cube-pickup" disabled>✋ <span data-i18n="cube_pickup">Levantar</span></button>
+      <button class="btn btn-small" id="btn-cube-search" disabled data-help="cube_search_h">🔍 <span data-i18n="cube_search">Buscar cubo</span></button>
+      <button class="btn btn-small" id="btn-cube-approach" disabled data-help="cube_approach_h">➡️ <span data-i18n="cube_approach">Acercarse</span></button>
+      <button class="btn btn-small" id="btn-cube-push" disabled data-help="cube_push_h">👆 <span data-i18n="cube_push">Empujar</span></button>
+      <button class="btn btn-small" id="btn-cube-pickup" disabled data-help="cube_pickup_h">✋ <span data-i18n="cube_pickup">Levantar</span></button>
     </div>
-    <button class="btn btn-primary" id="btn-cube-play" disabled>🎉 <span data-i18n="cube_play">¡A jugar con el cubo!</span></button>
-    <button class="btn" id="btn-cube-game" disabled>⚡ <span data-i18n="cube_game">Quick Tap</span></button>
+    <button class="btn btn-primary" id="btn-cube-play" disabled data-help="cube_play_h">🎉 <span data-i18n="cube_play">¡A jugar con el cubo!</span></button>
+    <button class="btn" id="btn-cube-game" disabled data-help="cube_game_h">⚡ <span data-i18n="cube_game">Quick Tap</span></button>
   </section>
 
   <!-- FOTOS -->
   <section class="card photo-card">
     <div class="card-header">
       <h2 data-i18n="photos_title">Fotos de Cozmo</h2>
-      <button class="btn btn-small btn-ghost" id="btn-photos-refresh" data-i18n-title="photos_refresh" title="Recargar galería">⟳</button>
+      <button class="btn btn-small btn-ghost" id="btn-photos-refresh" data-i18n-title="photos_refresh" title="Recargar galería" data-help="photos_refresh_h">⟳</button>
     </div>
     <div class="photo-grid" id="photo-gallery">
       <p class="hint" data-i18n="photos_empty">Sin fotos todavía. Pulsa 📸 y aparecerán aquí.</p>
@@ -235,7 +253,7 @@
   <section class="card diary-card">
     <div class="card-header">
       <h2 data-i18n="diary_title">📖 Diario de Cozmo</h2>
-      <button class="btn btn-small btn-ghost" id="btn-diary-refresh" data-i18n-title="diary_refresh" title="Recargar diario">⟳</button>
+      <button class="btn btn-small btn-ghost" id="btn-diary-refresh" data-i18n-title="diary_refresh" title="Recargar diario" data-help="diary_refresh_h">⟳</button>
     </div>
     <div class="diary-list" id="diary-list">
       <p class="hint" data-i18n="diary_empty">Todavía sin recuerdos: habla con Cozmo y quedarán aquí.</p>
@@ -244,7 +262,7 @@
 
   <!-- LOG -->
   <section class="card log-card">
-    <div class="card-header"><h2>Log</h2><button class="btn btn-small btn-ghost" id="btn-clear-log">✕</button></div>
+    <div class="card-header"><h2>Log</h2><button class="btn btn-small btn-ghost" id="btn-clear-log" data-help="clear_log">✕</button></div>
     <div class="log" id="log"></div>
   </section>
 
@@ -255,7 +273,7 @@
     <button class="wizard-skip" id="wizard-skip">Saltar wizard ✕</button>
     <div class="wizard-head">
       <div class="wizard-kicker" id="wizard-kicker" data-i18n="wizard_kicker">🧙 Asistente de configuración</div>
-      <select id="wz-lang-select" class="select wizard-lang" title="Language / Idioma">
+      <select id="wz-lang-select" class="select wizard-lang" title="Language / Idioma" data-help="lang">
         <option value="es">🇪🇸 ES</option>
         <option value="en">🇬🇧 EN</option>
       </select>
@@ -263,13 +281,19 @@
     <div class="wizard-progress" id="wizard-progress"></div>
     <div class="wizard-body" id="wizard-body"></div>
     <div class="wizard-nav">
-      <button class="btn" id="wizard-prev">← Anterior</button>
+      <button class="btn" id="wizard-prev" data-help="wizard_prev">← Anterior</button>
       <span class="wizard-step-label" id="wizard-step-label"></span>
-      <button class="btn btn-primary" id="wizard-next">Siguiente →</button>
+      <button class="btn btn-primary" id="wizard-next" data-help="wizard_next">Siguiente →</button>
     </div>
   </div>
 </div>
 
+<div class="help-popover" id="help-popover" style="display:none" role="dialog" aria-live="polite">
+  <button class="help-pop-close" id="help-pop-close" aria-label="Cerrar">✕</button>
+  <div class="help-pop-kicker" data-i18n="help_label">❓ Ayuda</div>
+  <div class="help-pop-title" id="help-pop-title"></div>
+  <p class="help-pop-body" id="help-pop-body"></p>
+</div>
 <script src="/static/app.js"></script>
 </body>
 </html>

@@ -84,7 +84,7 @@ body {
   display: flex; flex-direction: column; gap: 12px;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
 }
-.card-header { display: flex; justify-content: space-between; align-items: center; }
+.card-header { display: flex; justify-content: space-between; align-items: flex-start; }
 .card-header h2 { font-size: 0.95rem; text-transform: uppercase; letter-spacing: 1px; color: var(--text-dim); }
 
 .row { display: flex; gap: 8px; align-items: center; }
@@ -162,9 +162,65 @@ body {
   font-size: 0.82rem; font-weight: 800;
 }
 .ob-arrow { color: var(--accent); font-weight: 700; }
-.talk-zone { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+/* Conversation subsections: one job each (talk / type / commands), visually separate */
+.conv-sub {
+  border: 1px solid var(--border); border-radius: 10px; padding: 10px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.conv-sub-title {
+  font-size: 0.8rem; font-weight: 700; letter-spacing: 0.6px;
+  text-transform: uppercase; color: var(--text-dim);
+}
+.conv-mode-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.conv-mode-caption { font-size: 0.85rem; font-weight: 600; color: var(--text-dim); flex-basis: 100%; }
+.conv-seg {
+  display: flex; gap: 3px; flex: 1; min-width: 0;
+  background: var(--bg-input); border: 1px solid var(--border);
+  border-radius: 999px; padding: 3px;
+}
+.conv-seg-btn {
+  flex: 1; min-width: 0; background: transparent; border: none; color: var(--text-dim);
+  border-radius: 999px; padding: 7px 10px;
+  font-size: 0.85rem; font-weight: 600; cursor: pointer; transition: all 0.15s;
+  white-space: nowrap;
+}
+.conv-seg-btn:hover { color: var(--text); }
+.conv-seg-btn.active { background: var(--accent2); color: #0a1526; }
+.conv-seg-btn { overflow: hidden; text-overflow: ellipsis; }
+.conv-pause-wrap { display: flex; align-items: center; gap: 6px; font-size: 0.82rem; color: var(--text-dim); flex-basis: 100%; justify-content: flex-end; }
+.conv-pause-wrap.dimmed { opacity: 0.4; }
 .btn-talk-big { padding: 13px; font-size: 1.05rem; font-weight: 700; border-radius: 10px; }
-.talk-hint { margin: 0; text-align: center; color: var(--text-dim); font-size: 0.82rem; min-height: 1.25em; }
+.talk-hint { margin: 0; text-align: center; color: #c3cbdd; font-size: 0.85rem; font-weight: 600; min-height: 1.25em; }
+.adv-label { font-size: 0.8rem; font-weight: 600; color: var(--text-dim); }
+.adv-full { width: 100%; max-width: none; }
+
+/* ---------- Per-control help ("help" button beside every control) ---------- */
+.btn-help {
+  flex-shrink: 0; align-self: flex-start;
+  background: var(--bg-card); color: var(--text-dim);
+  border: 1px solid var(--border); border-radius: 999px;
+  padding: 3px 9px; font-size: 0.7rem; font-weight: 700; line-height: 1.4;
+  cursor: pointer; transition: all 0.15s;
+}
+.btn-help:hover { color: var(--accent); border-color: var(--accent); }
+.btn-help.active { background: var(--accent2); border-color: var(--accent2); color: #0a1526; }
+.conv-sub > .btn-help, .cmd-help > .btn-help { align-self: flex-start; }
+.card-header .btn-help { padding: 2px 6px; font-size: 0.64rem; }
+.help-popover {
+  position: fixed; z-index: 300; width: 280px; max-width: calc(100vw - 16px);
+  background: var(--bg-card); border: 1px solid var(--accent); border-radius: 12px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  padding: 12px 14px 13px;
+}
+.help-pop-close {
+  position: absolute; top: 6px; right: 8px;
+  background: none; border: none; color: var(--text-dim);
+  font-size: 0.85rem; cursor: pointer; padding: 2px 4px;
+}
+.help-pop-close:hover { color: var(--text); }
+.help-pop-kicker { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; color: var(--accent); }
+.help-pop-title { font-size: 0.95rem; font-weight: 700; margin: 3px 18px 5px 0; }
+.help-pop-body { margin: 0; font-size: 0.85rem; line-height: 1.45; color: var(--text); }
 #btn-wake { align-self: center; }
 .adv-settings {
   border: 1px solid var(--border); border-radius: 8px;
@@ -365,8 +421,6 @@ input[type=color] { width: 32px; height: 32px; border: none; background: none; c
 .face-row .select { flex: 1; max-width: none; }
 .model-row { display: flex; gap: 8px; align-items: center; font-size: 0.9rem; }
 .model-row .select { flex: 1; max-width: none; }
-.conv-row { display: flex; gap: 8px; align-items: center; font-size: 0.9rem; }
-.conv-row .select { flex: 1; max-width: none; }
 .select {
   background: var(--bg-input); color: var(--text);
   border: 1px solid var(--border); border-radius: 8px;
