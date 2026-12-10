@@ -112,6 +112,10 @@ python run.py
 
 ![Panel web de Cozmo Companion](docs/images/panel.png)
 
+![Asistente de configuración](docs/images/wizard.png)
+
+**La primera visita abre un asistente de configuración** 🧙 (como la app de un banco): eliges cómo hablarle a Cozmo (por botón o manos libres + pausa), **escuchas cada voz del PC** antes de elegirla, eliges el modelo de IA (ojo: `pip install -r requirements.txt` **no** descarga modelos LLM — Ollama va aparte), pruebas una charla dummy con Cozmo, haces tu **primera conexión**, pruebas opcionalmente los cubos, y terminas con un **tour resaltado** de cada tarjeta/botón. Puedes saltarlo cuando quieras; repítelo desde ⚙️ Ajustes en la tarjeta de Conversación (o añade `?setup=1` a la URL). Se guarda por navegador (`localStorage`).
+
 Paso a paso:
 
 1. **Conectar** — une el PC a la WiFi de Cozmo y pulsa **Conectar** (arriba a la derecha). La píldora se pone verde y la de batería muestra voltaje/porcentaje. La franja bajo la cámara refleja el **latido del robot**: verde solo mientras lleguen paquetes frescos; si se pone roja con *«Sin latido hace Ns»*, el enlace WiFi está realmente muerto aunque el socket parezca abierto — acerca a Cozmo, cárgalo y pulsa Conectar otra vez.

@@ -62,7 +62,7 @@
   </section>
 
   <!-- MOVIMIENTO -->
-  <section class="card">
+  <section class="card" id="card-movement">
     <div class="card-header"><h2 data-i18n="movement">Movimiento</h2></div>
     <div class="dpad-wrap">
       <div class="dpad">
@@ -170,12 +170,13 @@
           <select id="model-select" class="select" data-i18n-title="model_title" title="Modelo de IA (Ollama)"></select>
           <button class="btn btn-small btn-ghost" id="btn-model-refresh" data-i18n-title="model_refresh" title="Recargar modelos">⟳</button>
         </div>
+        <button class="btn btn-small btn-ghost" id="btn-setup-restart" data-i18n="wizard_restart">🧙 Repetir asistente de configuración</button>
       </div>
     </details>
   </section>
 
   <!-- EMOCIONES -->
-  <section class="card">
+  <section class="card" id="card-emotions">
     <div class="card-header"><h2 data-i18n="emotions">Emociones</h2></div>
     <div class="emotion-display">
       <span class="emotion-emoji" id="emotion-emoji">🤔</span>
@@ -235,6 +236,20 @@
   </section>
 
 </main>
+
+<div class="wizard-overlay" id="wizard" style="display:none">
+  <div class="wizard-panel" id="wizard-panel">
+    <button class="wizard-skip" id="wizard-skip">Saltar wizard ✕</button>
+    <div class="wizard-kicker" id="wizard-kicker">🧙 Asistente de configuración</div>
+    <div class="wizard-progress" id="wizard-progress"></div>
+    <div class="wizard-body" id="wizard-body"></div>
+    <div class="wizard-nav">
+      <button class="btn" id="wizard-prev">← Anterior</button>
+      <span class="wizard-step-label" id="wizard-step-label"></span>
+      <button class="btn btn-primary" id="wizard-next">Siguiente →</button>
+    </div>
+  </div>
+</div>
 
 <script src="/static/app.js"></script>
 </body>

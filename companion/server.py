@@ -2050,6 +2050,31 @@ class Hub:
             if self._require_robot():
                 phrase = "Hola, soy Cozmo" if self.lang == "es" else "Hi, I'm Cozmo"
                 r.submit(self._safe(r.say, phrase))
+        elif action == "tts_preview":
+            # Hear the chosen PC voice on the PC speakers (wizard voice picker).
+            voice = msg.get("voice") or ""
+            preset = str(msg.get("preset") or self.robot.tts_preset or "normal")
+            phrase = str(msg.get("text") or "")[:140] or (
+                "Hola, soy Cozmo. Así suena mi voz." if self.lang == "es"
+                else "Hi, I'm Cozmo. This is how my voice sounds."
+            )
+            loop = asyncio.get_running_loop()
+            def _preview() -> None:
+                try:
+                    from .tts import synthesize
+
+                    path = synthesize(
+                        phrase, lang=self.lang,
+                        voice=voice or None, preset=preset,
+                    )
+                    if path:
+                        import winsound
+
+                        winsound.PlaySound(str(path), winsound.SND_FILENAME)
+                except Exception as e:  # noqa: BLE001
+                    log.warning("TTS preview failed: %s", e)
+
+            await loop.run_in_executor(None, _preview)
         elif action == "face":
             if self._require_robot():
                 r.submit(self._safe(r.set_face, str(msg.get("expression", "auto"))))

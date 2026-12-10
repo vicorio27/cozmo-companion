@@ -115,6 +115,10 @@ python run.py
 
 ![Cozmo Companion web panel](docs/images/panel.png)
 
+![Setup wizard](docs/images/wizard.png)
+
+**First visit opens a setup wizard** 🧙 (like a banking app): choose how you talk to Cozmo (push-to-talk or hands-free + pause), **listen to each PC voice** before picking it, choose the AI model (note: `pip install -r requirements.txt` does **not** download LLM models — Ollama is separate), try a dummy chat with Cozmo, make your **first connection**, optionally test cube play, and finish with a **highlighted tour** of every card/button. Skippable anytime; replay it from ⚙️ settings in the Conversation card (or add `?setup=1` to the URL). Stored per-browser (`localStorage`).
+
 Step by step:
 
 1. **Connect** — join Cozmo's WiFi on the PC, then click **Connect** (top right). The pill turns green and the battery pill shows voltage/percentage. The strip under the camera mirrors the **robot heartbeat**: green only while fresh robot packets keep arriving; if it turns red with *"No heartbeat for Ns"*, the WiFi link is really dead even if the socket looks open — bring Cozmo closer, charge it, and press Connect again.

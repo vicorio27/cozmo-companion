@@ -173,6 +173,73 @@ body {
 .adv-settings summary { cursor: pointer; font-size: 0.85rem; color: var(--text-dim); font-weight: 600; }
 .adv-settings summary:hover { color: var(--text); }
 .adv-body { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+
+/* ---------- Setup wizard ---------- */
+.wizard-overlay {
+  position: fixed; inset: 0; z-index: 100;
+  background: rgba(5, 8, 14, 0.72);
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.wizard-panel {
+  position: relative;
+  width: min(680px, 96vw); max-height: 92vh; overflow-y: auto;
+  background: var(--bg-card); border: 1px solid var(--accent); border-radius: 16px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6);
+  padding: 22px 24px 18px;
+}
+.wizard-panel.tour-mode {
+  position: fixed; left: 16px; bottom: 16px; top: auto;
+  width: min(400px, 92vw); max-height: 70vh;
+}
+.wizard-skip {
+  position: absolute; top: 10px; right: 12px;
+  background: none; border: none; color: var(--text-dim);
+  cursor: pointer; font-size: 0.82rem;
+}
+.wizard-skip:hover { color: var(--text); }
+.wizard-kicker { color: var(--accent); font-weight: 700; font-size: 0.85rem; letter-spacing: 0.4px; text-transform: uppercase; }
+.wizard-progress { height: 6px; background: var(--bg-input); border-radius: 3px; margin: 10px 0 16px; overflow: hidden; }
+.wizard-progress-fill { height: 100%; background: var(--accent); transition: width 0.3s; }
+.wizard-body h3 { margin: 0 0 8px; font-size: 1.35rem; }
+.wizard-body p { color: var(--text-dim); line-height: 1.5; margin: 6px 0; }
+.wizard-body ul { color: var(--text-dim); line-height: 1.55; padding-left: 20px; }
+.wizard-body .select { max-width: none; width: 100%; }
+.wizard-fieldlabel { display: block; font-size: 0.82rem; color: var(--text-dim); font-weight: 600; margin: 12px 0 5px; }
+.wizard-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.wizard-card {
+  border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+  background: var(--bg-input); cursor: pointer; display: flex; flex-direction: column; gap: 5px;
+}
+.wizard-card input { accent-color: var(--accent); }
+.wizard-card.sel { border-color: var(--accent); box-shadow: 0 0 12px rgba(77, 163, 255, 0.35); }
+.wizard-card b { font-size: 1rem; }
+.wizard-card span { font-size: 0.82rem; color: var(--text-dim); line-height: 1.4; }
+.wizard-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.wizard-row .select { flex: 1; }
+.wizard-note {
+  background: rgba(255, 159, 67, 0.10); border: 1px solid var(--accent2);
+  border-radius: 8px; padding: 9px 12px; font-size: 0.85rem; color: var(--text);
+  margin-top: 12px; line-height: 1.45;
+}
+.wizard-chatlog {
+  background: var(--bg-input); border: 1px solid var(--border); border-radius: 8px;
+  padding: 10px 12px; min-height: 56px; max-height: 150px; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 6px; margin-top: 10px; font-size: 0.88rem;
+}
+.wizard-chatlog .wz-user { color: var(--accent); }
+.wizard-chatlog .wz-cozmo { color: var(--text); }
+.wizard-conn { display: flex; align-items: center; gap: 9px; font-weight: 700; margin: 12px 0; }
+.wizard-conn .robot-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--err); flex-shrink: 0; }
+.wizard-conn.on { color: var(--ok); } .wizard-conn.on .robot-dot { background: var(--ok); box-shadow: 0 0 9px var(--ok); }
+.wizard-conn.off { color: var(--err); }
+.wizard-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 18px; }
+.wizard-step-label { color: var(--text-dim); font-size: 0.82rem; }
+.wizard-bigemoji { font-size: 2.6rem; text-align: center; margin: 4px 0 8px; }
+.tour-highlight {
+  outline: 3px solid var(--accent) !important; outline-offset: 3px;
+  box-shadow: 0 0 24px rgba(77, 163, 255, 0.55) !important;
+  border-radius: 12px; position: relative; z-index: 5;
+}
 .cmd-help { display: flex; flex-direction: column; gap: 7px; }
 .cmd-help-title { font-size: 0.8rem; color: var(--text-dim); font-weight: 600; }
 .cmd-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

@@ -20,6 +20,7 @@ const I18N = {
     talk_hint_listening: "🔴 Escuchando… habla ahora",
     talk_hint_free: "🆓 Modo libre: Cozmo escucha solo tras su pausa. Habla cuando suene el pitido.",
     talk_hint_wake: "🗣️ Wake-word activo: di «Cozmo» y habla",
+    wizard_restart: "🧙 Repetir asistente de configuración",
     cam_empty: "Sin imagen: conecta el robot y pulsa Activar",
     photo_title: "Tomar foto", record_title: "Grabar video", faces_title: "Detección de caras en vivo",
     chat_welcome: "¡Hola! Escríbeme algo, pulsa 🎤 Hablar o pide «busca caras».",
@@ -72,6 +73,7 @@ const I18N = {
     talk_hint_listening: "🔴 Listening… speak now",
     talk_hint_free: "🆓 Hands-free: Cozmo listens on his own after his pause. Speak at the beep.",
     talk_hint_wake: "🗣️ Wake-word on: say \"Cozmo\" and talk",
+    wizard_restart: "🧙 Replay setup wizard",
     cam_empty: "No image yet: connect the robot and press Enable",
     photo_title: "Take a photo", record_title: "Record video", faces_title: "Live face detection",
     chat_welcome: "Hi! Type to me, press 🎤 Talk or ask me to \"find faces\".",
@@ -181,7 +183,7 @@ function handleMessage(msg) {
     case "camera": onCameraFrame(msg); break;
     case "log": log(msg.message, msg.level); break;
     case "error": log(msg.message, "error"); break;
-    case "chat": addChat(msg.role, msg.text, msg.via); break;
+    case "chat": addChat(msg.role, msg.text, msg.via); appendWizardChat(msg); break;
     case "stt": onSTT(msg); break;
     case "photo": onPhoto(msg); break;
     case "recording_saved": log(`🎬 ${msg.file} → ${msg.url}`, "ok"); break;
@@ -218,6 +220,7 @@ function onStatus(s) {
   else if (s.connected && s.heartbeat_age_s != null)
     setRobotState("off", `${Math.round(s.heartbeat_age_s)}s`);
   renderBattery(s);
+  updateWizardConn();
 
   // AI model (Ollama)
   if (s.llm_model) {
@@ -374,6 +377,7 @@ function onStatus(s) {
 function onModels(msg) {
   const sel = $("model-select");
   const models = msg.models || [];
+  wzModelsCache = models;
   const current = msg.current || state.llm_model || "";
   sel.innerHTML = "";
   for (const name of models) sel.appendChild(new Option(name, name));
@@ -383,6 +387,7 @@ function onModels(msg) {
   const desired = saved && models.includes(saved) ? saved : current;
   sel.value = desired;
   if (desired && desired !== current) send({ action: "model", name: desired });
+  fillWizardModelSelect();
 }
 
 /* ---------------- Battery panel ---------------- */
@@ -560,6 +565,7 @@ function onAnimList(msg) {
 
 /* ---------------- Voices ---------------- */
 function onVoices(msg) {
+  wzVoicesCache = msg.voices || [];
   const sel = $("voice-select");
   const current = sel.value;
   sel.innerHTML = "";
@@ -569,6 +575,7 @@ function onVoices(msg) {
     sel.appendChild(new Option(label, voice.name));
   }
   sel.value = state.tts_voice || current || "";
+  fillWizardVoiceControls();
 }
 
 function setConnState(connected) {
@@ -1068,8 +1075,333 @@ $("btn-mem-clear").addEventListener("click", () => {
 /* Log clear */
 $("btn-clear-log").addEventListener("click", () => { $("log").innerHTML = ""; });
 
+/* ---------------- Setup wizard (first-run) ---------------- */
+const WZ = {
+  es: {
+    skip: "Saltar ✕", prev: "← Anterior", next: "Siguiente →", finish: "Terminar 🎉",
+    stepOf: (a, b) => `Paso ${a} de ${b}`,
+    welcomeEmoji: "🤖",
+    welcomeTitle: "¡Bienvenido a Cozmo Companion!",
+    welcomeText: "Te configuro todo en un par de minutos: cómo hablarle a Cozmo, qué voz/modelo usar, tu primera conexión y los cubos. Al final te hago un tour rápido por cada botón, como en las apps de banco. 🏦",
+    welcomeNote: "Puedes saltarlo cuando quieras (arriba a la derecha) y repetirlo desde ⚙️ Ajustes.",
+    talkTitle: "💬 ¿Cómo quieres hablarle a Cozmo?",
+    talkButton: "🎤 Por botón",
+    talkButtonDesc: "Pulsas Hablar, suena la campanita 🔔 y hablas. Control total, sin sorpresas.",
+    talkFree: "🆓 Libre (manos libres)",
+    talkFreeDesc: "Cozmo escucha solo cuando termina de hablar. Ideal para conversar sin tocar nada.",
+    pauseLabel: "⏱ Pausa tras hablar (modo libre):",
+    voiceLabel: "🔊 Voz del PC (así hablará Cozmo):",
+    presetLabel: "🎭 Tipo de voz:",
+    listenBtn: "🔊 Escuchar",
+    voiceNote: "La voz suena en los altavoces del PC. «Automática» elige según el idioma.",
+    iaTitle: "🧠 Modelo de IA — corre en tu PC, no en Cozmo",
+    iaNote: "⚠️ `pip install -r requirements.txt` NO descarga modelos de IA: va aparte con Ollama (`ollama pull phi3`, o el rápido LFM2 de la guía). Aquí eliges entre los que ya tienes instalados:",
+    iaTestLabel: "💬 Prueba de concepto — dile algo a Cozmo:",
+    iaTestPh: "Ej.: Cuéntame un chiste",
+    iaSend: "Enviar a Cozmo",
+    connTitle: "📶 Primera conexión con Cozmo",
+    connSteps: [
+      "Enciende a Cozmo (déjalo en su cargador con batería; si duerme, levanta/baja su brazo).",
+      "Conecta este PC a su WiFi «Cozmo_XXXXXX» (es oculto: añádelo a mano si hace falta; la contraseña la muestra el robot moviendo el brazo).",
+      "Pulsa «Conectar» aquí abajo y mira el latido: 🟢 verde = enlace real por WiFi.",
+    ],
+    connBtn: "🔵 Conectar ahora",
+    connNote: "¿Sin robot a mano? Salta este paso y conecta luego desde arriba a la derecha.",
+    cubeTitle: "🧱 ¿Quieres jugar con cubos?",
+    cubeOn: "Sí, me encanta jugar con cubos",
+    cubeText: "Cozmo buscará el cubo con su cámara, se acercará, lo empujará o intentará levantarlo… y celebrará con una animación. En modo libre también juega solo a veces. 🐾",
+    cubeTest: "🎉 Probar ahora: ¡a jugar!",
+    cubeNoRobot: "Conecta a Cozmo primero (paso anterior) para probarlo.",
+    tour: [
+      ["📷 Cámara y caras", "Aquí ves en vivo lo que Cozmo ve. Botones: cámara, foto 📸 (con click), grabar ⏺️, caras en vivo 👤 y 🎓 aprender tu cara. La franja 🟢/🔴 de abajo confirma que el latido WiFi está vivo."],
+      ["🕹️ Movimiento", "Cruceta o WASD/flechas para conducir (mantén pulsado), sliders de brazo y cabeza (posición real), 993 animaciones, ojos, luces traseras, bailar/explorar y 🐾 Mascota = modo libre."],
+      ["💬 Conversación", "Tu zona de charla: 🎤 Hablar con campanita (o modo Libre automático), comandos escritos con su lista de chips 📋, y mientras Cozmo habla el micrófono se ignora — excepto tu risa, que responde al terminar riéndose y bailando."],
+      ["😊 Emociones", "El ánimo actual de Cozmo (define luces, ojos y tono). La barra es su aburrimiento si nadie le hace caso. Toca una cara para obligarlo a ponerse así… 😠 incluido."],
+      ["🔋 Batería", "Voltaje y porcentaje en vivo más gráfica cada 30 s: verás que la cámara gasta como el doble que estar quieto. El LLM no gasta su batería: corre en tu PC."],
+      ["🧱 Cubos", "Buscar, acercarse, empujar, levantar y ¡jugar! con el cubo. La etiqueta dice si lo vio hace poco o lo lleva en pinzas."],
+      ["📸 Fotos de Cozmo", "Todo lo que captura queda aquí en miniatura: fotos 📸, escaneos y descubrimientos. Clic en una para verla en grande."],
+    ],
+    finalTitle: "🎉 ¡Todo listo!",
+    finalText: "Tu configuración quedó guardada en este navegador. Puedes cambiar voz, modelo, modo de conversación y personalidad cuando quieras desde la tarjeta de Conversación. ¡A jugar con Cozmo! 🤖",
+    restartBtn: "🧙 Repetir asistente",
+  },
+  en: {
+    skip: "Skip ✕", prev: "← Back", next: "Next →", finish: "Finish 🎉",
+    stepOf: (a, b) => `Step ${a} of ${b}`,
+    welcomeEmoji: "🤖",
+    welcomeTitle: "Welcome to Cozmo Companion!",
+    welcomeText: "I'll set everything up in a couple of minutes: how to talk to Cozmo, which voice/model to use, your first connection and the cubes. At the end I'll give you a quick tour of every button, like in banking apps. 🏦",
+    welcomeNote: "You can skip anytime (top right) and reopen it from ⚙️ Settings.",
+    talkTitle: "💬 How do you want to talk to Cozmo?",
+    talkButton: "🎤 Push-to-talk",
+    talkButtonDesc: "You press Talk, a chime rings 🔔 and you speak. Total control, no surprises.",
+    talkFree: "🆓 Hands-free",
+    talkFreeDesc: "Cozmo listens on his own when he finishes speaking. Perfect for chatting hands-free.",
+    pauseLabel: "⏱ Pause after speaking (free mode):",
+    voiceLabel: "🔊 PC voice (how Cozmo will sound):",
+    presetLabel: "🎭 Voice type:",
+    listenBtn: "🔊 Listen",
+    voiceNote: "The preview plays on this PC's speakers. \"Auto\" picks by language.",
+    iaTitle: "🧠 AI model — runs on your PC, not on Cozmo",
+    iaNote: "⚠️ `pip install -r requirements.txt` does NOT download AI models: Ollama is separate (`ollama pull phi3`, or the fast LFM2 from the guide). Pick from the ones already installed:",
+    iaTestLabel: "💬 Proof of concept — say something to Cozmo:",
+    iaTestPh: "E.g.: Tell me a joke",
+    iaSend: "Send to Cozmo",
+    connTitle: "📶 First connection to Cozmo",
+    connSteps: [
+      "Turn Cozmo on (leave it on its charger with battery; if asleep, raise/lower its lift).",
+      "Connect this PC to its WiFi \"Cozmo_XXXXXX\" (hidden: add it manually if needed; the robot shows the password by moving its lift).",
+      "Press \"Connect\" below and watch the heartbeat: 🟢 green = real WiFi link.",
+    ],
+    connBtn: "🔵 Connect now",
+    connNote: "No robot handy? Skip this step and connect later from the top right.",
+    cubeTitle: "🧱 Do you want to play with cubes?",
+    cubeOn: "Yes, I love playing with cubes",
+    cubeText: "Cozmo will find the cube with its camera, approach it, push it or try to pick it up… and celebrate with an animation. In free mode it also plays on its own sometimes. 🐾",
+    cubeTest: "🎉 Try now: let's play!",
+    cubeNoRobot: "Connect Cozmo first (previous step) to try it.",
+    tour: [
+      ["📷 Camera & faces", "Live view of what Cozmo sees. Buttons: camera, photo 📸 (with click), record ⏺️, live faces 👤 and 🎓 learn your face. The strip below confirms the WiFi heartbeat is alive."],
+      ["🕹️ Movement", "D-pad or WASD/arrows to drive (hold), real lift/head sliders, 993 animations, eyes, backpack lights, dance/look and 🐾 Pet = free mode."],
+      ["💬 Conversation", "Your chat zone: 🎤 Talk with chime (or automatic Hands-free), typed commands with their chip list 📋, and while Cozmo speaks the mic is ignored — except your laughter, which he answers by laughing and dancing right after."],
+      ["😊 Emotions", "Cozmo's current mood (drives lights, eyes and tone). The bar is his boredom when nobody pays attention. Tap a face to force that mood… 😠 included."],
+      ["🔋 Battery", "Live voltage and percentage plus a chart every 30 s: you'll see the camera drain about twice the idle. The LLM doesn't drain his battery: it runs on your PC."],
+      ["🧱 Cubes", "Find, approach, push, pick up and play! with the cube. The label tells if he saw it recently or is carrying it."],
+      ["📸 Cozmo's photos", "Everything he captures lands here as thumbnails: 📸 photos, scans and discoveries. Click one to see it full-size."],
+    ],
+    finalTitle: "🎉 All set!",
+    finalText: "Your setup is saved in this browser. You can change voice, model, conversation mode and personality anytime from the Conversation card. Go play with Cozmo! 🤖",
+    restartBtn: "🧙 Replay setup wizard",
+  },
+};
+const WZ_SETUP_STEPS = 5;
+const WZ_TOTAL = WZ_SETUP_STEPS + WZ.es.tour.length + 1;
+let wzStep = 0;
+let wzVoicesCache = [];
+let wzModelsCache = [];
+
+function wzText() { return WZ[lang] || WZ.en; }
+
+function wzClearHighlights() {
+  document.querySelectorAll(".tour-highlight").forEach((el) => el.classList.remove("tour-highlight"));
+}
+
+function closeWizard(markDone = true) {
+  wzClearHighlights();
+  $("wizard").style.display = "none";
+  $("wizard-panel").classList.remove("tour-mode");
+  if (markDone) localStorage.setItem("cozmo_setup_done", "1");
+}
+
+function openWizard(step = 0) {
+  wzStep = step;
+  $("wizard").style.display = "flex";
+  renderWizardStep();
+}
+
+function appendWizardChat(msg) {
+  const log = $("wz-chatlog");
+  if (!log || $("wizard").style.display === "none") return;
+  const div = document.createElement("div");
+  div.className = msg.role === "cozmo" ? "wz-cozmo" : "wz-user";
+  div.textContent = (msg.role === "cozmo" ? "🤖 Cozmo: " : "🧑 Tú: ") + msg.text;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+
+function renderWizardStep() {
+  const W = wzText();
+  const body = $("wizard-body");
+  const panel = $("wizard-panel");
+  const isTour = wzStep >= WZ_SETUP_STEPS && wzStep < WZ_SETUP_STEPS + W.tour.length;
+  panel.classList.toggle("tour-mode", isTour);
+  $("wizard-skip").textContent = W.skip;
+  $("wizard-prev").textContent = W.prev;
+  $("wizard-prev").style.visibility = wzStep === 0 ? "hidden" : "visible";
+  $("wizard-next").textContent = wzStep === WZ_TOTAL - 1 ? W.finish : W.next;
+  $("wizard-step-label").textContent = W.stepOf(wzStep + 1, WZ_TOTAL);
+  $("wizard-progress").innerHTML = `<div class="wizard-progress-fill" style="width:${((wzStep + 1) / WZ_TOTAL) * 100}%"></div>`;
+  wzClearHighlights();
+
+  if (wzStep === 0) {
+    body.innerHTML = `<div class="wizard-bigemoji">${W.welcomeEmoji}</div><h3>${W.welcomeTitle}</h3><p>${W.welcomeText}</p><div class="wizard-note">${W.welcomeNote}</div>`;
+  } else if (wzStep === 1) {
+    const mode = state.conv_mode || "button";
+    const pause = String(state.conv_pause ?? localStorage.getItem("cozmo_conv_pause") ?? "1.5");
+    body.innerHTML = `
+      <h3>${W.talkTitle}</h3>
+      <div class="wizard-cards">
+        <label class="wizard-card ${mode === "button" ? "sel" : ""}"><b><input type="radio" name="wz-conv" value="button" ${mode === "button" ? "checked" : ""}> ${W.talkButton}</b><span>${W.talkButtonDesc}</span></label>
+        <label class="wizard-card ${mode === "free" ? "sel" : ""}"><b><input type="radio" name="wz-conv" value="free" ${mode === "free" ? "checked" : ""}> ${W.talkFree}</b><span>${W.talkFreeDesc}</span></label>
+      </div>
+      <label class="wizard-fieldlabel">${W.pauseLabel}</label>
+      <select id="wz-pause" class="select">
+        ${[0.5, 1, 1.5, 2, 3, 5].map((v) => `<option value="${v}" ${String(v) === pause ? "selected" : ""}>⏱ ${v} s</option>`).join("")}
+      </select>
+      <label class="wizard-fieldlabel">${W.voiceLabel}</label>
+      <div class="wizard-row">
+        <select id="wz-voice" class="select"></select>
+        <button class="btn" id="wz-listen">🔊</button>
+      </div>
+      <label class="wizard-fieldlabel">${W.presetLabel}</label>
+      <select id="wz-preset" class="select"></select>
+      <div class="wizard-note">${W.voiceNote}</div>`;
+    fillWizardVoiceControls();
+    body.querySelectorAll('input[name="wz-conv"]').forEach((radio) => {
+      radio.addEventListener("change", () => {
+        body.querySelectorAll(".wizard-card").forEach((c) => c.classList.remove("sel"));
+        radio.closest(".wizard-card").classList.add("sel");
+        send({ action: "conv_mode", mode: radio.value, pause: parseFloat($("wz-pause").value) });
+      });
+    });
+    $("wz-pause").addEventListener("change", (e) => {
+      localStorage.setItem("cozmo_conv_pause", e.target.value);
+      const m = body.querySelector('input[name="wz-conv"]:checked');
+      send({ action: "conv_mode", mode: m ? m.value : "button", pause: parseFloat(e.target.value) });
+    });
+    $("wz-listen").textContent = W.listenBtn;
+    $("wz-listen").addEventListener("click", () => {
+      playTalkChime();
+      send({ action: "tts_preview", voice: $("wz-voice").value, preset: $("wz-preset").value });
+    });
+    $("wz-voice").addEventListener("change", () =>
+      send({ action: "tts", voice: $("wz-voice").value, preset: $("wz-preset").value }));
+    $("wz-preset").addEventListener("change", () =>
+      send({ action: "tts", voice: $("wz-voice").value, preset: $("wz-preset").value }));
+  } else if (wzStep === 2) {
+    body.innerHTML = `
+      <h3>${W.iaTitle}</h3>
+      <div class="wizard-note">${W.iaNote}</div>
+      <label class="wizard-fieldlabel">🤖 LLM:</label>
+      <select id="wz-model" class="select"></select>
+      <label class="wizard-fieldlabel">${W.iaTestLabel}</label>
+      <div class="wizard-row">
+        <input type="text" id="wz-chat-input" class="select" placeholder="${W.iaTestPh}">
+        <button class="btn btn-primary" id="wz-chat-send">${W.iaSend}</button>
+      </div>
+      <div class="wizard-chatlog" id="wz-chatlog"></div>`;
+    fillWizardModelSelect();
+    const sendWzChat = () => {
+      const input = $("wz-chat-input");
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = "";
+      send({ action: "chat", text });
+    };
+    $("wz-model").addEventListener("change", (e) => {
+      localStorage.setItem("cozmo_model", e.target.value);
+      send({ action: "model", name: e.target.value });
+    });
+    $("wz-chat-send").addEventListener("click", sendWzChat);
+    $("wz-chat-input").addEventListener("keydown", (e) => { if (e.key === "Enter") sendWzChat(); });
+  } else if (wzStep === 3) {
+    body.innerHTML = `
+      <h3>${W.connTitle}</h3>
+      <ul>${W.connSteps.map((s) => `<li>${s}</li>`).join("")}</ul>
+      <div class="wizard-conn off" id="wz-conn"><span class="robot-dot"></span><span id="wz-conn-text">${t("robot_offline")}</span></div>
+      <button class="btn btn-primary" id="wz-connect">${W.connBtn}</button>
+      <div class="wizard-note">${W.connNote}</div>`;
+    updateWizardConn();
+    $("wz-connect").addEventListener("click", () => {
+      if (state.robot_on || state.connected) send({ action: "disconnect" });
+      else send({ action: "connect" });
+    });
+  } else if (wzStep === 4) {
+    body.innerHTML = `
+      <h3>${W.cubeTitle}</h3>
+      <label class="wizard-card sel"><b><input type="checkbox" id="wz-cubes-on" checked> ${W.cubeOn}</b><span>${W.cubeText}</span></label>
+      <div class="wizard-row"><button class="btn btn-primary" id="wz-cube-test">${W.cubeTest}</button></div>
+      <div class="wizard-note" id="wz-cube-note" style="display:none">${W.cubeNoRobot}</div>
+      <div class="wizard-chatlog" id="wz-chatlog"></div>`;
+    $("wz-cube-test").addEventListener("click", () => {
+      if (!state.robot_on && !state.connected) {
+        $("wz-cube-note").style.display = "";
+        return;
+      }
+      $("wz-cube-note").style.display = "none";
+      send({ action: "cube_play" });
+    });
+  } else if (isTour) {
+    const [title, text] = W.tour[wzStep - WZ_SETUP_STEPS];
+    body.innerHTML = `<h3>${title}</h3><p>${text}</p>`;
+    const selectors = [".camera-card", "#card-movement", ".chat-card", "#card-emotions", ".battery-card", ".cube-card", ".photo-card"];
+    const target = document.querySelector(selectors[wzStep - WZ_SETUP_STEPS]);
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+      target.classList.add("tour-highlight");
+    }
+  } else {
+    body.innerHTML = `<div class="wizard-bigemoji">🎉</div><h3>${W.finalTitle}</h3><p>${W.finalText}</p>`;
+  }
+}
+
+function fillWizardVoiceControls() {
+  const vsel = $("wz-voice");
+  const psel = $("wz-preset");
+  if (vsel) {
+    const current = state.tts_voice || "";
+    vsel.innerHTML = "";
+    vsel.appendChild(new Option(t("voice_auto"), ""));
+    for (const voice of wzVoicesCache) {
+      const label = voice.culture ? `${voice.name} (${voice.culture})` : voice.name;
+      vsel.appendChild(new Option(label, voice.name));
+    }
+    vsel.value = current;
+  }
+  if (psel && state.tts_presets) {
+    psel.innerHTML = "";
+    for (const [key, label] of Object.entries(state.tts_presets)) {
+      psel.appendChild(new Option(label, key));
+    }
+    if (state.tts_preset) psel.value = state.tts_preset;
+  }
+}
+
+function fillWizardModelSelect() {
+  const msel = $("wz-model");
+  if (!msel) return;
+  const models = wzModelsCache.length ? wzModelsCache : (state.llm_model ? [state.llm_model] : []);
+  const current = state.llm_model || "";
+  msel.innerHTML = "";
+  for (const name of models) msel.appendChild(new Option(name, name));
+  if (current && !models.includes(current)) msel.appendChild(new Option(current, current));
+  msel.value = current;
+}
+
+function updateWizardConn() {
+  const el = $("wz-conn");
+  if (!el) return;
+  const on = !!state.robot_on;
+  el.className = "wizard-conn " + (on ? "on" : "off");
+  const txt = $("wz-conn-text");
+  if (txt) {
+    txt.textContent = on
+      ? t("robot_connected")
+      : (state.connected && state.heartbeat_age_s != null
+          ? `${t("robot_no_heartbeat")} ${Math.round(state.heartbeat_age_s)}s`
+          : t("robot_offline"));
+  }
+}
+
+$("wizard-next").addEventListener("click", () => {
+  if (wzStep >= WZ_TOTAL - 1) { closeWizard(true); return; }
+  wzStep += 1;
+  renderWizardStep();
+});
+$("wizard-prev").addEventListener("click", () => {
+  if (wzStep > 0) { wzStep -= 1; renderWizardStep(); }
+});
+$("wizard-skip").addEventListener("click", () => closeWizard(true));
+
 /* ---------------- Init ---------------- */
 applyI18n();
 loadPhotos();
 connectWS();
+if (new URLSearchParams(location.search).has("setup") || !localStorage.getItem("cozmo_setup_done")) {
+  setTimeout(() => openWizard(0), 700);
+}
+$("btn-setup-restart").addEventListener("click", () => {
+  localStorage.removeItem("cozmo_setup_done");
+  openWizard(0);
+});
 setInterval(() => send({ action: "ping" }), 25000);
