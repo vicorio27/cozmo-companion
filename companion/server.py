@@ -2420,6 +2420,7 @@ class Hub:
                     await self._laugh_reaction()
                 # Robot heartbeat watchdog: no packet for a while = the WiFi
                 # link is really dead, even if the socket still looks open.
+                self.robot.poll_heartbeat()
                 hb_age = self.robot.heartbeat_age()
                 if self.robot.link_ok:
                     self._hb_warned = False

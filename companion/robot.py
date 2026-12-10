@@ -141,6 +141,7 @@ class Robot:
         # Heartbeat: refreshed by every RobotState packet / camera frame.
         self._last_heartbeat_ts = 0.0
         self._heartbeat_count = 0
+        self._hb_snapshot = None
 
         # Last visually detected cube (pycozmo exposes no cube pose).
         self._cube_seen_ts = 0.0
@@ -202,6 +203,32 @@ class Robot:
         with self._lock:
             ts = self._last_heartbeat_ts
         return None if ts <= 0 else time.time() - ts
+
+    def poll_heartbeat(self) -> None:
+        """Refresh the heartbeat from the client's pose frame counter.
+
+        This pycozmo fork does not reliably deliver RobotState packets to
+        handlers registered by packet class, so packet-arrival handlers alone
+        can go stale while the robot is perfectly alive (frames arrive via
+        the client's internal image cache). ``pose_frame_id`` increments on
+        every RobotState packet the client itself processes, and the latest
+        camera image object changes per frame — either change is a beat.
+        """
+        with self._lock:
+            client = self._client
+        if client is None:
+            return
+        try:
+            frame_id = getattr(client, "pose_frame_id", None)
+            image = getattr(client, "_latest_image", None)
+            snapshot = (frame_id, id(image) if image is not None else 0)
+        except Exception:  # noqa: BLE001
+            return
+        with self._lock:
+            if snapshot != self._hb_snapshot:
+                self._hb_snapshot = snapshot
+                self._last_heartbeat_ts = time.time()
+                self._heartbeat_count += 1
 
     @property
     def link_ok(self) -> bool:
