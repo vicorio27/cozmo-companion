@@ -119,6 +119,7 @@ No terminal knowledge needed. Download the project ZIP from GitHub (**Code → D
 
 - **Windows:** double-click **`CozmoCompanionSetup.exe`** (unsigned build: SmartScreen may warn the first time → *More info → Run anyway*; its source is auditable in `installer/CozmoSetup.cs`). Alternatives: `install-windows.ps1` (right-click → *Run with PowerShell*) or plain-text `install-windows.bat`; both only locate Python and call `install.py`.
   - ⬇️ **Direct download:** [CozmoCompanionSetup.exe](https://github.com/vicorio27/cozmo-companion/releases/latest/download/CozmoCompanionSetup.exe) · [install-windows.ps1](https://github.com/vicorio27/cozmo-companion/releases/latest/download/install-windows.ps1) · [All releases](https://github.com/vicorio27/cozmo-companion/releases)
+  - 🔏 **Code signing policy:** [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md) — free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) (application in progress; the current download is self-signed for integrity only).
 - **macOS:** `install-macos.sh` (first time: right-click → *Open*)
 - **Linux:** `./install-linux.sh`
 

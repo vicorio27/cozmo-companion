@@ -1,0 +1,78 @@
+name: Build and sign Windows setup (SignPath)
+
+# Builds CozmoCompanionSetup.exe from source (installer/CozmoSetup.cs) and, once
+# SignPath Foundation is configured (see installer/SIGNING.md), submits it for
+# Authenticode signing. Foundation release signing requires MANUAL APPROVAL of
+# each request in app.signpath.io — this job waits for that approval.
+# Until the SIGNPATH_API_TOKEN secret / SIGNPATH_ORGANIZATION_ID variable below
+# exist, the build still runs and the signing steps are skipped with a warning.
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build-and-sign:
+    runs-on: windows-latest
+    permissions:
+      contents: write  # attach the signed exe to the GitHub Release (tag runs)
+      actions: read    # SignPath action reads job details (origin verification)
+    env:
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build setup launcher from source
+        shell: pwsh
+        run: .\installer\build-exe.ps1
+
+      - name: Upload unsigned artifact for SignPath
+        id: upload-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: CozmoCompanionSetup-unsigned
+          path: CozmoCompanionSetup.exe
+          if-no-files-found: error
+
+      - name: Warn when SignPath is not configured yet
+        if: ${{ env.SIGNPATH_API_TOKEN == '' || env.SIGNPATH_ORGANIZATION_ID == '' }}
+        shell: pwsh
+        run: |
+          Write-Host "::warning::SignPath is not configured (missing SIGNPATH_API_TOKEN secret or SIGNPATH_ORGANIZATION_ID variable). See installer/SIGNING.md — skipping signing, unsigned build kept as workflow artifact."
+
+      - name: Submit signing request to SignPath Foundation
+        id: signpath
+        if: ${{ env.SIGNPATH_API_TOKEN != '' && env.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'cozmo-companion' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG || 'windows-exe' }}
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: "3600"
+          output-artifact-directory: signed
+          parameters: |
+            version: "${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('manual-{0}', github.run_number) }}"
+
+      - name: Upload signed artifact
+        if: ${{ steps.signpath.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: CozmoCompanionSetup-signed
+          path: signed/CozmoCompanionSetup.exe
+          if-no-files-found: error
+
+      - name: Attach signed exe to GitHub Release
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && steps.signpath.outcome == 'success' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          files: signed/CozmoCompanionSetup.exe

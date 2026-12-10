@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration for Cozmo Companion (see docs/CODE_SIGNING.md).
+  Paste this into the SignPath project as the default artifact configuration
+  (suggested slug: windows-exe). Keeping it in Git makes changes reviewable.
+
+  .github/workflows/build-and-sign.yml sends one signing request per release run:
+  a GitHub workflow artifact (a zip) with exactly one file at its root,
+  CozmoCompanionSetup.exe, built from installer/CozmoSetup.cs. The workflow
+  passes the release tag (or a manual run label) as the "version" parameter.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set>
+      <include path="CozmoCompanionSetup.exe" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>
