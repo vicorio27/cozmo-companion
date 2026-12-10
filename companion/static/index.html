@@ -27,7 +27,13 @@
 </header>
 
 <div class="onboard" id="onboard-hint" style="display:none">
-  <span data-i18n="onboard_steps">1) Conecta el PC a la WiFi de Cozmo · 2) Pulsa «Conectar» arriba · 3) ¡A jugar! 🎉</span>
+  <div class="onboard-steps">
+    <span class="ob-step"><b class="ob-num">1</b><span data-i18n="ob_step1">📶 Conecta el PC a la WiFi de Cozmo</span></span>
+    <span class="ob-arrow">➜</span>
+    <span class="ob-step"><b class="ob-num">2</b><span data-i18n="ob_step2">🔵 Pulsa «Conectar»</span></span>
+    <span class="ob-arrow">➜</span>
+    <span class="ob-step"><b class="ob-num">3</b><span data-i18n="ob_step3">🎉 ¡A jugar!</span></span>
+  </div>
 </div>
 
 <main class="grid">
@@ -116,45 +122,52 @@
       </div>
     </div>
     <div class="chat-messages" id="chat-messages"></div>
-    <div class="chat-input-row">
-      <input type="text" id="chat-input" data-i18n-ph="chat_ph" placeholder="Escríbele algo a Cozmo...">
-      <button class="btn btn-icon" id="btn-wake" style="display:none" title="Wake-word: di «Cozmo»...">🗣️</button>
-      <button class="btn btn-primary" id="btn-talk" data-i18n="talk" style="display:none">🎤 Hablar</button>
-      <button class="btn btn-icon" id="btn-mic" style="display:none" title="Voz">🎤</button>
-      <button class="btn btn-primary" id="btn-chat-send">➤</button>
+    <div class="talk-zone">
+      <button class="btn btn-primary btn-talk-big" id="btn-talk" data-i18n="talk" style="display:none">🎤 Hablar con Cozmo</button>
+      <p class="talk-hint" id="talk-hint">Pulsa Hablar y habla cuando suene la campanita.</p>
+      <button class="btn btn-small btn-ghost" id="btn-wake" style="display:none" data-i18n-title="wake_title" title="Wake-word: di «Cozmo»...">🗣️ <span data-i18n="wake_label">Wake «Cozmo»</span></button>
     </div>
     <div class="stt-bar" id="stt-bar" style="display:none">
       <span class="pulse"></span><span id="stt-partial">...</span>
     </div>
     <div class="chat-input-row">
+      <input type="text" id="chat-input" data-i18n-ph="chat_ph" placeholder="Escríbele algo a Cozmo...">
+      <button class="btn btn-primary" id="btn-chat-send" title="Enviar">➤</button>
+    </div>
+    <div class="chat-input-row">
       <input type="text" id="cmd-input" data-i18n-ph="cmd_ph" placeholder="Comando: «cozmo avanza 2», «baila»...">
-      <button class="btn" id="btn-cmd-send">⌨️</button>
+      <button class="btn" id="btn-cmd-send" data-i18n-title="cmd_send_title" title="Ejecutar comando">⌨️</button>
     </div>
-    <div class="voice-row">
-      <select id="voice-select" class="select" data-i18n-title="voice_title" title="Voz del PC (TTS)"></select>
-      <select id="voice-preset" class="select" data-i18n-title="voice_preset_title" title="Tipo de voz"></select>
-      <button class="btn btn-small" id="btn-voice-test" data-i18n-title="voice_test_title" title="Probar voz">🔊</button>
-    </div>
-    <div class="conv-row">
-      <span data-i18n="conv_label">Conversar</span>
-      <select id="conv-mode-select" class="select" data-i18n-title="conv_title" title="Modo de conversación" style="display:none">
-        <option value="button" data-i18n-opt="conv_button">🎤 Por botón</option>
-        <option value="free" data-i18n-opt="conv_free">🆓 Libre</option>
-      </select>
-      <select id="conv-pause-select" class="select" data-i18n-title="conv_pause_title" title="Pausa tras hablar Cozmo (modo libre)" style="display:none">
-        <option value="0.5">⏱ 0.5 s</option>
-        <option value="1">⏱ 1 s</option>
-        <option value="1.5" selected>⏱ 1.5 s</option>
-        <option value="2">⏱ 2 s</option>
-        <option value="3">⏱ 3 s</option>
-        <option value="5">⏱ 5 s</option>
-      </select>
-    </div>
-    <div class="model-row">
-      <span data-i18n="model_label">IA</span>
-      <select id="model-select" class="select" data-i18n-title="model_title" title="Modelo de IA (Ollama)"></select>
-      <button class="btn btn-small btn-ghost" id="btn-model-refresh" data-i18n-title="model_refresh" title="Recargar modelos">⟳</button>
-    </div>
+    <details class="adv-settings">
+      <summary data-i18n="adv_settings">⚙️ Voz, IA y modo de conversación</summary>
+      <div class="adv-body">
+        <div class="voice-row">
+          <select id="voice-select" class="select" data-i18n-title="voice_title" title="Voz del PC (TTS)"></select>
+          <select id="voice-preset" class="select" data-i18n-title="voice_preset_title" title="Tipo de voz"></select>
+          <button class="btn btn-small" id="btn-voice-test" data-i18n-title="voice_test_title" title="Probar voz">🔊</button>
+        </div>
+        <div class="conv-row">
+          <span data-i18n="conv_label">Conversar</span>
+          <select id="conv-mode-select" class="select" data-i18n-title="conv_title" title="Modo de conversación" style="display:none">
+            <option value="button" data-i18n-opt="conv_button">🎤 Por botón</option>
+            <option value="free" data-i18n-opt="conv_free">🆓 Libre</option>
+          </select>
+          <select id="conv-pause-select" class="select" data-i18n-title="conv_pause_title" title="Pausa tras hablar Cozmo (modo libre)" style="display:none">
+            <option value="0.5">⏱ 0.5 s</option>
+            <option value="1">⏱ 1 s</option>
+            <option value="1.5" selected>⏱ 1.5 s</option>
+            <option value="2">⏱ 2 s</option>
+            <option value="3">⏱ 3 s</option>
+            <option value="5">⏱ 5 s</option>
+          </select>
+        </div>
+        <div class="model-row">
+          <span data-i18n="model_label">IA</span>
+          <select id="model-select" class="select" data-i18n-title="model_title" title="Modelo de IA (Ollama)"></select>
+          <button class="btn btn-small btn-ghost" id="btn-model-refresh" data-i18n-title="model_refresh" title="Recargar modelos">⟳</button>
+        </div>
+      </div>
+    </details>
   </section>
 
   <!-- EMOCIONES -->

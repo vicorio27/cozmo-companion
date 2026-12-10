@@ -10,6 +10,16 @@ const I18N = {
     robot_connected: "Robot conectado", robot_offline: "Sin robot", robot_connecting: "Conectando…",
     robot_no_heartbeat: "Sin latido hace",
     onboard_steps: "1) Conecta el PC a la WiFi de Cozmo · 2) Pulsa «Conectar» arriba · 3) ¡A jugar! 🎉",
+    ob_step1: "📶 Conecta el PC a la WiFi de Cozmo",
+    ob_step2: "🔵 Pulsa «Conectar»",
+    ob_step3: "🎉 ¡A jugar!",
+    wake_label: "Wake «Cozmo»", wake_title: "Wake-word: di «Cozmo» y habla",
+    adv_settings: "⚙️ Voz, IA y modo de conversación",
+    cmd_send_title: "Ejecutar comando",
+    talk_hint_idle: "Pulsa Hablar y habla cuando suene la campanita. 🔔",
+    talk_hint_listening: "🔴 Escuchando… habla ahora",
+    talk_hint_free: "🆓 Modo libre: Cozmo escucha solo tras su pausa. Habla cuando suene el pitido.",
+    talk_hint_wake: "🗣️ Wake-word activo: di «Cozmo» y habla",
     cam_empty: "Sin imagen: conecta el robot y pulsa Activar",
     photo_title: "Tomar foto", record_title: "Grabar video", faces_title: "Detección de caras en vivo",
     chat_welcome: "¡Hola! Escríbeme algo, pulsa 🎤 Hablar o pide «busca caras».",
@@ -22,7 +32,7 @@ const I18N = {
     chat: "Conversación", chat_ph: "Escríbele algo a Cozmo...",
     cmd_ph: "Comando: «cozmo avanza 2», «baila»...",
     emotions: "Emociones", listening: "Escuchando...", pet: "Mascota",
-    talk: "🎤 Hablar",
+    talk: "🎤 Hablar con Cozmo",
     narrate: "Narrar",
     voice_title: "Voz del PC (TTS)", voice_preset_title: "Tipo de voz",
     voice_test_title: "Probar voz", voice_auto: "Automática (idioma)",
@@ -47,6 +57,16 @@ const I18N = {
     robot_connected: "Robot connected", robot_offline: "No robot", robot_connecting: "Connecting…",
     robot_no_heartbeat: "No heartbeat for",
     onboard_steps: "1) Join this PC to Cozmo's WiFi · 2) Press \"Connect\" above · 3) Have fun! 🎉",
+    ob_step1: "📶 Join this PC to Cozmo's WiFi",
+    ob_step2: "🔵 Press \"Connect\"",
+    ob_step3: "🎉 Have fun!",
+    wake_label: "Wake \"Cozmo\"", wake_title: "Wake-word: say \"Cozmo\" and talk",
+    adv_settings: "⚙️ Voice, AI & conversation mode",
+    cmd_send_title: "Run command",
+    talk_hint_idle: "Press Talk and speak when the chime sounds. 🔔",
+    talk_hint_listening: "🔴 Listening… speak now",
+    talk_hint_free: "🆓 Hands-free: Cozmo listens on his own after his pause. Speak at the beep.",
+    talk_hint_wake: "🗣️ Wake-word on: say \"Cozmo\" and talk",
     cam_empty: "No image yet: connect the robot and press Enable",
     photo_title: "Take a photo", record_title: "Record video", faces_title: "Live face detection",
     chat_welcome: "Hi! Type to me, press 🎤 Talk or ask me to \"find faces\".",
@@ -59,7 +79,7 @@ const I18N = {
     chat: "Conversation", chat_ph: "Say something to Cozmo...",
     cmd_ph: "Command: \"cozmo forward 2\", \"dance\"...",
     emotions: "Emotions", listening: "Listening...", pet: "Pet",
-    talk: "🎤 Talk",
+    talk: "🎤 Talk to Cozmo",
     narrate: "Narrate",
     anim_none: "— no animations —", anim_assets_missing: "pycozmo resources missing",
     anim_play_title: "Play animation", anim_refresh_title: "Reload list",
@@ -250,12 +270,10 @@ function onStatus(s) {
 
   // STT button
   listening = !!s.stt_listening;
-  $("btn-mic").style.display = s.stt_available ? "" : "none";
-  $("btn-mic").classList.toggle("listening", listening);
-  $("btn-mic").disabled = !!s.wake_mode;
   $("btn-talk").style.display = s.stt_available ? "" : "none";
   $("btn-talk").classList.toggle("active", listening);
   $("btn-talk").disabled = !!s.wake_mode;
+  updateTalkHint();
 
   // Conversation mode (push-to-talk vs hands-free with configurable pause)
   const cmode = $("conv-mode-select");
@@ -616,18 +634,28 @@ async function loadPhotos() {
 $("btn-photos-refresh").addEventListener("click", loadPhotos);
 
 /* ---------------- STT ---------------- */
+function updateTalkHint() {
+  const hint = $("talk-hint");
+  if (!hint) return;
+  if (state.wake_mode) hint.textContent = t("talk_hint_wake");
+  else if (listening) hint.textContent = t("talk_hint_listening");
+  else if (state.conv_mode === "free") hint.textContent = t("talk_hint_free");
+  else hint.textContent = t("talk_hint_idle");
+}
+
 function onSTT(msg) {
   const bar = $("stt-bar");
   if (msg.state === "listening") {
     listening = true;
     bar.style.display = "flex";
     $("stt-partial").textContent = msg.partial || t("listening");
-    $("btn-mic").classList.add("listening");
+    $("btn-talk").classList.add("active");
   } else {
     listening = false;
     bar.style.display = "none";
-    $("btn-mic").classList.remove("listening");
+    $("btn-talk").classList.remove("active");
   }
+  updateTalkHint();
 }
 
 /* ---------------- Chat ---------------- */
@@ -872,7 +900,6 @@ function toggleListen() {
   if (listening) playTalkChime();
   send({ action: "stt", enabled: listening });
 }
-$("btn-mic").addEventListener("click", toggleListen);
 $("btn-talk").addEventListener("click", toggleListen);
 
 /* Conversation mode */
