@@ -114,7 +114,7 @@ python run.py
 
 Sin conocimientos de terminal. Descarga el ZIP del proyecto desde GitHub (**Code → Download ZIP**), descomprímelo y haz doble clic en:
 
-- **Windows:** `install-windows.bat`
+- **Windows:** ejecuta `install-windows.ps1` (clic derecho → *Ejecutar con PowerShell*; si la política lo bloquea: `powershell -ExecutionPolicy Bypass -File .\install-windows.ps1`). Alternativa en texto plano: `install-windows.bat`. Inspecciona cualquiera de los dos scripts antes de ejecutarlo: ambos solo localizan Python y llaman a `install.py`.
 - **macOS:** `install-macos.sh` (la primera vez: clic derecho → *Abrir*)
 - **Linux:** `./install-linux.sh`
 
