@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import random
+import re
 import threading
 import time
 import unicodedata
@@ -40,7 +41,7 @@ from .perception import FaceDetector, faces_available, turn_angle_for_face
 from .pet_mode import PetMode
 from .recorder import VideoRecorder
 from .robot import Robot
-from .social import pick_angry, pick_greeting, pick_line, pick_name_joke
+from .social import pick_angry, pick_greeting, pick_laugh_line, pick_line, pick_name_joke
 from .stt import VoskListener, stt_available
 from .tts import list_voices, preset_list, tts_available
 
@@ -333,6 +334,8 @@ class Hub:
         self._awaiting_confirm_name: Optional[str] = None
         self._awaiting_confirm_ts = 0.0
         self._confirm_stage = 0
+        self._last_laugh_ts = 0.0
+        self._laugh_pending = False
         self._last_event_say_ts = 0.0
         self._recent_greetings: List[str] = []
 
@@ -773,13 +776,14 @@ class Hub:
         threading.Thread(target=_click, daemon=True).start()
 
     def _pc_beep(self) -> None:
-        """Short PC-speaker chirp so humans know Cozmo is now listening."""
+        """Short pleasant PC-speaker chime so humans know Cozmo is listening."""
         def _beep() -> None:
             try:
                 import winsound
 
-                winsound.Beep(1200, 120)
-                winsound.Beep(1600, 180)
+                for freq in (784, 988, 1175):
+                    winsound.Beep(freq, 90)
+                    time.sleep(0.04)
             except Exception:  # noqa: BLE001 - non-Windows / no audio: silent no-op
                 pass
 
@@ -787,6 +791,34 @@ class Hub:
             asyncio.create_task(asyncio.to_thread(_beep))
         except RuntimeError:
             _beep()
+
+    async def _laugh_reaction(self) -> None:
+        """Cozmo laughs back and dances: shared joy, with personality."""
+        now = time.time()
+        if now - self._last_laugh_ts < 20.0:
+            return
+        self._last_laugh_ts = now
+        person = None
+        if self._current_person_id:
+            person = self.memory.get_person(self._current_person_id)
+        savage = getattr(self.llm, "personality", "") == "unleashed"
+        line = pick_laugh_line(
+            self.lang,
+            name=person.get("name") if person else None,
+            tone=person.get("tone") if person else None,
+        )
+        if person and person.get("tone") == "rival" and not savage and self.lang == "es":
+            line += " Y bailando, para que no digas que no tengo ritmo."
+        self.emotions.set("excited", reason="shared laughter", force=True)
+        await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+        self.memory.add(
+            KIND_COZMO, line, lang=self.lang,
+            emotion=self.emotions.get(), person_id=self._current_person_id,
+        )
+        self._speak_async(line)
+        # Dance right after the laugh line (single robot thread = in order).
+        self.robot.submit(self._safe(self.robot.dance))
+        await self.log_to_ui("🎉 ¡Ja, ja! A bailar de la risa", "ok")
 
     async def _listen_for_name(self) -> None:
         """Enable push-to-talk once Cozmo finished speaking (no barge-in cut)."""
@@ -1405,6 +1437,10 @@ class Hub:
             await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
             self._speak_async(line)
             spoken = True
+            if smiles > 0:
+                # A visible smile/laugh deserves a happy dance right after.
+                r.submit(self._safe(r.dance))
+                log.info("Social scan: smile detected, dancing")
         except Exception as e:  # noqa: BLE001 - a scan must never end silent
             log.exception("Social scan failed: %s", e)
             if not spoken and r.connected:
@@ -1440,9 +1476,18 @@ class Hub:
     # Voice (STT callbacks run on the Vosk thread)
     # ------------------------------------------------------------------
 
+    # Speech guardrail: while Cozmo talks, the mic is ignored — except
+    # laughter, which is remembered and answered right after he finishes.
+    # Normal conversation always starts with the Talk button in the UI.
+    _LAUGH_RE = re.compile(r"(?:\b(?:ja|je|ji|jo|ju|he|ha|hi)\b[\s,]*){2,}|jaj+|jeje+|risas?\b")
+
     async def _on_voice_final(self, text: str) -> None:
-        if self.robot.is_speaking:
-            log.info("Ignoring mic echo while Cozmo speaks: %s", text[:80])
+        if self.robot.is_speaking or self._pending_speech > 0:
+            if self._LAUGH_RE.search(text.lower()):
+                self._laugh_pending = True
+                log.info("Laugh heard while speaking: will laugh back afterwards")
+            else:
+                log.info("Ignoring mic input while Cozmo speaks: %s", text[:80])
             return
         last = getattr(self.robot, "last_spoken", "")
         last_at = getattr(self.robot, "last_spoken_at", 0.0)
@@ -1451,6 +1496,10 @@ class Hub:
             if ratio > 0.55:
                 log.info("Ignoring echo of Cozmo's speech (%.2f): %s", ratio, text[:80])
                 return
+        # Shared laughter: if the human laughs, Cozmo laughs and dances too.
+        if self._LAUGH_RE.search(text.lower()):
+            await self._laugh_reaction()
+            return
         await self.broadcast({"type": "chat", "role": "user", "text": text, "via": "voice"})
         cmd = parse(text)
         if cmd:
@@ -1461,7 +1510,10 @@ class Hub:
 
     async def _on_wake_utterance(self, text: str) -> None:
         """Continuous listening: only react when the wake word is present."""
-        if self.robot.is_speaking:
+        if self.robot.is_speaking or self._pending_speech > 0:
+            if self._LAUGH_RE.search(text.lower()):
+                self._laugh_pending = True
+                log.info("Laugh heard while speaking (wake): will laugh afterwards")
             return
         lower = text.lower()
         wake = next((w for w in WAKE_WORDS if w in lower), None)
@@ -1854,10 +1906,18 @@ class Hub:
             self.broadcast_ts({"type": "log", "level": "warn", "message": self.t("wake_busy")})
             return
         if enabled:
-            # Barge-in only when Cozmo is actually speaking or has speech queued.
+            # Guardrail: never barge in over Cozmo's speech. If he is talking,
+            # the mic opens automatically right after he finishes (with beep).
             if self.robot.is_speaking or self._pending_speech > 0:
-                self.robot.stop_speaking()
+                self.broadcast_ts({"type": "log", "level": "info",
+                                   "message": "Cozmo está hablando: te escucho al terminar"})
+                try:
+                    asyncio.create_task(self._listen_for_name())
+                except RuntimeError:
+                    pass
+                return
             self.stt.start_listening()
+            self._pc_beep()  # pleasant "now talk to me" cue
         else:
             self.stt.stop_listening()
 
@@ -2060,6 +2120,15 @@ class Hub:
                     self._llm_ok = await loop.run_in_executor(None, self.llm.is_reachable)
                     self._llm_checked = time.time()
                 self.emotions.tick(dt=self.config.status_interval)
+                # Laughter heard while speaking: answer it now that he finished.
+                if (
+                    self._laugh_pending
+                    and self._pending_speech == 0
+                    and not self.robot.is_speaking
+                    and not self._social_active
+                ):
+                    self._laugh_pending = False
+                    await self._laugh_reaction()
                 await self._maybe_warn_low_battery()
                 await self._maybe_auto_disconnect()
                 await self.broadcast(self.status())

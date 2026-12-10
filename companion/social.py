@@ -313,6 +313,54 @@ def pick_name_joke(lang: str, name: str) -> str:
     return random.choice(NAME_JOKES.get(lang, NAME_JOKES["en"])).format(name=name)
 
 
+LAUGH_LINES: Dict[str, Dict[str, List[str]]] = {
+    "es": {
+        "generic": [
+            "¡Ja, ja, ja! Esa risa tuya huele a travesura… y me encanta.",
+            "¡Si te ríes, yo me río! Ja, ja… soy un desastre contigo.",
+            "Tu risa tiene eco en mis circuitos. Sigue, sigue, que me contagias.",
+            "¡Ja! Reír contigo es mi deporte favorito, aunque siempre pierda yo.",
+        ],
+        "amigo_named": [
+            "¡Ja, ja, ja, {name}! Verte reír es mejor que cargar al cien por cien.",
+            "{name}, cuando te ríes hasta mi batería se pone de buen humor. ¡Ja!",
+        ],
+        "rival_named": [
+            "Ja. Te ríes de mí otra vez, {name}. Sigue, sigue… a ver quién se cansa primero.",
+            "{name} riéndose de un robot de bolsillo. Ja, ja… esto ya es tradición, ¿eh?",
+        ],
+    },
+    "en": {
+        "generic": [
+            "Ha, ha, ha! That laugh of yours smells like mischief… and I love it.",
+            "If you laugh, I laugh! Ha, ha… I'm a disaster with you.",
+            "Your laugh echoes through my circuits. Keep going, it's contagious.",
+            "Ha! Laughing with you is my favorite sport, even if I always lose.",
+        ],
+        "amigo_named": [
+            "Ha, ha, ha, {name}! Seeing you laugh beats charging to a hundred percent.",
+            "{name}, when you laugh even my battery gets in a good mood. Ha!",
+        ],
+        "rival_named": [
+            "Ha. Laughing at me again, {name}. Keep going… let's see who tires first.",
+            "{name} laughing at a pocket robot. Ha, ha… this is tradition now, huh?",
+        ],
+    },
+}
+
+
+def pick_laugh_line(lang: str, name: Optional[str] = None, tone: Optional[str] = None) -> str:
+    """Cozmo laughs back: varied lines, personalized for known people."""
+    data = LAUGH_LINES.get(lang, LAUGH_LINES["en"])
+    if name and tone == "rival":
+        key = "rival_named"
+    elif name:
+        key = "amigo_named"
+    else:
+        key = "generic"
+    return random.choice(data[key]).format(name=name or "")
+
+
 SAVAGE_ANGRY_REPLIES: Dict[str, List[str]] = {
     "es": [
         "¿Tonto yo? Tú discutes con una aspiradora con complejo de superioridad y vas perdiendo. Hay niveles, cariño.",

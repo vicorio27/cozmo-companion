@@ -14,6 +14,7 @@ const I18N = {
     chat: "Conversación", chat_ph: "Escríbele algo a Cozmo...",
     cmd_ph: "Comando: «cozmo avanza 2», «baila»...",
     emotions: "Emociones", listening: "Escuchando...", pet: "Mascota",
+    talk: "🎤 Hablar",
     narrate: "Narrar",
     voice_title: "Voz del PC (TTS)", voice_preset_title: "Tipo de voz",
     voice_test_title: "Probar voz", voice_auto: "Automática (idioma)",
@@ -39,6 +40,7 @@ const I18N = {
     chat: "Conversation", chat_ph: "Say something to Cozmo...",
     cmd_ph: "Command: \"cozmo forward 2\", \"dance\"...",
     emotions: "Emotions", listening: "Listening...", pet: "Pet",
+    talk: "🎤 Talk",
     narrate: "Narrate",
     anim_none: "— no animations —", anim_assets_missing: "pycozmo resources missing",
     anim_play_title: "Play animation", anim_refresh_title: "Reload list",
@@ -222,6 +224,9 @@ function onStatus(s) {
   $("btn-mic").style.display = s.stt_available ? "" : "none";
   $("btn-mic").classList.toggle("listening", listening);
   $("btn-mic").disabled = !!s.wake_mode;
+  $("btn-talk").style.display = s.stt_available ? "" : "none";
+  $("btn-talk").classList.toggle("active", listening);
+  $("btn-talk").disabled = !!s.wake_mode;
 
   // Pet mode + memory
   $("btn-pet").classList.toggle("active", !!s.pet_mode);
@@ -719,11 +724,38 @@ function sendCommand() {
 $("btn-cmd-send").addEventListener("click", sendCommand);
 $("cmd-input").addEventListener("keydown", (e) => { if (e.key === "Enter") sendCommand(); });
 
-/* Mic */
-$("btn-mic").addEventListener("click", () => {
+/* Mic + Talk button (with a pleasant chime so you know it's your turn) */
+function playTalkChime() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = window._talkCtx || (window._talkCtx = new Ctx());
+    if (ctx.state === "suspended") ctx.resume();
+    const notes = [880, 1174.66, 1567.98];
+    const t0 = ctx.currentTime;
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      const at = t0 + i * 0.09;
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.exponentialRampToValueAtTime(0.15, at + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.28);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(at);
+      osc.stop(at + 0.3);
+    });
+  } catch (e) { /* audio cue is best-effort */ }
+}
+
+function toggleListen() {
   listening = !listening;
+  if (listening) playTalkChime();
   send({ action: "stt", enabled: listening });
-});
+}
+$("btn-mic").addEventListener("click", toggleListen);
+$("btn-talk").addEventListener("click", toggleListen);
 
 /* Pet mode */
 $("btn-pet").addEventListener("click", () =>
