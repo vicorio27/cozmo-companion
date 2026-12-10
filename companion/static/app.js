@@ -1030,26 +1030,40 @@ function playTalkChime() {
   } catch (e) { /* audio cue is best-effort */ }
 }
 
+function useBrowserMic() {
+  // Touch devices (phones/tablets) speak through the browser mic of THIS
+  // page; desktops keep using the server-side PC mic (existing STT).
+  return !!(
+    navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder &&
+    (window.matchMedia("(pointer: coarse)").matches || "ontouchstart" in window)
+  );
+}
+
 function toggleListen() {
+  if (useBrowserMic()) {
+    if (phoneRecorder) phoneRecorder.stop();
+    else startBrowserMic();
+    return;
+  }
   listening = !listening;
   if (listening) playTalkChime();
   send({ action: "stt", enabled: listening });
 }
 $("btn-talk").addEventListener("click", toggleListen);
 
-/* Phone microphone: record -> decode/resample to 16 kHz PCM in-browser -> server Vosk */
+/* Browser microphone (phone/touch): record -> decode/resample to 16 kHz PCM in-browser -> server Vosk */
 let phoneRecorder = null;
 let phoneChunks = [];
 let phoneStream = null;
 
-function updatePhoneMicBtn() {
-  const btn = $("btn-phone-mic");
-  const label = $("btn-phone-mic-label");
-  if (!btn || !label) return;
-  const recording = !!phoneRecorder;
-  label.textContent = recording ? t("phone_mic_stop") : t("phone_mic");
-  btn.classList.toggle("recording", recording);
-  btn.classList.toggle("active", recording);
+function setTalkRecordingUI(recording) {
+  const btn = $("btn-talk");
+  if (btn) {
+    btn.classList.toggle("recording", recording);
+    btn.classList.toggle("active", recording);
+  }
+  listening = recording;
+  updateTalkHint();
 }
 
 async function sendPhoneAudio() {
@@ -1084,11 +1098,7 @@ async function sendPhoneAudio() {
   }
 }
 
-async function togglePhoneMic() {
-  if (phoneRecorder) {
-    phoneRecorder.stop();
-    return;
-  }
+async function startBrowserMic() {
   try {
     phoneStream = await navigator.mediaDevices.getUserMedia({ audio: true });
   } catch (e) {
@@ -1102,16 +1112,12 @@ async function togglePhoneMic() {
     phoneStream.getTracks().forEach((tr) => tr.stop());
     phoneStream = null;
     phoneRecorder = null;
-    updatePhoneMicBtn();
+    setTalkRecordingUI(false);
     await sendPhoneAudio();
   };
   phoneRecorder.start();
   playTalkChime();
-  updatePhoneMicBtn();
-}
-$("btn-phone-mic").addEventListener("click", togglePhoneMic);
-if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder) {
-  $("btn-phone-mic").style.display = "";
+  setTalkRecordingUI(true);
 }
 
 /* Conversation mode */
