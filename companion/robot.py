@@ -626,6 +626,7 @@ class Robot:
             done = threading.Event()
             self._speech_cancel.clear()
             self._wake_animations(client)
+            time.sleep(0.15)  # let the audio stream warm up before the first phoneme
             handler = client.add_handler(
                 pycozmo.event.EvtAudioCompleted, lambda *_a: done.set(), one_shot=True
             )

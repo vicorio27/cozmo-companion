@@ -37,7 +37,7 @@ log = logging.getLogger("companion.tts")
 CACHE_DIR = PROJECT_ROOT / "data" / "tts"
 SAMPLE_RATE = 22050
 # Bump when the audio processing changes so stale cached WAVs are regenerated.
-CACHE_VERSION = 3
+CACHE_VERSION = 4
 CREATE_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 _TTS_WARNED = False
 
@@ -376,6 +376,11 @@ def _clean_audio(samples: array) -> array:
         # below the old 300 threshold and were getting trimmed away.
         margin = int(0.15 * SAMPLE_RATE)
         samples = samples[max(0, first - margin): min(len(samples), last + margin)]
+    # Pad with silence: enabling the audio stream eats the first frames on
+    # the firmware side, so the padding takes the hit instead of phonemes.
+    pad_start = int(0.35 * SAMPLE_RATE)
+    pad_end = int(0.15 * SAMPLE_RATE)
+    samples = array("h", bytes(2 * pad_start)) + samples + array("h", bytes(2 * pad_end))
     fade = min(int(0.005 * SAMPLE_RATE), len(samples) // 2)
     for i in range(fade):
         samples[i] = int(samples[i] * i / fade)

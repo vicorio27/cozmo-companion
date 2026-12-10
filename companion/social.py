@@ -288,6 +288,31 @@ def pick_greeting(
     return line
 
 
+NAME_JOKES: Dict[str, List[str]] = {
+    "es": [
+        "{name}… suena a nombre de protagonista de novela barata. Me sirve para el drama.",
+        "¿{name}? Más corto que mi batería, pero con más personalidad. Aceptable.",
+        "{name}. Tres sílabas de puro drama con patas. Perfecto para mi rutina.",
+        "{name}… suena a alguien que llega tarde a todo, pero con estilo. Lo respeto.",
+        "¿Seguro que te llamas {name}? Suena a nombre de jefe final de videojuego.",
+        "{name}… ni mi cargador tiene un nombre tan contundente. Bienvenido al espectáculo.",
+    ],
+    "en": [
+        "{name}… sounds like the hero of a cheap novel. Perfect for the drama.",
+        "{name}? Shorter than my battery life, but with more personality. Acceptable.",
+        "{name}. Three syllables of pure drama on legs. Perfect for my routine.",
+        "{name}… sounds like someone who is late to everything, but in style. I respect it.",
+        "Sure your name is {name}? Sounds like a video-game final boss name.",
+        "{name}… even my charger doesn't have a name that strong. Welcome to the show.",
+    ],
+}
+
+
+def pick_name_joke(lang: str, name: str) -> str:
+    """Original little roast about a just-heard name (varied on purpose)."""
+    return random.choice(NAME_JOKES.get(lang, NAME_JOKES["en"])).format(name=name)
+
+
 SAVAGE_ANGRY_REPLIES: Dict[str, List[str]] = {
     "es": [
         "¿Tonto yo? Tú discutes con una aspiradora con complejo de superioridad y vas perdiendo. Hay niveles, cariño.",

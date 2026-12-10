@@ -18,6 +18,7 @@ import logging
 import os
 import random
 import time
+import unicodedata
 from collections import deque
 from pathlib import Path
 from typing import List, Optional, Set
@@ -38,7 +39,7 @@ from .perception import FaceDetector, faces_available, turn_angle_for_face
 from .pet_mode import PetMode
 from .recorder import VideoRecorder
 from .robot import Robot
-from .social import pick_angry, pick_greeting, pick_line
+from .social import pick_angry, pick_greeting, pick_line, pick_name_joke
 from .stt import VoskListener, stt_available
 from .tts import list_voices, preset_list, tts_available
 
@@ -328,6 +329,9 @@ class Hub:
         self._last_face_greet = 0.0
         self._awaiting_name = False
         self._awaiting_name_ts = 0.0
+        self._awaiting_confirm_name: Optional[str] = None
+        self._awaiting_confirm_ts = 0.0
+        self._last_event_say_ts = 0.0
         self._recent_greetings: List[str] = []
 
         self._llm_ok = False
@@ -515,14 +519,14 @@ class Hub:
 
         if name == "picked_up":
             if value:
-                self.emotions.set("excited", reason="picked up")
+                self.emotions.set("curious", reason="picked up")
                 await self.log_to_ui(self.t("evt_picked_up"))
-                self._speak_async(self.t("evt_picked_up_say"))
+                self._event_say("evt_picked_up_say")
                 r.submit(self._safe(r.move_head, 1.0))
             else:
                 self.emotions.set("happy", reason="put down")
                 await self.log_to_ui(self.t("evt_put_down"), "ok")
-                self._speak_async(self.t("evt_put_down_say"))
+                self._event_say("evt_put_down_say")
                 r.submit(self._safe(r.move_head, 0.5))
             return
 
@@ -531,11 +535,11 @@ class Hub:
                 # Keep Cozmo awake and responsive while docked: no head/lift
                 # drop and no lights-off, just a friendly charging note.
                 await self.log_to_ui(self.t("evt_charging_start"), "ok")
-                self._speak_async(self.t("evt_charging_say"))
+                self._event_say("evt_charging_say")
             else:
                 self.emotions.set("happy", reason="charged")
                 await self.log_to_ui(self.t("evt_charged"), "ok")
-                self._speak_async(self.t("evt_charged_say"))
+                self._event_say("evt_charged_say")
             return
 
         if name == "carrying_block":
@@ -545,11 +549,15 @@ class Hub:
             return
 
         if name == "orientation":
+            # While held in the air the orientation flips constantly; that is
+            # expected, not an emergency worth shouting over "dizzy".
+            if r.telemetry().get("picked_up"):
+                return
             orientation = getattr(value, "name", str(value))
             if orientation in ("ON_FACE", "ON_BACK", "ON_LEFT_SIDE", "ON_RIGHT_SIDE"):
                 self.emotions.set("scared", reason="orientation")
                 await self.log_to_ui(self.t("evt_upside_down"), "warn")
-                self._speak_async(self.t("evt_upside_down_say"))
+                self._event_say("evt_upside_down_say")
             return
 
         if name == "petted":
@@ -558,7 +566,7 @@ class Hub:
             await self.log_to_ui(self.t("evt_petted"), "ok")
             self.memory.add(KIND_EVENT, "petted", lang=self.lang)
             r.submit(self._safe(r.react_petted))
-            self._speak_async(self.t("evt_petted_say"))
+            self._event_say("evt_petted_say")
             return
 
     # ------------------------------------------------------------------
@@ -569,18 +577,43 @@ class Hub:
         text = (text or "").strip()
         if not text:
             return
+        # Name confirmation: Cozmo repeats the heard name and asks sí/no.
+        if (
+            self._awaiting_confirm_name
+            and time.time() - self._awaiting_confirm_ts < 180
+        ):
+            answer = self._parse_yes_no(text)
+            cname = self._awaiting_confirm_name
+            self._awaiting_confirm_name = None
+            if self.stt and self.stt.listening and not self.wake_mode:
+                try:
+                    self.stt.stop_listening()
+                except Exception:  # noqa: BLE001
+                    pass
+            if answer is True:
+                joke = pick_name_joke(self.lang, cname)
+                await self.broadcast({"type": "chat", "role": "cozmo", "text": joke})
+                self._speak_async(joke)
+                asyncio.create_task(self._learn_face(cname, guided=True))
+                return
+            if answer is False:
+                line = (
+                    f"Vale, borrón y cuenta nueva, misterio. ¿Cómo te llamas entonces?"
+                    if self.lang == "es"
+                    else "Okay, blank slate, mystery. What's your name then?"
+                )
+                await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+                self._speak_async(line)
+                self._ask_name()
+                return
+            # Neither yes nor no: confirmation cancelled, message flows to chat.
         # Conversational enrollment: Cozmo just asked a stranger's name.
         if self._awaiting_name and time.time() - self._awaiting_name_ts < 300:
             name = self._parse_name_answer(text)
             self._awaiting_name = False
             if name:
-                if self.stt and self.stt.listening and not self.wake_mode:
-                    try:
-                        self.stt.stop_listening()
-                    except Exception:  # noqa: BLE001
-                        pass
-                await self.log_to_ui(f"🎓 Encantado, {name}. Aprendiendo tu cara con poses…", "ok")
-                asyncio.create_task(self._learn_face(name, guided=True))
+                await self.log_to_ui(f"🎓 ¿Te llamas {name}? Confirmando…", "ok")
+                await self._ask_name_confirm(name)
                 return
             # Not a name (e.g. an insult or a question): asking is cancelled
             # and the message flows to the normal chat below.
@@ -672,6 +705,19 @@ class Hub:
         if speak and self.robot.connected:
             self._speak_async(reply)
 
+    def _event_say(self, key: str) -> None:
+        """Speak an event phrase through the protected queue, with cooldown.
+
+        Burst events (picked up + tilted + put down) used to pile up queued
+        phrases that played late and felt chopped; keep the first, skip the
+        chatter that follows within 3 s.
+        """
+        now = time.time()
+        if now - self._last_event_say_ts < 3.0:
+            return
+        self._last_event_say_ts = now
+        self._speak_async(self.t(key))
+
     def _greeting_line(self, **kwargs) -> str:
         """Pick a greeting, avoiding repeats of the last few (never always the same)."""
         line = pick_greeting(self.lang, **kwargs)
@@ -757,6 +803,40 @@ class Hub:
         ):
             return " ".join(words).title()
         return ""
+
+    @staticmethod
+    def _parse_yes_no(text: str) -> Optional[bool]:
+        """True for yes-like answers, False for no-like, None otherwise."""
+        cleaned = unicodedata.normalize("NFKD", (text or "").lower())
+        cleaned = cleaned.encode("ascii", "ignore").decode("ascii")
+        words = set(cleaned.replace("?", " ").replace("!", " ").split())
+        yes = {"si", "yes", "yeah", "yep", "correcto", "exacto", "claro", "obvio", "aja", "correct", "ese", "esa"}
+        no = {"no", "nope", "equivocado", "mal", "otro", "otra", "wrong"}
+        if words & no and not words & yes:
+            return False
+        if words & yes:
+            return True
+        return None
+
+    async def _ask_name_confirm(self, name: str) -> None:
+        """Repeat the heard name, ask for confirmation and listen for sí/no."""
+        self._awaiting_name = False
+        self._awaiting_confirm_name = name
+        self._awaiting_confirm_ts = time.time()
+        if self.stt and self.stt.listening and not self.wake_mode:
+            try:
+                self.stt.stop_listening()
+            except Exception:  # noqa: BLE001
+                pass
+        line = (
+            f"¿Te llamas {name}?" if self.lang == "es" else f"Is your name {name}?"
+        )
+        await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+        self._speak_async(line)
+        try:
+            asyncio.create_task(self._listen_for_name())
+        except RuntimeError:
+            pass
 
     def _recognize_frame(self, jpeg: Optional[bytes]) -> Optional[dict]:
         """Return the known-person record for a frame, or None (sync; executor-safe)."""
@@ -876,21 +956,38 @@ class Hub:
                     ),
                 ]
                 savage_pose = getattr(self.llm, "personality", "") == "unleashed"
+                # Varied jab per pose (never the same twice in a row): the old
+                # fixed "campeón de pacotilla, sin excusas" got old fast.
+                jab_es = [
+                    " Sin excusas, artista.",
+                    " A ver esa cara de póker, campeón.",
+                    " Sin parpadear, que esto es serio… broma.",
+                    " Eso es, modelo de cargador.",
+                    " Nada de vergüenza, aquí se juzga con cariño.",
+                    " Perfecto, espía en práctica.",
+                    " Casi, casi: la foto robótica definitiva.",
+                ]
+                jab_en = [
+                    " No excuses, artist.",
+                    " Let's see that poker face, champ.",
+                    " Don't blink, this is serious… kidding.",
+                    " That's it, professional charger model.",
+                    " No shame here, we judge with love.",
+                    " Perfect, spy in training.",
+                    " Almost there: the ultimate robot photo.",
+                ]
+                await self._wait_speech_done(timeout=12)  # let the name joke finish first
                 for pose_idx, (instr_es, instr_en, head) in enumerate(poses):
                     instr = instr_es if self.lang == "es" else instr_en
                     if savage_pose:
-                        instr += (
-                            " Vamos, campeón de pacotilla, sin excusas."
-                            if self.lang == "es"
-                            else " Come on, champ, no excuses."
-                        )
+                        instr += jab_es[pose_idx] if self.lang == "es" else jab_en[pose_idx]
                     self._speak_async(instr)
                     await self._wait_speech_done(timeout=15)
                     await asyncio.sleep(0.5)  # give them time to pose
                     # Adaptive capture: keep trying nearby head heights until
                     # this pose yields 2 frames with a usable face.
                     good = 0
-                    for try_head in dict.fromkeys([head, 0.65, 0.8]):
+                    for try_head in dict.fromkeys([head, 0.65, 0.5, 0.9, 0.8]):
                         if good >= 2:
                             break
                         try:
@@ -1047,7 +1144,12 @@ class Hub:
             await asyncio.sleep(0.35)
 
         async def scan_current(attempts: int = 3) -> bool:
-            """Analyze fresh frames at the current pose until a face appears."""
+            """Analyze fresh frames at the current pose until a face is verified.
+
+            A single-frame hit is only a candidate (dark rooms produce false
+            positives on furniture): it must reappear on a second fresh frame
+            before we accept it and stop searching.
+            """
             for _ in range(attempts):
                 mark = r.latest_frame_ts()
                 data = await loop.run_in_executor(
@@ -1057,10 +1159,25 @@ class Hub:
                 faces, smiles, width, frame = await loop.run_in_executor(
                     None, analyze, data
                 )
-                consider(faces, smiles, width, frame)
                 log.info("Social scan frame: faces=%d smiles=%d", len(faces), smiles)
-                if best[0]:
-                    return True
+                if faces:
+                    consider(faces, smiles, width, frame)
+                    mark2 = r.latest_frame_ts()
+                    data2 = await loop.run_in_executor(
+                        None,
+                        lambda m=mark2: r.latest_jpeg_since(m, timeout=3.0, quality=70),
+                    )
+                    faces2, smiles2, width2, frame2 = await loop.run_in_executor(
+                        None, analyze, data2
+                    )
+                    log.info(
+                        "Social scan verify: faces=%d smiles=%d", len(faces2), smiles2
+                    )
+                    if faces2:
+                        consider(faces2, smiles2, width2, frame2)
+                        return True
+                    # Unverified candidate stays in `best` as fallback, but
+                    # the search continues instead of assuming it was real.
                 await asyncio.sleep(0.15)
             return False
 
@@ -1087,28 +1204,43 @@ class Hub:
             await asyncio.sleep(0.6)  # prime: first frames after enabling are blurry
             self._speak_async(self.t("social_search"))
 
-            # 1) ALWAYS search the initial heading first (charger or not).
-            found = await sweep_initial()
+            # Repeat the whole search cycle until a VERIFIED face appears
+            # (max 3 cycles). Assuming a one-frame hit was real is how the
+            # ceiling got greeted; giving up after one sweep misses people
+            # who step in front a few seconds later.
+            found = False
+            for cycle in range(3):
+                # 1) ALWAYS search the initial heading first (charger or not).
+                found = await sweep_initial()
 
-            # 2) Only if nobody is in front AND free to turn: one 360 pass.
-            #    On the charger there are never body turns (motor peaks can
-            #    outrun the charger and drain the battery).
-            if not found and not on_charger:
-                log.info("Social scan: nobody in front, doing one 360 pass")
-                await move_head_to(0.8)
-                for _ in range(12):
-                    await loop.run_in_executor(
-                        None, lambda: r.submit(r.turn, 30.0).result(timeout=10)
-                    )
-                    await asyncio.sleep(0.3)
-                    if await scan_current(2):
-                        break
-                if not best[0]:
-                    # A full turn lands back at the start; last look there.
-                    for head in (0.65, 0.9):
-                        await move_head_to(head)
+                # 2) Only if nobody is in front AND free to turn: one 360 pass.
+                #    On the charger there are never body turns (motor peaks
+                #    can outrun the charger and drain the battery).
+                if not found and not on_charger:
+                    log.info("Social scan: nobody in front, doing one 360 pass")
+                    await move_head_to(0.8)
+                    for _ in range(12):
+                        await loop.run_in_executor(
+                            None, lambda: r.submit(r.turn, 30.0).result(timeout=10)
+                        )
+                        await asyncio.sleep(0.3)
                         if await scan_current(2):
+                            found = True
                             break
+                    if not found and not best[0]:
+                        # A full turn lands back at the start; last look there.
+                        for head in (0.65, 0.5):
+                            await move_head_to(head)
+                            if await scan_current(2):
+                                found = True
+                                break
+                if found:
+                    break
+                if cycle < 2:
+                    log.info("Social scan: cycle %d/%d without a verified face; repeating", cycle + 1, 3)
+                    await self.log_to_ui("👀 Sigo buscándote…", "info")
+                    self._speak_async(self.t("social_search"))
+                    await asyncio.sleep(1.0)
 
             if best[0] and not on_charger:
                 # Center the largest face so Cozmo actually looks at them.
