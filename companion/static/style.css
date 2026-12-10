@@ -49,6 +49,20 @@ body {
 .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
 .dot.busy { background: var(--warn); }
 .status-pill.low { border-color: var(--err); color: var(--err); }
+#conn-pill.on { border-color: var(--ok); background: rgba(46, 204, 113, 0.14); }
+#conn-pill.off { border-color: var(--err); background: rgba(231, 76, 60, 0.10); }
+.robot-state {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 0.85rem; font-weight: 600;
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 7px 10px; background: var(--bg-input);
+}
+.robot-state .robot-dot { width: 11px; height: 11px; border-radius: 50%; background: var(--err); flex-shrink: 0; }
+.robot-state.on { border-color: var(--ok); color: var(--ok); }
+.robot-state.on .robot-dot { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.robot-state.off { border-color: var(--err); color: var(--err); }
+.robot-state.busy { border-color: var(--warn); color: var(--warn); }
+.robot-state.busy .robot-dot { background: var(--warn); animation: pulse 1s infinite; }
 
 /* ---------- Layout ---------- */
 .grid {
@@ -217,6 +231,8 @@ input[type=color] { width: 32px; height: 32px; border: none; background: none; c
 .face-row .select { flex: 1; max-width: none; }
 .model-row { display: flex; gap: 8px; align-items: center; font-size: 0.9rem; }
 .model-row .select { flex: 1; max-width: none; }
+.conv-row { display: flex; gap: 8px; align-items: center; font-size: 0.9rem; }
+.conv-row .select { flex: 1; max-width: none; }
 .select {
   background: var(--bg-input); color: var(--text);
   border: 1px solid var(--border); border-radius: 8px;

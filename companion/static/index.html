@@ -46,6 +46,9 @@
       <img id="cam" alt="Cozmo camera" style="display:none">
       <div class="cam-placeholder" id="cam-placeholder">📷</div>
     </div>
+    <div class="robot-state off" id="robot-state">
+      <span class="robot-dot"></span><span id="robot-state-text">Sin robot</span>
+    </div>
   </section>
 
   <!-- MOVIMIENTO -->
@@ -127,6 +130,21 @@
       <select id="voice-select" class="select" data-i18n-title="voice_title" title="Voz del PC (TTS)"></select>
       <select id="voice-preset" class="select" data-i18n-title="voice_preset_title" title="Tipo de voz"></select>
       <button class="btn btn-small" id="btn-voice-test" data-i18n-title="voice_test_title" title="Probar voz">🔊</button>
+    </div>
+    <div class="conv-row">
+      <span data-i18n="conv_label">Conversar</span>
+      <select id="conv-mode-select" class="select" data-i18n-title="conv_title" title="Modo de conversación" style="display:none">
+        <option value="button" data-i18n-opt="conv_button">🎤 Por botón</option>
+        <option value="free" data-i18n-opt="conv_free">🆓 Libre</option>
+      </select>
+      <select id="conv-pause-select" class="select" data-i18n-title="conv_pause_title" title="Pausa tras hablar Cozmo (modo libre)" style="display:none">
+        <option value="0.5">⏱ 0.5 s</option>
+        <option value="1">⏱ 1 s</option>
+        <option value="1.5" selected>⏱ 1.5 s</option>
+        <option value="2">⏱ 2 s</option>
+        <option value="3">⏱ 3 s</option>
+        <option value="5">⏱ 5 s</option>
+      </select>
     </div>
     <div class="model-row">
       <span data-i18n="model_label">IA</span>

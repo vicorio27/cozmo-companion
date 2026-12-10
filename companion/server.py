@@ -336,6 +336,17 @@ class Hub:
         self._confirm_stage = 0
         self._last_laugh_ts = 0.0
         self._laugh_pending = False
+        # Conversational mode: "button" (push-to-talk) or "free" (hands-free
+        # turn-taking; the mic reopens conv_pause seconds after speech ends).
+        try:
+            _pause = float(os.environ.get("COZMO_CONV_PAUSE_SECS", "1.5"))
+        except ValueError:
+            _pause = 1.5
+        self.conv_pause = max(0.3, min(5.0, _pause))
+        self.conv_mode = "button"
+        self.stt_conv: Optional[VoskListener] = None
+        self._conv_task = None
+        self._conv_skip_pause = False
         self._last_event_say_ts = 0.0
         self._recent_greetings: List[str] = []
 
@@ -343,15 +354,31 @@ class Hub:
         self._llm_checked = 0.0
         self._tasks = []
 
-    def _make_listener(self, continuous: bool) -> Optional[VoskListener]:
-        """Build a Vosk listener; continuous mode is used for the wake-word."""
+    def _make_listener(
+        self, continuous: bool = False, wake: bool = False
+    ) -> Optional[VoskListener]:
+        """Build a Vosk listener: push-to-talk, wake-word, or free conversation."""
         if not self._stt_available:
             return None
-        if continuous:
+        if continuous and wake:
             return VoskListener(
                 self.config.vosk_model,
                 continuous=True,
                 on_final=lambda t: self._run_coro(self._on_wake_utterance(t)),
+                on_error=lambda m: self.send_error_ts(m),
+            )
+        if continuous:
+            # Free conversation: every utterance is a normal voice turn.
+            def on_final_conv(text: str) -> None:
+                self.broadcast_ts({"type": "stt", "state": "listening", "final": text})
+                self._run_coro(self._on_voice_final(text))
+
+            return VoskListener(
+                self.config.vosk_model,
+                continuous=True,
+                on_partial=lambda t: self.broadcast_ts({"type": "stt", "state": "listening", "partial": t}),
+                on_final=on_final_conv,
+                on_state=lambda on: self.broadcast_ts({"type": "stt", "state": "listening" if on else "off"}),
                 on_error=lambda m: self.send_error_ts(m),
             )
         def on_final(text: str) -> None:
@@ -428,7 +455,13 @@ class Hub:
             "emotion": self.emotions.info(),
             "emotions": emotion_list(),
             "stt_available": self._stt_available,
-            "stt_listening": self.stt.listening if self.stt else False,
+            "stt_listening": bool(
+                (self.stt and self.stt.listening)
+                or (self.stt_conv and self.stt_conv.listening)
+                or (self.stt_wake and self.stt_wake.listening)
+            ),
+            "conv_mode": self.conv_mode,
+            "conv_pause": self.conv_pause,
             "llm_ok": self._llm_ok,
             "llm_model": self.llm.model,
             "battery_history": list(self._battery_history),
@@ -1871,6 +1904,9 @@ class Hub:
                 await self.log_to_ui(f"{self.t('cmd_not_recognized')}: «{text}»", "warn")
         elif action == "stt":
             self._toggle_stt(bool(msg.get("enabled", True)))
+        elif action == "conv_mode":
+            self._set_conv_mode(str(msg.get("mode", "button")), msg.get("pause"))
+            await self.broadcast(self.status())
         elif action == "wake":
             self._toggle_wake(bool(msg.get("enabled", True)))
         elif action == "faces":
@@ -1986,6 +2022,14 @@ class Hub:
             self.broadcast_ts({"type": "log", "level": "warn", "message": self.t("wake_busy")})
             return
         if enabled:
+            # Free conversation mode: the Talk button means "listen now" —
+            # skip the pause and reopen the mic as soon as Cozmo finishes.
+            if self.conv_mode == "free":
+                self._conv_skip_pause = True
+                self._pc_beep()
+                self.broadcast_ts({"type": "log", "level": "info",
+                                   "message": "Modo libre: te escucho en cuanto termine" if self.lang == "es" else "Free mode: I'll listen as soon as he finishes"})
+                return
             # Guardrail: never barge in over Cozmo's speech. If he is talking,
             # the mic opens automatically right after he finishes (with beep).
             if self.robot.is_speaking or self._pending_speech > 0:
@@ -2001,15 +2045,93 @@ class Hub:
         else:
             self.stt.stop_listening()
 
+    def _set_conv_mode(self, mode: str, pause: object = None) -> None:
+        """Switch conversation mode: 'button' (push-to-talk) or 'free' hands-free.
+
+        In free mode a dedicated continuous listener reopens automatically
+        ``conv_pause`` seconds after Cozmo finishes speaking (turn-taking),
+        with a beep each time it starts listening.
+        """
+        if pause is not None:
+            try:
+                self.conv_pause = max(0.3, min(5.0, float(pause)))
+            except (TypeError, ValueError):
+                pass
+        mode = mode if mode in ("button", "free") else self.conv_mode
+        if mode == "free" and not self._stt_available:
+            self.broadcast_ts({"type": "error", "message": self.t("stt_unavailable")})
+            mode = "button"
+        if mode == self.conv_mode and mode == "button":
+            return
+        self.conv_mode = mode
+        if mode == "free":
+            # Exclusive mic ownership: stop push-to-talk and wake-word.
+            if self.stt and self.stt.listening:
+                self.stt.stop_listening()
+            if self.wake_mode:
+                self._toggle_wake(False)
+            if self.stt_conv is None:
+                self.stt_conv = self._make_listener(continuous=True, wake=False)
+            if self._conv_task is None or self._conv_task.done():
+                try:
+                    self._conv_task = asyncio.create_task(self._conv_loop())
+                except RuntimeError:
+                    pass
+            self.broadcast_ts({"type": "log", "level": "ok",
+                               "message": f"Modo libre activado (pausa {self.conv_pause:g} s)" if self.lang == "es" else f"Free conversation on (pause {self.conv_pause:g} s)"})
+        else:
+            if self.stt_conv and self.stt_conv.listening:
+                self.stt_conv.stop_listening()
+            self.broadcast_ts({"type": "log", "level": "info",
+                               "message": "Modo por botón activado" if self.lang == "es" else "Push-to-talk mode on"})
+
+    async def _conv_loop(self) -> None:
+        """Hands-free turn-taking: wait for speech end + pause, then listen."""
+        try:
+            while self.conv_mode == "free":
+                await self._wait_speech_done(timeout=120)
+                if self.conv_mode != "free":
+                    break
+                if not self._conv_skip_pause:
+                    await asyncio.sleep(self.conv_pause)
+                self._conv_skip_pause = False
+                if self.conv_mode != "free" or self._social_active:
+                    continue
+                if self._pending_speech > 0 or self.robot.is_speaking:
+                    continue
+                listener = self.stt_conv
+                if listener is not None and not listener.listening:
+                    listener.start_listening()
+                    self._pc_beep()
+                    await self.log_to_ui(
+                        "🎤 Modo libre: te escucho" if self.lang == "es" else "🎤 Free mode: I'm listening",
+                        "info",
+                    )
+                # Stay open until Cozmo speaks (mic closes during his speech,
+                # which also hard-enforces the no-interruption guardrail).
+                while self.conv_mode == "free" and not self._social_active:
+                    if self._pending_speech > 0 or self.robot.is_speaking:
+                        if listener is not None and listener.listening:
+                            listener.stop_listening()
+                        break
+                    await asyncio.sleep(0.3)
+        except asyncio.CancelledError:
+            pass
+        finally:
+            if self.stt_conv and self.stt_conv.listening:
+                self.stt_conv.stop_listening()
+
     def _toggle_wake(self, enabled: bool) -> None:
         if not self._stt_available:
             self.broadcast_ts({"type": "error", "message": self.t("stt_unavailable")})
             return
         if enabled:
+            if self.conv_mode == "free":
+                self._set_conv_mode("button")  # wake-word owns the mic now
             if self.stt and self.stt.listening:
                 self.stt.stop_listening()
             if self.stt_wake is None:
-                self.stt_wake = self._make_listener(continuous=True)
+                self.stt_wake = self._make_listener(continuous=True, wake=True)
             if self.stt_wake:
                 self.stt_wake.start_listening()
             self.wake_mode = True

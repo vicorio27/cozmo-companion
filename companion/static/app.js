@@ -7,6 +7,9 @@ const $ = (id) => document.getElementById(id);
 const I18N = {
   es: {
     offline: "Desconectado", connected: "Conectado", connecting: "Conectando...",
+    robot_connected: "Robot conectado", robot_offline: "Sin robot", robot_connecting: "Conectando…",
+    conv_label: "Conversar", conv_button: "🎤 Por botón", conv_free: "🆓 Libre",
+    conv_title: "Modo de conversación", conv_pause_title: "Pausa tras hablar Cozmo (modo libre)",
     connect: "Conectar", disconnect: "Desconectar",
     camera: "Cámara", cam_on: "Activar", cam_off: "Apagar",
     movement: "Movimiento", drive_hint: "Mantén pulsado o usa WASD / flechas",
@@ -36,6 +39,9 @@ const I18N = {
   },
   en: {
     offline: "Offline", connected: "Connected", connecting: "Connecting...",
+    robot_connected: "Robot connected", robot_offline: "No robot", robot_connecting: "Connecting…",
+    conv_label: "Talk mode", conv_button: "🎤 Push-to-talk", conv_free: "🆓 Hands-free",
+    conv_title: "Conversation mode", conv_pause_title: "Pause after Cozmo speaks (free mode)",
     connect: "Connect", disconnect: "Disconnect",
     camera: "Camera", cam_on: "Enable", cam_off: "Disable",
     movement: "Movement", drive_hint: "Hold or use WASD / arrow keys",
@@ -69,6 +75,7 @@ function applyI18n() {
   document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll("[data-i18n-ph]").forEach((el) => { el.placeholder = t(el.dataset.i18nPh); });
   document.querySelectorAll("[data-i18n-title]").forEach((el) => { el.title = t(el.dataset.i18nTitle); });
+  document.querySelectorAll("[data-i18n-opt]").forEach((el) => { el.textContent = t(el.dataset.i18nOpt); });
   $("btn-lang").textContent = lang === "es" ? "EN" : "ES";
   document.documentElement.lang = lang;
   updateConnUI();
@@ -233,6 +240,24 @@ function onStatus(s) {
   $("btn-talk").style.display = s.stt_available ? "" : "none";
   $("btn-talk").classList.toggle("active", listening);
   $("btn-talk").disabled = !!s.wake_mode;
+
+  // Conversation mode (push-to-talk vs hands-free with configurable pause)
+  const cmode = $("conv-mode-select");
+  const cpause = $("conv-pause-select");
+  if (cmode && cpause) {
+    cmode.style.display = s.stt_available ? "" : "none";
+    cpause.style.display = s.stt_available ? "" : "none";
+    if (!cmode.matches(":focus") && s.conv_mode) cmode.value = s.conv_mode;
+    if (!cpause.matches(":focus") && s.conv_pause !== undefined) {
+      cpause.value = String(s.conv_pause);
+    }
+    const savedPause = localStorage.getItem("cozmo_conv_pause");
+    if (savedPause && !cpause.dataset.applied && String(s.conv_pause) !== savedPause) {
+      cpause.dataset.applied = savedPause;
+      cpause.value = savedPause;
+      send({ action: "conv_mode", mode: s.conv_mode || "button", pause: parseFloat(savedPause) });
+    }
+  }
 
   // Pet mode + memory
   $("btn-pet").classList.toggle("active", !!s.pet_mode);
@@ -480,11 +505,25 @@ function setConnState(connected) {
   enableControls(connected);
 }
 
+function setRobotState(kind) {
+  const el = $("robot-state");
+  if (!el) return;
+  el.className = "robot-state " + kind;
+  $("robot-state-text").textContent =
+    kind === "on" ? t("robot_connected")
+    : kind === "busy" ? t("robot_connecting")
+    : t("robot_offline");
+}
+
 function updateConnUI() {
   const dot = $("conn-dot");
   dot.className = "dot" + (state.connected ? " on" : "");
-  $("conn-text").textContent = state.connected ? t("connected") : t("offline");
+  const pill = $("conn-pill");
+  pill.classList.toggle("on", !!state.connected);
+  pill.classList.toggle("off", !state.connected);
+  $("conn-text").textContent = state.connected ? t("robot_connected") : t("robot_offline");
   $("btn-connect").textContent = state.connected ? t("disconnect") : t("connect");
+  setRobotState(state.connected ? "on" : "off");
 }
 
 function enableControls(on) {
@@ -638,11 +677,13 @@ document.addEventListener("keyup", (e) => {
 $("btn-connect").addEventListener("click", () => {
   if (state.connected) {
     $("conn-dot").className = "dot busy";
-    $("conn-text").textContent = t("offline");
+    $("conn-text").textContent = t("robot_offline");
+    setRobotState("busy");
     send({ action: "disconnect" });
   } else {
     $("conn-dot").className = "dot busy";
-    $("conn-text").textContent = t("connecting");
+    $("conn-text").textContent = t("robot_connecting");
+    setRobotState("busy");
     send({ action: "connect" });
   }
 });
@@ -796,6 +837,22 @@ function toggleListen() {
 }
 $("btn-mic").addEventListener("click", toggleListen);
 $("btn-talk").addEventListener("click", toggleListen);
+
+/* Conversation mode */
+$("conv-mode-select").addEventListener("change", (e) =>
+  send({
+    action: "conv_mode",
+    mode: e.target.value,
+    pause: parseFloat($("conv-pause-select").value),
+  }));
+$("conv-pause-select").addEventListener("change", (e) => {
+  localStorage.setItem("cozmo_conv_pause", e.target.value);
+  send({
+    action: "conv_mode",
+    mode: $("conv-mode-select").value,
+    pause: parseFloat(e.target.value),
+  });
+});
 
 /* Pet mode */
 $("btn-pet").addEventListener("click", () =>
