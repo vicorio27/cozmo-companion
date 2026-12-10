@@ -110,6 +110,22 @@ python run.py
 > **🌐 Web panel URL: [`http://127.0.0.1:8000/`](http://127.0.0.1:8000/)**
 > `run.py` opens it automatically in your browser (skip with `--no-browser`). Change it with `--port 9000` → `http://127.0.0.1:9000/`, or `--host 0.0.0.0` to reach it from your phone/another device at `http://<this-PC-IP>:8000/`. Env vars `COZMO_HOST` / `COZMO_PORT` do the same. If the page does not load, check that nothing else is using port 8000 (`netstat -ano | findstr :8000` on Windows).
 
+## 🖥️ Web panel tour
+
+![Cozmo Companion web panel](docs/images/panel.png)
+
+Step by step:
+
+1. **Connect** — join Cozmo's WiFi on the PC, then click **Connect** (top right). The pill turns green and the battery pill shows voltage/percentage.
+2. **Camera** (top left) — enable the live view, 📸 photo (you'll hear a camera click), ⏺️ record, 👤 live face detection. 🎓 learns your face; the dropdown next to it lists known faces and 🗑️ forgets the selected one.
+3. **Movement** — D-pad or WASD/arrows, real lift/head sliders, animation picker (993 clips), eye expressions, backpack lights, dance/look, 🐾 **Pet** (free mode: Cozmo acts on his own when you're idle), and the Narrate toggle.
+4. **Conversation** — type and hit ➤, or press 🎤 **Talk**: a pleasant chime means "your turn, speak now". The command box accepts typed commands (*"cozmo, busca caras"*, *"baila"*, even *"googlea la capital de Francia"* — Cozmo mocks the request, then answers). Personality (top right) and AI model (bottom, **IA**) are independent selectors: any model × any personality.
+5. **Emotions & Battery** — current mood with quick-set buttons, and the battery card with a live voltage chart (one sample every 30 s).
+6. **While Cozmo speaks, the mic is ignored** — except laughter: it never interrupts, and right after he finishes he laughs back and dances. A detected smile in the room also earns a happy dance.
+7. **Photo gallery** — every picture Cozmo captures (📸 photos, social scans) appears at the bottom in **Cozmo's photos**; click any thumbnail to open it full-size, ⟳ reloads the gallery.
+
+![Photo gallery](docs/images/gallery.png)
+
 **Connecting to the robot:**
 1. Wake Cozmo (place it on the charger or raise/lower its lift until the screen lights up).
 2. Connect your PC to Cozmo's WiFi (e.g. `Cozmo_XXXXXX`). The SSID may be **hidden**; the robot shows the PSK through lift movements.
@@ -301,6 +317,15 @@ cozmo-companion/
         ├── style.css
         └── app.js
 ```
+
+## 🚨 Error states (with picture)
+
+![Robot offline](docs/images/offline.png)
+
+- **Red "Offline" pill + "Connect" button** (above): the robot is not connected yet. Join the PC to Cozmo's WiFi (`Cozmo_XXXXXX`, hidden SSID — the robot shows the PSK by moving its lift), make sure Cozmo is awake on its charger with enough battery, then click **Connect**.
+- **Controls greyed out**: same cause — movement/camera buttons only enable after a successful connection (see the tour screenshot).
+- **"Ollama not responding" in the LOG**: start Ollama (`ollama serve`) and pull a model; the **IA** selector can switch models without restarting.
+- **Low battery**: the battery pill turns red below 20 % and the battery card shows the state; put Cozmo on the charger (clean contacts help — `data/battery_log.csv` shows `on_charger=0` when contact is lost).
 
 ## 🔧 Troubleshooting
 

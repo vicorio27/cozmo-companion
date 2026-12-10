@@ -113,6 +113,7 @@ class Command:
             "social": {"es": "mirar y juzgar a la gente", "en": "scan and judge people"},
             "leave_charger": {"es": "pedir salir del cargador", "en": "ask to leave the charger"},
             "photo": {"es": "tomar foto", "en": "take photo"},
+            "search": {"es": f"buscar «{self.text}» (con burla)", "en": f"search \"{self.text}\" (with mockery)"},
             "learn_face": {"es": f"aprender cara de {self.text or 'la persona'}", "en": f"learn {self.text or 'the person'}'s face"},
             "sleep": {"es": "ir a dormir", "en": "go to sleep"},
             "happy": {"es": "ponerse feliz", "en": "be happy"},
@@ -182,6 +183,19 @@ def parse(text: str) -> Optional[Command]:
             payload = text[len(trigger):].strip()
             if payload:
                 return Command("say", text=payload, raw=raw)
+
+    # "Google it" style requests: Cozmo mocks the request (no internet on
+    # Cozmo's WiFi anyway), then answers from the local LLM if available.
+    search_phrases = [
+        "busca en google", "busca en internet", "en google", "en internet",
+        "en la web", "googlea", "google", "search google for",
+        "search for", "search the web for", "look up",
+    ]
+    for phrase in search_phrases:
+        if phrase in text:
+            query = text.replace(phrase, " ").strip()
+            query = re.sub(r"^(por favor|please)\s+", "", query).strip()
+            return Command("search", text=query or text, raw=raw)
 
     # Lights: needs a light keyword + a color word.
     if tokens & {"luz", "luces", "light", "lights", "lámpara", "lampara"}:

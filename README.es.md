@@ -107,6 +107,22 @@ python run.py
 > **🌐 URL del panel web: [`http://127.0.0.1:8000/`](http://127.0.0.1:8000/)**
 > `run.py` la abre automáticamente en el navegador (omítelo con `--no-browser`). Cámbiala con `--port 9000` → `http://127.0.0.1:9000/`, o con `--host 0.0.0.0` para abrirla desde el móvil/otro equipo en `http://<IP-de-este-PC>:8000/`. Las variables `COZMO_HOST` / `COZMO_PORT` hacen lo mismo. Si la página no carga, revisa que nadie más use el puerto 8000 (`netstat -ano | findstr :8000` en Windows).
 
+## 🖥️ Tour del panel web
+
+![Panel web de Cozmo Companion](docs/images/panel.png)
+
+Paso a paso:
+
+1. **Conectar** — une el PC a la WiFi de Cozmo y pulsa **Conectar** (arriba a la derecha). La píldora se pone verde y la de batería muestra voltaje/porcentaje.
+2. **Cámara** (arriba a la izquierda) — activa la vista en vivo, 📸 foto (oirás un click de cámara), ⏺️ grabar, 👤 detección de caras en vivo. 🎓 aprende tu cara; el desplegable de al lado lista las caras conocidas y 🗑️ olvida la seleccionada.
+3. **Movimiento** — D-pad o WASD/flechas, sliders reales de brazo/cabeza, selector de animaciones (993 clips), expresiones de ojos, luces traseras, bailar/explorar, 🐾 **Mascota** (modo libre: Cozmo actúa solo cuando estás inactivo) y el interruptor Narrar.
+4. **Conversación** — escribe y pulsa ➤, o pulsa 🎤 **Hablar**: una campanita agradable significa «tu turno, habla ahora». La caja de comandos acepta órdenes escritas (*«cozmo, busca caras»*, *«baila»*, incluso *«googlea la capital de Francia»* — Cozmo se burla de la petición y luego responde). Personalidad (arriba a la derecha) y modelo IA (abajo, **IA**) son selectores independientes: cualquier modelo × cualquier personalidad.
+5. **Emociones y Batería** — estado de ánimo actual con botones rápidos, y la tarjeta de batería con gráfico de voltaje en vivo (una muestra cada 30 s).
+6. **Mientras Cozmo habla, el micrófono se ignora** — excepto la risa: nunca interrumpe, y justo al terminar se ríe contigo y baila. Una sonrisa detectada en la habitación también merece un baile feliz.
+7. **Galería de fotos** — cada imagen que captura Cozmo (fotos 📸, escaneos sociales) aparece abajo en **Fotos de Cozmo**; haz clic en cualquier miniatura para abrirla en grande, ⟳ recarga la galería.
+
+![Galería de fotos](docs/images/gallery.png)
+
 **Para conectar con el robot:**
 1. Despierta a Cozmo (ponlo en el cargador o sube/baja su brazo hasta que se ilumine la pantalla).
 2. Conecta el PC a la WiFi de Cozmo (ej. `Cozmo_XXXXXX`). El SSID puede estar **oculto**; el robot muestra la contraseña con movimientos del brazo.
@@ -298,6 +314,15 @@ cozmo-companion/
         ├── style.css
         └── app.js
 ```
+
+## 🚨 Estados de error (con foto)
+
+![Robot sin conexión](docs/images/offline.png)
+
+- **Píldora roja «Desconectado» + botón «Conectar»** (arriba): el robot aún no está conectado. Une el PC a la WiFi de Cozmo (`Cozmo_XXXXXX`, SSID oculto — el robot muestra la PSK moviendo el brazo), confirma que está despierto en el cargador con batería suficiente y pulsa **Conectar**.
+- **Controles en gris**: misma causa — los botones de movimiento/cámara solo se activan tras conectar (mira la captura del tour).
+- **«Ollama no responde» en el LOG**: arranca Ollama (`ollama serve`) y descarga un modelo; el selector **IA** cambia de modelo sin reiniciar.
+- **Batería baja**: la píldora de batería se pone roja bajo el 20 % y la tarjeta muestra el estado; pon a Cozmo en el cargador (limpia los contactos — `data/battery_log.csv` muestra `on_charger=0` si no hay contacto).
 
 ## 🔧 Troubleshooting
 

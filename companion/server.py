@@ -41,7 +41,7 @@ from .perception import FaceDetector, faces_available, turn_angle_for_face
 from .pet_mode import PetMode
 from .recorder import VideoRecorder
 from .robot import Robot
-from .social import pick_angry, pick_greeting, pick_laugh_line, pick_line, pick_name_joke
+from .social import pick_angry, pick_greeting, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock
 from .stt import VoskListener, stt_available
 from .tts import list_voices, preset_list, tts_available
 
@@ -623,7 +623,7 @@ class Hub:
             name = self._parse_name_answer(text)
             self._awaiting_name = False
             if name:
-                await self.log_to_ui(f"🎓 ¿Te llamas {name}? Confirmando…", "ok")
+                await self.log_to_ui(f"🎓 ¿Te llamas {name}? Confirmando…" if self.lang == "es" else f"🎓 Is your name {name}? Confirming…", "ok")
                 await self._ask_name_confirm(name)
                 return
             # Not a name (e.g. an insult or a question): asking is cancelled
@@ -792,6 +792,57 @@ class Hub:
         except RuntimeError:
             _beep()
 
+    @staticmethod
+    def _estimate_laugh_pitch() -> str:
+        """Quick mic pitch estimate: 'high', 'low' or 'media' (sync; executor-safe).
+
+        Records ~1.2 s from the PC mic and takes the median F0 (autocorrelation,
+        60–400 Hz). Squeaky laughs and deep laughs get different jokes. Any
+        failure (no mic, stream busy) falls back to 'media'.
+        """
+        try:
+            import sounddevice as sd
+
+            import numpy as np
+        except Exception:  # noqa: BLE001
+            return "media"
+        try:
+            fs = 16000
+            clip = sd.rec(int(1.2 * fs), samplerate=fs, channels=1, dtype="float32")
+            sd.wait()
+            x = np.asarray(clip, dtype=np.float64).reshape(-1)
+        except Exception:  # noqa: BLE001
+            return "media"
+        if x.size < 2048:
+            return "media"
+        frame, hop = 1024, 512
+        min_lag, max_lag = int(fs / 400), int(fs / 60)  # 40..266 samples
+        pitches = []
+        for start in range(0, len(x) - frame, hop):
+            seg = x[start:start + frame]
+            seg = seg - seg.mean()
+            if float(np.sqrt(np.mean(seg * seg))) < 0.02:
+                continue
+            corr = np.correlate(seg, seg, mode="full")[frame - 1:]
+            if corr[0] <= 0:
+                continue
+            window = corr[min_lag:max_lag]
+            if window.size == 0:
+                continue
+            lag = int(np.argmax(window)) + min_lag
+            if corr[lag] / corr[0] > 0.3:
+                pitches.append(fs / lag)
+        if len(pitches) < 3:
+            return "media"
+        median = float(np.median(pitches))
+        log.info("Laugh pitch estimate: %.0f Hz -> %s", median,
+                 "high" if median >= 230 else "low" if median <= 160 else "media")
+        if median >= 230:
+            return "high"
+        if median <= 160:
+            return "low"
+        return "media"
+
     async def _laugh_reaction(self) -> None:
         """Cozmo laughs back and dances: shared joy, with personality."""
         now = time.time()
@@ -802,10 +853,13 @@ class Hub:
         if self._current_person_id:
             person = self.memory.get_person(self._current_person_id)
         savage = getattr(self.llm, "personality", "") == "unleashed"
+        loop = asyncio.get_running_loop()
+        pitch = await loop.run_in_executor(None, self._estimate_laugh_pitch)
         line = pick_laugh_line(
             self.lang,
             name=person.get("name") if person else None,
             tone=person.get("tone") if person else None,
+            pitch=pitch,
         )
         if person and person.get("tone") == "rival" and not savage and self.lang == "es":
             line += " Y bailando, para que no digas que no tengo ritmo."
@@ -818,7 +872,7 @@ class Hub:
         self._speak_async(line)
         # Dance right after the laugh line (single robot thread = in order).
         self.robot.submit(self._safe(self.robot.dance))
-        await self.log_to_ui("🎉 ¡Ja, ja! A bailar de la risa", "ok")
+        await self.log_to_ui("🎉 ¡Ja, ja! A bailar de la risa" if self.lang == "es" else "🎉 Ha, ha! Time to dance laughing", "ok")
 
     async def _listen_for_name(self) -> None:
         """Enable push-to-talk once Cozmo finished speaking (no barge-in cut)."""
@@ -833,7 +887,7 @@ class Hub:
             try:
                 self.stt.start_listening()
                 self._pc_beep()  # audible "now talk" cue on the PC speakers
-                await self.log_to_ui("🎤 Te escucho: dime tu nombre", "info")
+                await self.log_to_ui("🎤 Te escucho: dime tu nombre" if self.lang == "es" else "🎤 I'm listening: tell me your name", "info")
             except Exception as e:  # noqa: BLE001
                 log.warning("Could not start listening for name: %s", e)
 
@@ -967,7 +1021,7 @@ class Hub:
         registry = getattr(self, "face_registry", None)
         if not registry or not registry.available:
             await self.log_to_ui(
-                "🎓 Reconocimiento facial no disponible (instala opencv-contrib).", "warn"
+                "🎓 Reconocimiento facial no disponible (instala opencv-contrib)." if self.lang == "es" else "🎓 Face recognition unavailable (install opencv-contrib).", "warn"
             )
             return
         name = (display_name or "").strip() or (
@@ -983,7 +1037,7 @@ class Hub:
             if not was_camera:
                 await loop.run_in_executor(None, r.set_camera, True)
             await asyncio.sleep(0.6)
-            await self.log_to_ui(f"🎓 Aprendiendo la cara de {name}… no te muevas", "info")
+            await self.log_to_ui(f"🎓 Aprendiendo la cara de {name}… no te muevas" if self.lang == "es" else f"🎓 Learning {name}'s face… don't move", "info")
 
             async def move_head_capture(head: float, count: int) -> None:
                 try:
@@ -1151,7 +1205,7 @@ class Hub:
                     if self.lang == "es"
                     else f"Done, {name}: I saved several versions of you — smiling, serious, posed. I'll recognize you even with a hat, champ."
                 )
-            await self.log_to_ui(f"🎓 Cara aprendida: {name} ({added} muestras)", "ok")
+            await self.log_to_ui(f"🎓 Cara aprendida: {name} ({added} muestras)" if self.lang == "es" else f"🎓 Face learned: {name} ({added} samples)", "ok")
             self.memory.add(
                 KIND_COZMO, line, lang=self.lang,
                 emotion=self.emotions.get(), person_id=face_id,
@@ -1332,7 +1386,7 @@ class Hub:
                     break
                 if cycle < 2:
                     log.info("Social scan: cycle %d/%d without a verified face; repeating", cycle + 1, 3)
-                    await self.log_to_ui("👀 Sigo buscándote…", "info")
+                    await self.log_to_ui("👀 Sigo buscándote…" if self.lang == "es" else "👀 Still looking for you…", "info")
                     self._speak_async(self.t("social_search"))
                     await asyncio.sleep(1.0)
 
@@ -1608,6 +1662,32 @@ class Hub:
                 r.submit(self._safe(r.move_head, 0.0))
                 r.submit(self._safe(r.move_lift, 0.0))
                 r.submit(self._safe(r.lights_off))
+            return
+
+        if cmd.action == "search":
+            # "Ask Google" gets mocked first, then answered by the local LLM.
+            query = (cmd.text or cmd.raw or "").strip()
+            savage = getattr(self.llm, "personality", "") == "unleashed"
+            mock = pick_search_mock(self.lang, savage=savage)
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": mock})
+            if r.connected:
+                self._speak_async(mock)
+            if query and self.llm_ok():
+                try:
+                    loop = asyncio.get_running_loop()
+                    answer = await loop.run_in_executor(
+                        None,
+                        lambda: self.llm.chat(query, lang=self.lang, timeout=45),
+                    )
+                    answer = (answer or "").strip()
+                    if answer:
+                        await self.broadcast(
+                            {"type": "chat", "role": "cozmo", "text": answer}
+                        )
+                        if r.connected:
+                            self._speak_async(answer)
+                except Exception as e:  # noqa: BLE001
+                    log.warning("Search answer failed: %s", e)
             return
 
         if not self._require_robot():
@@ -1910,7 +1990,7 @@ class Hub:
             # the mic opens automatically right after he finishes (with beep).
             if self.robot.is_speaking or self._pending_speech > 0:
                 self.broadcast_ts({"type": "log", "level": "info",
-                                   "message": "Cozmo está hablando: te escucho al terminar"})
+                                   "message": "Cozmo está hablando: te escucho al terminar" if self.lang == "es" else "Cozmo is speaking: I'll listen right after"})
                 try:
                     asyncio.create_task(self._listen_for_name())
                 except RuntimeError:
@@ -2307,6 +2387,29 @@ def create_app(config: Config) -> FastAPI:
         )
         return {"files": files}
 
+    @app.get("/api/photos")
+    async def photos():
+        """Gallery feed: every image Cozmo captured (photos, scans), newest first."""
+        items = []
+        for p in sorted(
+            config.photos_dir.glob("*.*"),
+            key=lambda f: f.stat().st_mtime if f.exists() else 0,
+            reverse=True,
+        ):
+            if p.suffix.lower() not in (".jpg", ".jpeg", ".png"):
+                continue
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            items.append({
+                "name": p.name,
+                "url": f"/photos/{p.name}",
+                "size": st.st_size,
+                "ts": int(st.st_mtime),
+            })
+        return {"photos": items[:120]}
+
     @app.websocket("/ws")
     async def websocket_endpoint(ws: WebSocket) -> None:
         await ws.accept()
@@ -2330,4 +2433,5 @@ def create_app(config: Config) -> FastAPI:
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     app.mount("/recordings", StaticFiles(directory=config.recordings_dir), name="recordings")
+    app.mount("/photos", StaticFiles(directory=config.photos_dir), name="photos")
     return app

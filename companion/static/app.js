@@ -30,6 +30,9 @@ const I18N = {
     battery_charging: "Cargando", battery_on_base: "En la base", battery_unplugged: "Sin cargador",
     learn_face_title: "Aprender mi cara (memoria por persona)",
     forget_face_title: "Olvidar la cara seleccionada",
+    photos_title: "Fotos de Cozmo",
+    photos_refresh: "Recargar galería",
+    photos_empty: "Sin fotos todavía. Pulsa 📸 y aparecerán aquí.",
   },
   en: {
     offline: "Offline", connected: "Connected", connecting: "Connecting...",
@@ -54,6 +57,9 @@ const I18N = {
     battery_charging: "Charging", battery_on_base: "On the base", battery_unplugged: "Unplugged",
     learn_face_title: "Learn my face (per-person memory)",
     forget_face_title: "Forget the selected face",
+    photos_title: "Cozmo's photos",
+    photos_refresh: "Reload gallery",
+    photos_empty: "No photos yet. Press 📸 and they'll appear here.",
   },
 };
 let lang = "es";
@@ -499,6 +505,7 @@ function onCameraFrame(msg) {
 
 function onPhoto(msg) {
   log("📸 " + (msg.saved || "photo"), "ok");
+  loadPhotos();  // refresh the gallery with the new shot
   if (msg.image) {
     const link = document.createElement("a");
     link.href = "data:image/jpeg;base64," + msg.image;
@@ -506,6 +513,39 @@ function onPhoto(msg) {
     link.click();
   }
 }
+
+/* ---------------- Photo gallery ---------------- */
+async function loadPhotos() {
+  const box = $("photo-gallery");
+  if (!box) return;
+  try {
+    const resp = await fetch("/api/photos");
+    const data = await resp.json();
+    const photos = data.photos || [];
+    box.innerHTML = "";
+    if (!photos.length) {
+      const p = document.createElement("p");
+      p.className = "hint";
+      p.textContent = t("photos_empty");
+      box.appendChild(p);
+      return;
+    }
+    for (const photo of photos) {
+      const a = document.createElement("a");
+      a.href = photo.url;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.title = photo.name;
+      const img = document.createElement("img");
+      img.src = photo.url;
+      img.alt = photo.name;
+      img.loading = "lazy";
+      a.appendChild(img);
+      box.appendChild(a);
+    }
+  } catch (e) { /* gallery is best-effort */ }
+}
+$("btn-photos-refresh").addEventListener("click", loadPhotos);
 
 /* ---------------- STT ---------------- */
 function onSTT(msg) {
@@ -792,5 +832,6 @@ $("btn-clear-log").addEventListener("click", () => { $("log").innerHTML = ""; })
 
 /* ---------------- Init ---------------- */
 applyI18n();
+loadPhotos();
 connectWS();
 setInterval(() => send({ action: "ping" }), 25000);

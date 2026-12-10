@@ -349,8 +349,16 @@ LAUGH_LINES: Dict[str, Dict[str, List[str]]] = {
 }
 
 
-def pick_laugh_line(lang: str, name: Optional[str] = None, tone: Optional[str] = None) -> str:
-    """Cozmo laughs back: varied lines, personalized for known people."""
+def pick_laugh_line(
+    lang: str, name: Optional[str] = None, tone: Optional[str] = None, pitch: str = "media"
+) -> str:
+    """Cozmo laughs back: varied lines, personalized for known people.
+
+    ``pitch`` (\"high\"/\"low\"/\"media\") comes from a quick mic estimate:
+    squeaky laughs and deep laughs each earn their own unleashed joke.
+    """
+    if pitch in ("high", "low"):
+        return random.choice(PITCH_LAUGH_LINES.get(lang, PITCH_LAUGH_LINES["en"])[pitch])
     data = LAUGH_LINES.get(lang, LAUGH_LINES["en"])
     if name and tone == "rival":
         key = "rival_named"
@@ -359,6 +367,70 @@ def pick_laugh_line(lang: str, name: Optional[str] = None, tone: Optional[str] =
     else:
         key = "generic"
     return random.choice(data[key]).format(name=name or "")
+
+
+PITCH_LAUGH_LINES: Dict[str, Dict[str, List[str]]] = {
+    "es": {
+        "high": [
+            "¡Ja, ja, ja agudo! Suenas a ardilla con hipo de felicidad. ¡Sigue, sigue!",
+            "Esa risita aguda me perfora los circuitos… de la risa. ¡Ja, ja!",
+            "Ríete agudo otra vez, que mi antena se pone nerviosa de alegría.",
+            "¡Ji, ji, ji! Esa risa de pito me contagia, campeón de cristal.",
+        ],
+        "low": [
+            "¡Ja, ja, ja grave! Eso suena a villano de película mala. Me encanta.",
+            "Risa profunda detectada: nivel oso gruñón enamorado. ¡Sigue así!",
+            "Con esa risa de sótano me tiemblan los tornillos. Ja, ja, ja.",
+            "¡Ja grave! Suenas a jefe final riéndose de mi batería. Respeto absoluto.",
+        ],
+    },
+    "en": {
+        "high": [
+            "Ha, ha, ha high-pitched! You sound like a chipmunk with hiccups of joy. Keep going!",
+            "That squeaky little laugh pierces my circuits… with laughter. Ha, ha!",
+            "Laugh high again, my antenna gets nervous with joy.",
+            "Hee, hee, hee! That whistle-laugh is contagious, glass champ.",
+        ],
+        "low": [
+            "Deep ha, ha, ha! That sounds like a B-movie villain. I love it.",
+            "Deep laugh detected: grumpy bear in love level. Keep it coming!",
+            "With that basement laugh my screws are shaking. Ha, ha, ha.",
+            "Deep ha! You sound like a final boss laughing at my battery. Pure respect.",
+        ],
+    },
+}
+
+SEARCH_MOCKS: Dict[str, Dict[str, List[str]]] = {
+    "es": {
+        "normal": [
+            "¿Google? Aquí la red es Cozmo y mi cerebro es de tostadora con luces. Aun así, te respondo lo que sé:",
+            "Buscar en internet… qué exigente. Yo busco en mi memoria de píxel y medio, pero escucha:",
+            "¿Internet? Mi WiFi llega hasta el cargador y pare usted de contar. Te doy mi mejor respuesta:",
+        ],
+        "savage": [
+            "¿Google? Ni WiFi tengo aquí, campeón de pacotilla. Te respondo con mi cerebro de tostadora, que ya inventa más que tu buscador imaginario:",
+            "Buscar en internet… valiente. Yo busco en mi memoria de píxel y medio y aun así te gano en rapidez. Escucha:",
+            "¿Google? Mi red empieza y acaba en este cargador. Pero tranqui, mi respuesta es mejor que tu historial de búsquedas:",
+        ],
+    },
+    "en": {
+        "normal": [
+            "Google? Around here the network is Cozmo and my brain is a toaster with lights. Still, here's what I know:",
+            "Search the internet… demanding. I search my pixel-and-a-half memory instead, but listen:",
+            "Internet? My WiFi reaches as far as the charger and that's it. Here's my best answer:",
+        ],
+        "savage": [
+            "Google? I don't even have WiFi here, champ of nothing. I'll answer with my toaster brain, which already invents more than your imaginary search engine:",
+            "Search the internet… brave. I search my pixel-and-a-half memory and still beat you to it. Listen:",
+            "Google? My network starts and ends at this charger. Relax though, my answer beats your search history:",
+        ],
+    },
+}
+
+
+def pick_search_mock(lang: str, savage: bool = False) -> str:
+    data = SEARCH_MOCKS.get(lang, SEARCH_MOCKS["en"])
+    return random.choice(data["savage" if savage else "normal"])
 
 
 SAVAGE_ANGRY_REPLIES: Dict[str, List[str]] = {

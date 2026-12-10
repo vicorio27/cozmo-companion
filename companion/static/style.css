@@ -255,6 +255,15 @@ input[type=color] { width: 32px; height: 32px; border: none; background: none; c
 
 /* ---------- Log ---------- */
 .log-card { grid-column: 1 / -1; }
+.photo-card { grid-column: 1 / -1; }
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 10px;
+}
+.photo-grid a { display: block; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); }
+.photo-grid a:hover { border-color: var(--accent); }
+.photo-grid img { width: 100%; height: 110px; object-fit: cover; display: block; background: var(--bg-input); }
 .log {
   height: 130px; overflow-y: auto;
   background: var(--bg-input);
