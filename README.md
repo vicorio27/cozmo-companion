@@ -117,7 +117,7 @@ python run.py
 
 ![Setup wizard](docs/images/wizard.png)
 
-**First visit opens a setup wizard** 🧙 (like a banking app): choose how you talk to Cozmo (push-to-talk or hands-free + pause), **listen to each PC voice** before picking it, choose the AI model (note: `pip install -r requirements.txt` does **not** download LLM models — Ollama is separate), try a dummy chat with Cozmo, make your **first connection**, optionally test cube play, and finish with a **highlighted tour** of every card/button. Skippable anytime; replay it from ⚙️ settings in the Conversation card (or add `?setup=1` to the URL). Stored per-browser (`localStorage`).
+**First visit opens a setup wizard** 🧙 (like a banking app): pick the **interface language** (🇪🇸/🇬🇧 — saved per browser and applied to Cozmo too), choose how you talk to Cozmo (push-to-talk or hands-free + pause), **listen to each PC voice** before picking it, choose the AI model (note: `pip install -r requirements.txt` does **not** download LLM models — Ollama is separate), try a dummy chat with Cozmo, make your **first connection**, optionally test cube play, and finish with a **highlighted tour** of every card/button. Skippable anytime; replay it from ⚙️ settings in the Conversation card (or add `?setup=1` to the URL). Stored per-browser (`localStorage`).
 
 Step by step:
 

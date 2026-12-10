@@ -114,7 +114,7 @@ python run.py
 
 ![Asistente de configuración](docs/images/wizard.png)
 
-**La primera visita abre un asistente de configuración** 🧙 (como la app de un banco): eliges cómo hablarle a Cozmo (por botón o manos libres + pausa), **escuchas cada voz del PC** antes de elegirla, eliges el modelo de IA (ojo: `pip install -r requirements.txt` **no** descarga modelos LLM — Ollama va aparte), pruebas una charla dummy con Cozmo, haces tu **primera conexión**, pruebas opcionalmente los cubos, y terminas con un **tour resaltado** de cada tarjeta/botón. Puedes saltarlo cuando quieras; repítelo desde ⚙️ Ajustes en la tarjeta de Conversación (o añade `?setup=1` a la URL). Se guarda por navegador (`localStorage`).
+**La primera visita abre un asistente de configuración** 🧙 (como la app de un banco): eliges el **idioma de la interfaz** (🇪🇸/🇬🇧 — se guarda por navegador y también se aplica a Cozmo), cómo hablarle a Cozmo (por botón o manos libres + pausa), **escuchas cada voz del PC** antes de elegirla, eliges el modelo de IA (ojo: `pip install -r requirements.txt` **no** descarga modelos LLM — Ollama va aparte), pruebas una charla dummy con Cozmo, haces tu **primera conexión**, pruebas opcionalmente los cubos, y terminas con un **tour resaltado** de cada tarjeta/botón. Puedes saltarlo cuando quieras; repítelo desde ⚙️ Ajustes en la tarjeta de Conversación (o añade `?setup=1` a la URL). Se guarda por navegador (`localStorage`).
 
 Paso a paso:
 

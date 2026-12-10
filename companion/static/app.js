@@ -110,7 +110,7 @@ const I18N = {
     photos_empty: "No photos yet. Press 📸 and they'll appear here.",
   },
 };
-let lang = "es";
+let lang = localStorage.getItem("cozmo_lang") || "es";
 const t = (k) => (I18N[lang] && I18N[lang][k]) || k;
 
 function applyI18n() {
@@ -203,6 +203,11 @@ function onStatus(s) {
   const robotOn = s.robot_link_ok !== undefined ? !!s.robot_link_ok : !!s.connected;
   state.robot_on = robotOn;
   if (s.lang && s.lang !== lang) { lang = s.lang; applyI18n(); }
+  if (!window._langRestored) {
+    window._langRestored = true;
+    const savedLang = localStorage.getItem("cozmo_lang");
+    if (savedLang && savedLang !== s.lang) send({ action: "lang", lang: savedLang });
+  }
 
   $("version").textContent = "v" + (s.version || "?");
   setConnState(robotOn);
@@ -794,9 +799,7 @@ $("btn-connect").addEventListener("click", () => {
 });
 
 $("btn-lang").addEventListener("click", () => {
-  lang = lang === "es" ? "en" : "es";
-  applyI18n();
-  send({ action: "lang", lang });
+  setWizardLanguage(lang === "es" ? "en" : "es");
 });
 
 $("btn-camera").addEventListener("click", () => {
@@ -1084,6 +1087,9 @@ const WZ = {
     welcomeTitle: "¡Bienvenido a Cozmo Companion!",
     welcomeText: "Te configuro todo en un par de minutos: cómo hablarle a Cozmo, qué voz/modelo usar, tu primera conexión y los cubos. Al final te hago un tour rápido por cada botón, como en las apps de banco. 🏦",
     welcomeNote: "Puedes saltarlo cuando quieras (arriba a la derecha) y repetirlo desde ⚙️ Ajustes.",
+    languageLabel: "🌐 Idioma de la interfaz:",
+    langEsDesc: "Toda la interfaz y lo que dice Cozmo, en español.",
+    langEnDesc: "Toda la interfaz y lo que dice Cozmo, en inglés.",
     talkTitle: "💬 ¿Cómo quieres hablarle a Cozmo?",
     talkButton: "🎤 Por botón",
     talkButtonDesc: "Pulsas Hablar, suena la campanita 🔔 y hablas. Control total, sin sorpresas.",
@@ -1132,6 +1138,9 @@ const WZ = {
     welcomeTitle: "Welcome to Cozmo Companion!",
     welcomeText: "I'll set everything up in a couple of minutes: how to talk to Cozmo, which voice/model to use, your first connection and the cubes. At the end I'll give you a quick tour of every button, like in banking apps. 🏦",
     welcomeNote: "You can skip anytime (top right) and reopen it from ⚙️ Settings.",
+    languageLabel: "🌐 Interface language:",
+    langEsDesc: "The whole interface and what Cozmo says, in Spanish.",
+    langEnDesc: "The whole interface and what Cozmo says, in English.",
     talkTitle: "💬 How do you want to talk to Cozmo?",
     talkButton: "🎤 Push-to-talk",
     talkButtonDesc: "You press Talk, a chime rings 🔔 and you speak. Total control, no surprises.",
@@ -1209,9 +1218,20 @@ function appendWizardChat(msg) {
   log.scrollTop = log.scrollHeight;
 }
 
+function setWizardLanguage(newLang) {
+  if (newLang !== "es" && newLang !== "en") return;
+  lang = newLang;
+  localStorage.setItem("cozmo_lang", newLang);
+  send({ action: "lang", lang: newLang });
+  applyI18n();
+  renderWizardStep();
+}
+
 function renderWizardStep() {
   const W = wzText();
   const body = $("wizard-body");
+  const langSel = $("wz-lang-select");
+  if (langSel && !langSel.matches(":focus")) langSel.value = lang;
   const panel = $("wizard-panel");
   const isTour = wzStep >= WZ_SETUP_STEPS && wzStep < WZ_SETUP_STEPS + W.tour.length;
   panel.classList.toggle("tour-mode", isTour);
@@ -1224,7 +1244,16 @@ function renderWizardStep() {
   wzClearHighlights();
 
   if (wzStep === 0) {
-    body.innerHTML = `<div class="wizard-bigemoji">${W.welcomeEmoji}</div><h3>${W.welcomeTitle}</h3><p>${W.welcomeText}</p><div class="wizard-note">${W.welcomeNote}</div>`;
+    body.innerHTML = `<div class="wizard-bigemoji">${W.welcomeEmoji}</div><h3>${W.welcomeTitle}</h3><p>${W.welcomeText}</p>
+      <label class="wizard-fieldlabel">${W.languageLabel}</label>
+      <div class="wizard-cards">
+        <label class="wizard-card ${lang === "es" ? "sel" : ""}"><b><input type="radio" name="wz-lang" value="es" ${lang === "es" ? "checked" : ""}> 🇪🇸 Español</b><span>${W.langEsDesc}</span></label>
+        <label class="wizard-card ${lang === "en" ? "sel" : ""}"><b><input type="radio" name="wz-lang" value="en" ${lang === "en" ? "checked" : ""}> 🇬🇧 English</b><span>${W.langEnDesc}</span></label>
+      </div>
+      <div class="wizard-note">${W.welcomeNote}</div>`;
+    body.querySelectorAll('input[name="wz-lang"]').forEach((radio) => {
+      radio.addEventListener("change", () => setWizardLanguage(radio.value));
+    });
   } else if (wzStep === 1) {
     const mode = state.conv_mode || "button";
     const pause = String(state.conv_pause ?? localStorage.getItem("cozmo_conv_pause") ?? "1.5");
@@ -1392,6 +1421,7 @@ $("wizard-prev").addEventListener("click", () => {
   if (wzStep > 0) { wzStep -= 1; renderWizardStep(); }
 });
 $("wizard-skip").addEventListener("click", () => closeWizard(true));
+$("wz-lang-select").addEventListener("change", (e) => setWizardLanguage(e.target.value));
 
 /* ---------------- Init ---------------- */
 applyI18n();

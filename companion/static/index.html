@@ -240,7 +240,13 @@
 <div class="wizard-overlay" id="wizard" style="display:none">
   <div class="wizard-panel" id="wizard-panel">
     <button class="wizard-skip" id="wizard-skip">Saltar wizard ✕</button>
-    <div class="wizard-kicker" id="wizard-kicker">🧙 Asistente de configuración</div>
+    <div class="wizard-head">
+      <div class="wizard-kicker" id="wizard-kicker">🧙 Asistente de configuración</div>
+      <select id="wz-lang-select" class="select wizard-lang" title="Language / Idioma">
+        <option value="es">🇪🇸 ES</option>
+        <option value="en">🇬🇧 EN</option>
+      </select>
+    </div>
     <div class="wizard-progress" id="wizard-progress"></div>
     <div class="wizard-body" id="wizard-body"></div>
     <div class="wizard-nav">
