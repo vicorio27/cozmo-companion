@@ -31,7 +31,7 @@ const I18N = {
     cam_empty: "Sin imagen: conecta el robot y pulsa Activar",
     photo_title: "Tomar foto", record_title: "Grabar video", faces_title: "Detección de caras en vivo",
     chat_welcome: "¡Hola! Escríbeme algo, pulsa 🎤 Hablar o pide «busca caras».",
-    conv_label: "Conversar", conv_button: "🎤 Por botón", conv_free: "🆓 Libre",
+    conv_label: "Conversar", conv_button: "🎤 Por botón", conv_free: "🆓 Libre", insult_dict_btn: "🤬 Palabras que reconoce",
     conv_title: "Modo de conversación", conv_pause_title: "Pausa tras hablar Cozmo (modo libre)",
     connect: "Conectar", disconnect: "Desconectar",
     camera: "Cámara", cam_on: "Activar", cam_off: "Apagar",
@@ -95,7 +95,7 @@ const I18N = {
     cam_empty: "No image yet: connect the robot and press Enable",
     photo_title: "Take a photo", record_title: "Record video", faces_title: "Live face detection",
     chat_welcome: "Hi! Type to me, press 🎤 Talk or ask me to \"find faces\".",
-    conv_label: "Talk mode", conv_button: "🎤 Push-to-talk", conv_free: "🆓 Hands-free",
+    conv_label: "Talk mode", conv_button: "🎤 Push-to-talk", conv_free: "🆓 Hands-free", insult_dict_btn: "🤬 Words he recognizes",
     conv_title: "Conversation mode", conv_pause_title: "Pause after Cozmo speaks (free mode)",
     connect: "Connect", disconnect: "Disconnect",
     camera: "Camera", cam_on: "Enable", cam_off: "Disable",
@@ -203,6 +203,7 @@ const HELP_TEXTS = {
     photos_refresh_h: "Vuelve a cargar la galería de fotos tomadas con la cámara.",
     diary_refresh_h: "Vuelve a cargar el diario: interacciones, eventos y personas que Cozmo recuerda.",
     clear_log: "Limpia el registro de mensajes del panel (solo esta vista; no borra memoria ni fotos).",
+    insult_dict: "Abre el diccionario exacto por niveles (insulto leve · grosería · severa) que el detector usa para reconocer qué Cozmo devuelve peor. Se genera desde el detector real, nunca se desincroniza.",
     wizard_prev: "Vuelve al paso anterior del asistente.",
     wizard_next: "Avanza al siguiente paso del asistente. En el último paso termina y guarda tu configuración.",
   },
@@ -254,17 +255,19 @@ const HELP_TEXTS = {
     photos_refresh_h: "Reloads the gallery of photos taken with the camera.",
     diary_refresh_h: "Reloads the diary: interactions, events and people Cozmo remembers.",
     clear_log: "Clears the panel message log (this view only; it does not delete memory or photos).",
+    insult_dict: "Opens the exact by-tier dictionary (mild insult · swear · severe) the detector uses to decide how much worse Cozmo answers. Generated from the real detector, so it can never drift out of sync.",
     wizard_prev: "Goes back to the previous wizard step.",
     wizard_next: "Moves to the next wizard step. On the last step it finishes and saves your setup.",
   },
 };
 const HELP_TITLES = {
-  es: { dpad: "Cruceta de conducción", emotions: "Emociones", lights: "Luces traseras", cmd_chips: "Chips de comandos", conv_mode: "Modo de conversación", known_faces: "Caras conocidas" },
-  en: { dpad: "Drive D-pad", emotions: "Emotions", lights: "Backpack lights", cmd_chips: "Command chips", conv_mode: "Conversation mode", known_faces: "Known faces" },
+  es: { dpad: "Cruceta de conducción", emotions: "Emociones", lights: "Luces traseras", cmd_chips: "Chips de comandos", conv_mode: "Modo de conversación", known_faces: "Caras conocidas", insult_dict: "Palabras que Cozmo reconoce" },
+  en: { dpad: "Drive D-pad", emotions: "Emotions", lights: "Backpack lights", cmd_chips: "Command chips", conv_mode: "Conversation mode", known_faces: "Known faces", insult_dict: "Words Cozmo recognizes" },
 };
 let helpOpenBtn = null;
 let helpOpenEl = null;
 let helpOpenKey = null;
+let insultWords = null;
 const helpPills = new Set();
 let helpSyncQueued = false;
 function syncAllHelp() {
@@ -302,14 +305,35 @@ function syncHelpVisibility(el, pill) {
   const d = el.getClientRects().length ? "" : "none";
   if (pill.style.display !== d) pill.style.display = d;
 }
+function buildInsultDictHtml() {
+  // insultWords comes from the server status (the detector's own sets):
+  // plain [a-z ] words only, so joining them as HTML is safe.
+  if (!insultWords) return lang === "es" ? "Cargando el diccionario…" : "Loading the dictionary…";
+  const sec = (title, words) => `<b>${title}</b><br>${(words || []).join(" · ")}<br><br>`;
+  if (lang === "es") {
+    return sec("Nivel 1 · insulto leve", insultWords.mild)
+      + sec("Nivel 2 · grosería", insultWords.strong)
+      + sec("Nivel 3 · severa (palabras)", insultWords.severe)
+      + sec("Nivel 3 · frases severas", insultWords.severe_phrases)
+      + "¿Una que no está en la lista? El LLM la entiende por significado y Cozmo responde igual de peor.";
+  }
+  return sec("Tier 1 · mild insult", insultWords.mild)
+    + sec("Tier 2 · swear", insultWords.strong)
+    + sec("Tier 3 · severe (words)", insultWords.severe)
+    + sec("Tier 3 · severe phrases", insultWords.severe_phrases)
+    + "A word that is not on the list? The LLM understands it by meaning and Cozmo answers just as worse.";
+}
 function renderHelpContent() {
   if (!helpOpenEl) return;
   $("help-pop-title").textContent = helpTitleFor(helpOpenEl, helpOpenKey);
-  $("help-pop-body").textContent = helpText(helpOpenKey);
+  if (helpOpenKey === "insult_dict") $("help-pop-body").innerHTML = buildInsultDictHtml();
+  else $("help-pop-body").textContent = helpText(helpOpenKey);
 }
 function closeHelp() {
   const pop = $("help-popover");
-  if (pop) pop.style.display = "none";
+  if (pop) { pop.style.display = "none"; pop.classList.remove("dictionary"); }
+  const body = $("help-pop-body");
+  if (body) body.classList.remove("dictionary-body");
   if (helpOpenBtn) helpOpenBtn.classList.remove("active");
   helpOpenBtn = null; helpOpenEl = null; helpOpenKey = null;
 }
@@ -320,6 +344,8 @@ function toggleHelp(btn, el, key) {
   btn.classList.add("active");
   const pop = $("help-popover");
   renderHelpContent();
+  pop.classList.toggle("dictionary", key === "insult_dict");
+  $("help-pop-body").classList.toggle("dictionary-body", key === "insult_dict");
   pop.style.display = "block";
   pop.style.left = "0px"; pop.style.top = "0px";
   const r = btn.getBoundingClientRect();
@@ -357,6 +383,11 @@ document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeHel
 window.addEventListener("scroll", () => closeHelp(), true);
 window.addEventListener("resize", () => { closeHelp(); queueHelpSync(); });
 $("help-pop-close").addEventListener("click", (ev) => { ev.stopPropagation(); closeHelp(); });
+$("btn-insult-dict").addEventListener("click", (ev) => {
+  ev.stopPropagation();
+  const btn = $("btn-insult-dict");
+  toggleHelp(btn, btn, "insult_dict");
+});
 
 /* ---------------- State ---------------- */
 let ws = null;
@@ -531,6 +562,8 @@ function onStatus(s) {
   $("btn-talk").classList.toggle("active", listening);
   $("btn-talk").disabled = !!s.wake_mode;
   updateTalkHint();
+
+  if (s.insult_words) insultWords = s.insult_words;
 
   // Conversation mode: visible segmented control in the Talk subsection.
   // The pause only applies to Hands-free, so it is disabled in Push-to-talk.

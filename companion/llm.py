@@ -269,6 +269,14 @@ class OllamaClient:
         if context:
             parts.append(f"Recent conversation:\n{context}")
         parts.append(
+            "PROFANITY RULE (applies whatever your personality is): if the user "
+            "swears at you or insults you in ANY language, slang or misspelled "
+            "form, start with [angry] and return the insult MUCH worse — comic "
+            "profanity amplified past theirs, funny and offensive, never "
+            "friendly, never apologizing. No threats, no protected-trait "
+            "slurs, no graphic sexual descriptions."
+        )
+        parts.append(
             "EMOTION TAG: start your answer with exactly one tag from "
             "[happy] [sad] [angry] [curious] [excited] [tired] [bored] [scared], "
             "then a space and your reply. Example: [angry] That is not fair! "

@@ -136,26 +136,33 @@ def _normalize(text: str) -> str:
 MILD_INSULT_WORDS = {
     "idiot", "idiots", "stupid", "dumb", "fool", "foolish", "moron", "imbecile",
     "useless", "worthless", "pathetic", "loser", "hate", "awful", "terrible",
-    "disgusting", "rude", "unfair", "insult", "shut",
+    "disgusting", "rude", "unfair", "insult", "shut", "jackass", "dumbass",
     "idiota", "idiotas", "estupido", "estupidos", "tonto", "tonta", "tontos",
     "tontas", "imbecil", "imbeciles", "inutil", "inutiles", "inservible",
     "patetico", "perdedor", "fracasado", "mentiroso", "payaso", "payasos",
+    "bobo", "merluzo",
     "odio", "asco", "indignante", "injusto", "grosero", "maleducado",
     "insulto", "insultos", "basta", "callate",
 }
 STRONG_SWEAR_WORDS = {
     "shit", "shits", "shitty", "bullshit", "fuck", "fucks", "fucking", "fucker",
     "damn", "goddamn", "bastard", "bastards", "asshole", "assholes", "bitch",
+    "dickhead", "dipshit", "shithead", "wanker", "prick", "douchebag",
+    "douche", "scumbag",
     "mierda", "mierdas", "carajo", "carajos", "joder", "jodete", "jodido",
     "hostia", "ostia", "cojones", "cabron", "cabrones", "bastardo",
-    "bastardos", "mamon", "hijuepucha", "perra",
+    "bastardos", "mamon", "hijuepucha", "perra", "pendejo", "pendejos",
+    "culero", "pinche", "verga", "chingar", "chingada", "capullo",
 }
 SEVERE_TOKENS = {
     "hijueputa", "hijodeputa", "puta", "putas",
     "motherfucker", "motherfuckers",
+    "gonorrea", "malparido", "malparida", "gilipollas",
+    "twat", "cunt",
 }
 SEVERE_PHRASES = [
-    "hijo de puta", "hija de puta", "hijo de perra", "hija de perra",
+    "hijo de puta", "hija de puta", "hijo de la gran puta",
+    "hijo de perra", "hija de perra",
     "hijo de la chingada", "chinga tu madre", "vete a la mierda",
     "vete al carajo", "a la mierda", "me cago en ti",
     "son of a bitch", "fuck you", "fuck off", "mother fucker",
@@ -167,18 +174,57 @@ MILD_PHRASES = ["shut up", "cierra la boca"]
 ANGRY_WORDS = set(MILD_INSULT_WORDS)
 
 
+def _forms(token: str) -> set:
+    """The token plus simple singular/plural stem variants."""
+    forms = {token}
+    if len(token) > 4 and token.endswith("es"):
+        forms.add(token[:-2])
+    if len(token) > 3 and token.endswith("s"):
+        forms.add(token[:-1])
+    return forms
+
+
+def _levenshtein(a: str, b: str, limit: int) -> int:
+    """Edit distance, bailing out early once it exceeds ``limit``."""
+    if abs(len(a) - len(b)) > limit:
+        return limit + 1
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        best = i
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+            best = min(best, cur[-1])
+        if best > limit:
+            return limit + 1
+        prev = cur
+    return prev[-1]
+
+
+_TIER_WORDS = ((3, SEVERE_TOKENS), (2, STRONG_SWEAR_WORDS), (1, MILD_INSULT_WORDS))
+
+
 def profanity_severity(text: str) -> int:
-    """0 = clean, 1 = mild insult, 2 = strong swear, 3 = severe targeted."""
+    """0 = clean, 1 = mild insult, 2 = strong swear, 3 = severe targeted.
+
+    Layers: exact dictionary (accent-free) → severe phrases (also squashed
+    together, e.g. "sonofabitch") → stems/substrings → edit-distance fuzzy
+    match for Vosk mishearings. Anything still unmatched falls through to
+    the LLM, which understands profanity semantically.
+    """
     if not text:
         return 0
     norm = _normalize(text)
     if not norm:
         return 0
     padded = f" {norm} "
-    if any(f" {phrase} " in padded for phrase in SEVERE_PHRASES):
+    if any(f" {phrase} " in padded for phrase in SEVERE_PHRASES) or " me cago en " in padded:
+        return 3
+    compact = norm.replace(" ", "")
+    if any(phrase.replace(" ", "") in compact for phrase in SEVERE_PHRASES):
         return 3
     tokens = set(norm.split())
-    if tokens & SEVERE_TOKENS:
+    if tokens & SEVERE_TOKENS or any(_forms(t) & SEVERE_TOKENS for t in tokens):
         return 3
     for tok in tokens:
         # Concatenated / mis-transcribed forms: hijueputa, hijoputa, "hijuepta"…
@@ -187,15 +233,25 @@ def profanity_severity(text: str) -> int:
     # "coño" with the ñ kept apart from plain "cono" (traffic cone).
     if re.search(r"\bcoño\b", text.lower()):
         return 2
-    if tokens & STRONG_SWEAR_WORDS:
+    if tokens & STRONG_SWEAR_WORDS or any(_forms(t) & STRONG_SWEAR_WORDS for t in tokens):
         return 2
     for tok in tokens:
         if "mierd" in tok or "fuck" in tok or "shit" in tok:
             return 2
-    if tokens & MILD_INSULT_WORDS:
+    if tokens & MILD_INSULT_WORDS or any(_forms(t) & MILD_INSULT_WORDS for t in tokens):
         return 1
     if any(f" {phrase} " in padded for phrase in MILD_PHRASES):
         return 1
+    # Fuzzy layer: near-miss spellings of dictionary words (Vosk errors).
+    # Kept conservative (long tokens, same initial letter) so ordinary words
+    # like "pasta" (≈"basta") or "perro" (≈"perra") never false-trigger.
+    for tok in tokens:
+        if len(tok) < 6:
+            continue
+        limit = 2 if len(tok) >= 8 else 1
+        for tier, words in _TIER_WORDS:
+            if any(w[0] == tok[0] and _levenshtein(tok, w, limit) <= limit for w in words):
+                return tier
     return 0
 EXCITED_WORDS = {
     "wow", "amazing", "cool", "party", "dance", "fun", "yay",

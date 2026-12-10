@@ -221,6 +221,10 @@ body {
 .help-pop-kicker { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; color: var(--accent); }
 .help-pop-title { font-size: 0.95rem; font-weight: 700; margin: 3px 18px 5px 0; }
 .help-pop-body { margin: 0; font-size: 0.85rem; line-height: 1.45; color: var(--text); }
+.help-popover.dictionary { width: 340px; }
+.help-pop-body.dictionary-body { max-height: 320px; overflow-y: auto; font-size: 0.8rem; line-height: 1.55; }
+.help-pop-body b { color: var(--accent2); }
+#btn-insult-dict { align-self: center; }
 #btn-wake { align-self: center; }
 .adv-settings {
   border: 1px solid var(--border); border-radius: 8px;

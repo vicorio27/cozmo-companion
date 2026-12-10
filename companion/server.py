@@ -34,7 +34,15 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .commands import COLORS, Command, is_camera_request, parse
 from .config import Config
-from .emotions import EmotionState, emotion_list, profanity_severity
+from .emotions import (
+    MILD_INSULT_WORDS,
+    SEVERE_PHRASES,
+    SEVERE_TOKENS,
+    STRONG_SWEAR_WORDS,
+    EmotionState,
+    emotion_list,
+    profanity_severity,
+)
 from .face import expression_list
 from .faces import FaceRegistry, slugify_face_id
 from .llm import OllamaClient
@@ -501,6 +509,12 @@ class Hub:
             ),
             "conv_mode": self.conv_mode,
             "conv_pause": self.conv_pause,
+            "insult_words": {
+                "mild": sorted(MILD_INSULT_WORDS),
+                "strong": sorted(STRONG_SWEAR_WORDS),
+                "severe": sorted(SEVERE_TOKENS),
+                "severe_phrases": list(SEVERE_PHRASES),
+            },
             "watch_interval_s": WATCH_INTERVAL_SECS,
             "watch_burst_s": WATCH_BURST_SECS,
             "llm_ok": self._llm_ok,
