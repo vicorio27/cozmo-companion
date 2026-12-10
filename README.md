@@ -331,6 +331,7 @@ cozmo-companion/
 
 | Problem | Fix |
 |---|---|
+| *"127.0.0.1:8000 shows 404 / another app"* | Port 8000 is busy (often **Docker/WSL** on this machine). Start with a free port and open that URL: `python run.py --port 8011` → `http://127.0.0.1:8011/` (`netstat -ano \| findstr :8000` shows who owns 8000) |
 | *"Could not connect"* | Ensure the PC is on Cozmo's WiFi (it may be hidden; use the PSK shown by the robot). Npcap is **not** needed. |
 | *"Ollama not responding"* | `ollama serve` + `ollama pull phi3` |
 | The 🎤 button is missing | Missing Vosk model or PyAudio — check the startup banner |
