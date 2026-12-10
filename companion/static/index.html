@@ -26,6 +26,10 @@
   </div>
 </header>
 
+<div class="onboard" id="onboard-hint" style="display:none">
+  <span data-i18n="onboard_steps">1) Conecta el PC a la WiFi de Cozmo · 2) Pulsa «Conectar» arriba · 3) ¡A jugar! 🎉</span>
+</div>
+
 <main class="grid">
 
   <!-- CÁMARA -->
@@ -34,9 +38,9 @@
       <h2 data-i18n="camera">Cámara</h2>
       <div class="row">
         <button class="btn btn-small" id="btn-camera" disabled data-i18n="cam_on">Activar</button>
-        <button class="btn btn-small" id="btn-photo" disabled title="Foto">📸</button>
-        <button class="btn btn-small" id="btn-record" disabled title="Grabar video">⏺️</button>
-        <button class="btn btn-small" id="btn-faces" disabled title="Detección de caras" style="display:none">👤</button>
+        <button class="btn btn-small" id="btn-photo" disabled data-i18n-title="photo_title" title="Tomar foto">📸</button>
+        <button class="btn btn-small" id="btn-record" disabled data-i18n-title="record_title" title="Grabar video">⏺️</button>
+        <button class="btn btn-small" id="btn-faces" disabled data-i18n-title="faces_title" title="Detección de caras" style="display:none">👤</button>
         <button class="btn btn-small" id="btn-learn-face" disabled data-i18n-title="learn_face_title" title="Aprender mi cara" style="display:none">🎓</button>
         <select id="known-face-select" class="select" style="display:none;max-width:110px" title="Caras conocidas"></select>
         <button class="btn btn-small btn-ghost" id="btn-forget-face" disabled data-i18n-title="forget_face_title" title="Olvidar cara seleccionada" style="display:none">🗑️</button>
@@ -44,7 +48,7 @@
     </div>
     <div class="camera-box">
       <img id="cam" alt="Cozmo camera" style="display:none">
-      <div class="cam-placeholder" id="cam-placeholder">📷</div>
+      <div class="cam-placeholder" id="cam-placeholder">📷<div class="cam-empty" data-i18n="cam_empty">Sin imagen: conecta el robot y pulsa Activar</div></div>
     </div>
     <div class="robot-state off" id="robot-state">
       <span class="robot-dot"></span><span id="robot-state-text">Sin robot</span>
@@ -115,7 +119,7 @@
     <div class="chat-input-row">
       <input type="text" id="chat-input" data-i18n-ph="chat_ph" placeholder="Escríbele algo a Cozmo...">
       <button class="btn btn-icon" id="btn-wake" style="display:none" title="Wake-word: di «Cozmo»...">🗣️</button>
-      <button class="btn" id="btn-talk" data-i18n="talk" style="display:none">🎤 Hablar</button>
+      <button class="btn btn-primary" id="btn-talk" data-i18n="talk" style="display:none">🎤 Hablar</button>
       <button class="btn btn-icon" id="btn-mic" style="display:none" title="Voz">🎤</button>
       <button class="btn btn-primary" id="btn-chat-send">➤</button>
     </div>

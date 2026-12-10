@@ -8,6 +8,10 @@ const I18N = {
   es: {
     offline: "Desconectado", connected: "Conectado", connecting: "Conectando...",
     robot_connected: "Robot conectado", robot_offline: "Sin robot", robot_connecting: "Conectando…",
+    onboard_steps: "1) Conecta el PC a la WiFi de Cozmo · 2) Pulsa «Conectar» arriba · 3) ¡A jugar! 🎉",
+    cam_empty: "Sin imagen: conecta el robot y pulsa Activar",
+    photo_title: "Tomar foto", record_title: "Grabar video", faces_title: "Detección de caras en vivo",
+    chat_welcome: "¡Hola! Escríbeme algo, pulsa 🎤 Hablar o pide «busca caras».",
     conv_label: "Conversar", conv_button: "🎤 Por botón", conv_free: "🆓 Libre",
     conv_title: "Modo de conversación", conv_pause_title: "Pausa tras hablar Cozmo (modo libre)",
     connect: "Conectar", disconnect: "Desconectar",
@@ -40,6 +44,10 @@ const I18N = {
   en: {
     offline: "Offline", connected: "Connected", connecting: "Connecting...",
     robot_connected: "Robot connected", robot_offline: "No robot", robot_connecting: "Connecting…",
+    onboard_steps: "1) Join this PC to Cozmo's WiFi · 2) Press \"Connect\" above · 3) Have fun! 🎉",
+    cam_empty: "No image yet: connect the robot and press Enable",
+    photo_title: "Take a photo", record_title: "Record video", faces_title: "Live face detection",
+    chat_welcome: "Hi! Type to me, press 🎤 Talk or ask me to \"find faces\".",
     conv_label: "Talk mode", conv_button: "🎤 Push-to-talk", conv_free: "🆓 Hands-free",
     conv_title: "Conversation mode", conv_pause_title: "Pause after Cozmo speaks (free mode)",
     connect: "Connect", disconnect: "Disconnect",
@@ -163,6 +171,7 @@ function onStatus(s) {
   $("battery-pill").classList.toggle(
     "low", !!s.low_battery || (s.battery_pct != null && s.battery_pct < 20)
   );
+  if (state.connected) setRobotState("on");  // refresh battery % in the strip
   renderBattery(s);
 
   // AI model (Ollama)
@@ -296,6 +305,12 @@ function onStatus(s) {
 
   enableControls(s.connected);
   if (s.connected !== wasConnected) updateConnUI();
+
+  // One-time friendly welcome in an empty chat.
+  if (!window._welcomed && !$("chat-messages").children.length) {
+    window._welcomed = true;
+    addChat("cozmo", t("chat_welcome"));
+  }
 }
 
 /* ---------------- Models ---------------- */
@@ -509,10 +524,16 @@ function setRobotState(kind) {
   const el = $("robot-state");
   if (!el) return;
   el.className = "robot-state " + kind;
-  $("robot-state-text").textContent =
+  let text =
     kind === "on" ? t("robot_connected")
     : kind === "busy" ? t("robot_connecting")
     : t("robot_offline");
+  if (kind === "on" && state.battery_pct !== null && state.battery_pct !== undefined) {
+    text += ` · 🔋 ${state.battery_pct}%`;
+  }
+  $("robot-state-text").textContent = text;
+  const hint = $("onboard-hint");
+  if (hint) hint.style.display = kind === "on" ? "none" : "";
 }
 
 function updateConnUI() {

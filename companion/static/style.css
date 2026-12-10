@@ -140,7 +140,21 @@ body {
   overflow: hidden;
 }
 .camera-box img { width: 100%; height: 100%; object-fit: contain; }
-.cam-placeholder { font-size: 3rem; opacity: 0.3; }
+.cam-placeholder { font-size: 3rem; opacity: 0.55; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.cam-empty { font-size: 0.85rem; color: var(--text-dim); text-align: center; padding: 0 12px; }
+.onboard {
+  max-width: 1400px; margin: 12px auto 0; padding: 10px 16px;
+  background: rgba(77, 163, 255, 0.12);
+  border: 1px solid var(--accent); border-radius: 10px;
+  color: var(--text); font-size: 0.92rem; font-weight: 600; text-align: center;
+  margin-left: 20px; margin-right: 20px;
+}
+@media (min-width: 1441px) { .onboard { margin-left: auto; margin-right: auto; } }
+@media (max-width: 700px) {
+  .topbar { flex-wrap: wrap; gap: 8px; }
+  .grid { padding: 10px; }
+  .onboard { margin-left: 10px; margin-right: 10px; font-size: 0.85rem; }
+}
 
 /* ---------- D-pad ---------- */
 .dpad-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; user-select: none; -webkit-user-select: none; }
