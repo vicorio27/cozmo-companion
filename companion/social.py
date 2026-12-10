@@ -63,12 +63,14 @@ SOCIAL_LINES: Dict[str, Dict[str, List[str]]] = {
             "I see {count} smiling humans. Nice to see you; I was starting to talk to the wall.",
             "{count} faces and good vibes. Careful, I get jealous if you smile at another robot.",
             "{count} people and several smiles. Looks like a party... without my invitation.",
+            "{count} faces and {smiles} smiles. Either this is a party or you're all faking it for the robot camera.",
         ],
         "many_unfriendly": [
             "{count} faces and {smiles} smiles. Relax, I have not smiled since 2016.",
             "{count} humans not smiling. Did somebody die, or is it just my social battery?",
             "So many faces and so little joy. This looks like a family reunion.",
             "{count} serious faces. Perfect, I do not have to pretend I like you.",
+            "{count} serious faces in a row. Even my charger is depressed looking at this.",
         ],
         "empty": [
             "I see nobody. Alone with my thoughts again... and my battery judging me.",
