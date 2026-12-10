@@ -90,6 +90,22 @@ KEYWORDS: Dict[str, Tuple[str, ...]] = {
 
 ACTIVATION_WORDS = ("cozmo", "cosmo", "robot", "ok")
 
+# Semantic camera intent: ONLY phrases that actually ask Cozmo to look /
+# turn the camera on may wake the camera by voice (never any random word).
+_CAMERA_RE = re.compile(
+    r"(m[ií]rame|m[ií]ranos"
+    r"|activ\w*\s+(la\s+|tu\s+)?c[aá]mara|enc[ií]end\w*\s+(la\s+|tu\s+)?c[aá]mara"
+    r"|prend\w*\s+(la\s+|tu\s+)?c[aá]mara|necesito que actives"
+    r"|look at me|look here|turn on (the |your )?camera"
+    r"|activate (the |your )?camera|switch on (the |your )?camera"
+    r"|camera on\b|show me your (face|camera))"
+)
+
+
+def is_camera_request(text: str) -> bool:
+    """True only for explicit look-at-me / turn-your-camera-on phrases."""
+    return bool(_CAMERA_RE.search((text or "").lower()))
+
 
 @dataclass
 class Command:
@@ -114,6 +130,7 @@ class Command:
             "leave_charger": {"es": "pedir salir del cargador", "en": "ask to leave the charger"},
             "photo": {"es": "tomar foto", "en": "take photo"},
             "search": {"es": f"buscar «{self.text}» (con burla)", "en": f"search \"{self.text}\" (with mockery)"},
+            "camera_on": {"es": "activar la cámara y mirarme", "en": "turn the camera on and look at me"},
             "learn_face": {"es": f"aprender cara de {self.text or 'la persona'}", "en": f"learn {self.text or 'the person'}'s face"},
             "sleep": {"es": "ir a dormir", "en": "go to sleep"},
             "happy": {"es": "ponerse feliz", "en": "be happy"},
@@ -186,6 +203,9 @@ def parse(text: str) -> Optional[Command]:
 
     # "Google it" style requests: Cozmo mocks the request (no internet on
     # Cozmo's WiFi anyway), then answers from the local LLM if available.
+    if is_camera_request(text):
+        return Command("camera_on", raw=raw)
+
     search_phrases = [
         "busca en google", "busca en internet", "en google", "en internet",
         "en la web", "googlea", "google", "search google for",

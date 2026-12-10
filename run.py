@@ -33,6 +33,8 @@ def parse_args(argv=None):
     parser.add_argument("--vosk-model", default=None, help="Path to a Vosk model directory")
     parser.add_argument("--fps", type=float, default=None, help="Camera frames per second (default: 5)")
     parser.add_argument("--no-browser", action="store_true", help="Do not open the browser")
+    parser.add_argument("--tls-cert", default=None, help="TLS certificate PEM (enables HTTPS; needed for phone mic on LAN)")
+    parser.add_argument("--tls-key", default=None, help="TLS private key PEM (pair with --tls-cert)")
     parser.add_argument("--log-level", default="INFO", help="DEBUG, INFO, WARNING...")
     return parser.parse_args(argv)
 
@@ -82,7 +84,8 @@ def main(argv=None) -> int:
     if args.fps:
         config.camera_fps = args.fps
 
-    url = f"http://{config.host}:{config.port}"
+    scheme = "https" if (args.tls_cert and args.tls_key) else "http"
+    url = f"{scheme}://{config.host}:{config.port}"
     print(f"""
     🤖 Cozmo Companion
     ─────────────────────────────────────────
@@ -98,7 +101,12 @@ def main(argv=None) -> int:
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
 
     app = create_app(config)
-    uvicorn.run(app, host=config.host, port=config.port, log_level=args.log_level.lower())
+    uvicorn.run(
+        app, host=config.host, port=config.port,
+        log_level=args.log_level.lower(),
+        ssl_certfile=args.tls_cert or None,
+        ssl_keyfile=args.tls_key or None,
+    )
     return 0
 
 

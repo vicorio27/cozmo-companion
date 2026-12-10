@@ -30,7 +30,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
-from .commands import COLORS, Command, parse
+from .commands import COLORS, Command, is_camera_request, parse
 from .config import Config
 from .emotions import EmotionState, emotion_list
 from .face import expression_list
@@ -363,6 +363,7 @@ class Hub:
         self._laugh_pending = False
         self._pet_watch_until = 0.0
         self._camera_boost_until = 0.0
+        self._phone_model = None
         # Conversational mode: "button" (push-to-talk) or "free" (hands-free
         # turn-taking; the mic reopens conv_pause seconds after speech ends).
         try:
@@ -706,6 +707,19 @@ class Hub:
                     self.stt.stop_listening()
                 except Exception:  # noqa: BLE001
                     pass
+        # Semantic camera request typed in chat ("look at me", "activa tu cámara"…)
+        if is_camera_request(text):
+            line = (
+                "Cámara activada, te estoy mirando 👀"
+                if self.lang == "es"
+                else "Camera on, I'm looking at you 👀"
+            )
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+            self.memory.add(KIND_COZMO, line, lang=self.lang, emotion="curious")
+            if self.robot.connected:
+                self._boost_camera(30.0)
+                self._speak_async(line)
+            return
         self.emotions.interact()
         self.emotions.detect_from_text(text)
         pre_emotion = self.emotions.get()
@@ -1048,6 +1062,45 @@ class Hub:
             asyncio.create_task(self._listen_for_name())
         except RuntimeError:
             pass
+
+    def _recognize_pcm(self, pcm: bytes) -> str:
+        """Offline Vosk transcription of 16 kHz mono s16 PCM (phone mic)."""
+        try:
+            from vosk import KaldiRecognizer, Model, SetLogLevel
+
+            SetLogLevel(-1)
+            if self._phone_model is None:
+                if not self.config.vosk_model:
+                    return ""
+                self._phone_model = Model(str(self.config.vosk_model))
+            recognizer = KaldiRecognizer(self._phone_model, 16000)
+            for i in range(0, len(pcm), 32000):
+                recognizer.AcceptWaveform(pcm[i:i + 32000])
+            return json.loads(recognizer.FinalResult()).get("text", "").strip()
+        except Exception as e:  # noqa: BLE001
+            log.warning("Phone audio transcription failed: %s", e)
+            return ""
+
+    async def _handle_phone_audio(self, pcm_b64: str) -> None:
+        """Phone mic upload: decode (browser already resampled) -> Vosk -> voice pipeline."""
+        if not pcm_b64 or len(pcm_b64) > 20_000_000:
+            return
+        try:
+            raw = base64.b64decode(pcm_b64)
+        except Exception:  # noqa: BLE001
+            return
+        if len(raw) < 3200:
+            return
+        loop = asyncio.get_running_loop()
+        text = await loop.run_in_executor(None, self._recognize_pcm, raw)
+        if text:
+            await self._on_voice_final(text)
+        else:
+            await self.log_to_ui(
+                "📱 No entendí el audio del celular; acércate y repite" if self.lang == "es"
+                else "📱 I couldn't understand the phone audio; come closer and repeat",
+                "warn",
+            )
 
     def _recognize_frame(self, jpeg: Optional[bytes]) -> Optional[dict]:
         """Return the known-person record for a frame, or None (sync; executor-safe)."""
@@ -1699,7 +1752,8 @@ class Hub:
                 log.info("Ignoring echo of Cozmo's speech (%.2f): %s", ratio, text[:80])
                 return
         # Shared laughter: if the human laughs, Cozmo laughs and dances too.
-        self._boost_camera()  # a voice on the PC mic also means "look"
+        # (Camera wake-up by voice is semantic-only, handled as a command below:
+        #  "look at me" / "turn your camera on" - never any random word.)
         if self._LAUGH_RE.search(text.lower()):
             await self._laugh_reaction()
             return
@@ -1811,6 +1865,20 @@ class Hub:
                 r.submit(self._safe(r.move_head, 0.0))
                 r.submit(self._safe(r.move_lift, 0.0))
                 r.submit(self._safe(r.lights_off))
+            return
+
+        if cmd.action == "camera_on":
+            # Explicit semantic request ("look at me" / "turn your camera on"):
+            # this - and physical pickup/petting - is what wakes the camera.
+            line = (
+                "Cámara activada, te estoy mirando 👀"
+                if self.lang == "es"
+                else "Camera on, I'm looking at you 👀"
+            )
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+            if r.connected:
+                self._boost_camera(30.0)
+                self._speak_async(line)
             return
 
         if cmd.action == "search":
@@ -2020,6 +2088,8 @@ class Hub:
                 await self.log_to_ui(f"{self.t('cmd_not_recognized')}: «{text}»", "warn")
         elif action == "stt":
             self._toggle_stt(bool(msg.get("enabled", True)))
+        elif action == "phone_audio":
+            asyncio.create_task(self._handle_phone_audio(str(msg.get("pcm_b64", ""))))
         elif action == "conv_mode":
             self._set_conv_mode(str(msg.get("mode", "button")), msg.get("pause"))
             await self.broadcast(self.status())

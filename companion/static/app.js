@@ -21,6 +21,8 @@ const I18N = {
     talk_hint_free: "🆓 Modo libre: Cozmo escucha solo tras su pausa. Habla cuando suene el pitido.",
     talk_hint_wake: "🗣️ Wake-word activo: di «Cozmo» y habla",
     wizard_restart: "🧙 Repetir asistente de configuración",
+    phone_mic: "📱 Micrófono del celular", phone_mic_stop: "⏹ Enviar y parar",
+    phone_mic_sent: "📱 Audio del celular enviado", phone_mic_error: "📱 Micrófono no disponible (¿HTTPS?)",
     wizard_kicker: "🧙 Asistente de configuración",
     cam_empty: "Sin imagen: conecta el robot y pulsa Activar",
     photo_title: "Tomar foto", record_title: "Grabar video", faces_title: "Detección de caras en vivo",
@@ -76,6 +78,8 @@ const I18N = {
     talk_hint_free: "🆓 Hands-free: Cozmo listens on his own after his pause. Speak at the beep.",
     talk_hint_wake: "🗣️ Wake-word on: say \"Cozmo\" and talk",
     wizard_restart: "🧙 Replay setup wizard",
+    phone_mic: "📱 Phone microphone", phone_mic_stop: "⏹ Send & stop",
+    phone_mic_sent: "📱 Phone audio sent", phone_mic_error: "📱 Mic unavailable (HTTPS?)",
     wizard_kicker: "🧙 Setup wizard",
     cam_empty: "No image yet: connect the robot and press Enable",
     photo_title: "Take a photo", record_title: "Record video", faces_title: "Live face detection",
@@ -1032,6 +1036,83 @@ function toggleListen() {
   send({ action: "stt", enabled: listening });
 }
 $("btn-talk").addEventListener("click", toggleListen);
+
+/* Phone microphone: record -> decode/resample to 16 kHz PCM in-browser -> server Vosk */
+let phoneRecorder = null;
+let phoneChunks = [];
+let phoneStream = null;
+
+function updatePhoneMicBtn() {
+  const btn = $("btn-phone-mic");
+  const label = $("btn-phone-mic-label");
+  if (!btn || !label) return;
+  const recording = !!phoneRecorder;
+  label.textContent = recording ? t("phone_mic_stop") : t("phone_mic");
+  btn.classList.toggle("recording", recording);
+  btn.classList.toggle("active", recording);
+}
+
+async function sendPhoneAudio() {
+  try {
+    const blob = new Blob(phoneChunks, { type: (phoneRecorder && phoneRecorder.mimeType) || "audio/webm" });
+    const buf = await blob.arrayBuffer();
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new Ctx();
+    const decoded = await ctx.decodeAudioData(buf.slice(0));
+    const off = new OfflineAudioContext(1, Math.ceil(decoded.duration * 16000), 16000);
+    const src = off.createBufferSource();
+    src.buffer = decoded;
+    src.connect(off.destination);
+    src.start();
+    const rendered = await off.startRendering();
+    const data = rendered.getChannelData(0);
+    const pcm = new Int16Array(data.length);
+    for (let i = 0; i < data.length; i++) {
+      const s = Math.max(-1, Math.min(1, data[i]));
+      pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+    }
+    const bytes = new Uint8Array(pcm.buffer);
+    let bin = "";
+    const CHUNK = 0x8000;
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+    }
+    send({ action: "phone_audio", pcm_b64: btoa(bin) });
+    log(t("phone_mic_sent"), "ok");
+  } catch (e) {
+    log(t("phone_mic_error") + " " + e.message, "error");
+  }
+}
+
+async function togglePhoneMic() {
+  if (phoneRecorder) {
+    phoneRecorder.stop();
+    return;
+  }
+  try {
+    phoneStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (e) {
+    log(t("phone_mic_error"), "error");
+    return;
+  }
+  phoneChunks = [];
+  phoneRecorder = new MediaRecorder(phoneStream);
+  phoneRecorder.ondataavailable = (e) => { if (e.data && e.data.size) phoneChunks.push(e.data); };
+  phoneRecorder.onstop = async () => {
+    phoneStream.getTracks().forEach((tr) => tr.stop());
+    phoneStream = null;
+    phoneRecorder = null;
+    updatePhoneMicBtn();
+    await sendPhoneAudio();
+  };
+  phoneRecorder.start();
+  playTalkChime();
+  updatePhoneMicBtn();
+}
+$("btn-phone-mic").addEventListener("click", togglePhoneMic);
+if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder) {
+  $("btn-phone-mic").style.display = "";
+}
 
 /* Conversation mode */
 $("conv-mode-select").addEventListener("change", (e) =>
