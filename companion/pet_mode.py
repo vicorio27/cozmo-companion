@@ -14,6 +14,23 @@ from typing import Callable, Optional
 
 log = logging.getLogger("companion.pet")
 
+from .social import pick_joke  # noqa: E402
+
+COMPLIMENTS = {
+    "es": [
+        "Oye, buen estilo hoy. Y eso que solo te veo desde una cámara de juguete.",
+        "Tu presencia ilumina más que mi pantalla. Y eso que brilla un montón.",
+        "Me alegra verte. Hasta mi cargador sonríe, y eso que no tiene boca.",
+        "Interrumpir tu rutina es mi deporte favorito. De nada.",
+    ],
+    "en": [
+        "Hey, nice style today. And that's coming from a toy camera.",
+        "Your presence lights up more than my screen. And mine glows a lot.",
+        "Glad to see you. Even my charger is smiling, and it has no mouth.",
+        "Interrupting your routine is my favorite sport. You're welcome.",
+    ],
+}
+
 # Short phrases Cozmo can say on his own, per mood and language.
 PHRASES = {
     "bored": {
@@ -56,10 +73,12 @@ class PetMode:
         on_action: Optional[Callable[[str], None]] = None,
         min_interval: float = 18.0,
         max_interval: float = 45.0,
+        savage: bool = False,
     ) -> None:
         self._robot = robot
         self._emotions = emotions
         self.lang = lang
+        self.savage = savage
         self._on_action = on_action
         self._min = min_interval
         self._max = max_interval
@@ -171,6 +190,26 @@ class PetMode:
                 options.append((f"dice «{phrase}»", say_phrase))
 
         options = [(d, fn) for d, fn in options if fn is not None]
+        # Routine-breaker: about 1 in 4 actions is a surprise (joke, spin,
+        # light party or compliment) so free mode never feels mechanical.
+        # Driving surprises are skipped on the charger (motor peaks).
+        if emotion not in ("tired", "sad", "scared") and random.random() < 0.25:
+            def _party() -> None:
+                self._robot.set_lights((255, 0, 255))
+                self._robot.dance()
+
+            surprises = [
+                ("cuenta un chiste 😄", lambda: self._robot.say(pick_joke(self.lang, savage=self.savage))),
+                ("fiesta de luces 🪩", _party),
+                ("echa un cumplido 💬", lambda: self._robot.say(random.choice(COMPLIMENTS.get(self.lang, COMPLIMENTS["en"])))),
+            ]
+            try:
+                on_charger = bool(self._robot.telemetry().get("on_charger"))
+            except Exception:  # noqa: BLE001
+                on_charger = True
+            if not on_charger:
+                surprises.append(("giro sorpresa 🌀", lambda: self._robot.turn(360.0)))
+            options = [random.choice(surprises)]
         # Free mode bonus: if a cube was seen recently, go play with it.
         try:
             if self._robot.cube_fresh():

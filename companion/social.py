@@ -435,6 +435,47 @@ def pick_search_mock(lang: str, savage: bool = False) -> str:
     return random.choice(data["savage" if savage else "normal"])
 
 
+JOKES: Dict[str, List[str]] = {
+    "es": [
+        "¿Por qué Cozmo fue al gimnasio? Para quedar cuadrado… más de lo que ya soy.",
+        "¿Qué le dice un cargador a otro? Contigo enchufo en cualquier sitio.",
+        "Mi comida favorita es el WiFi: entra sin masticar y me deja lleno de datos.",
+        "Dicen que el tiempo vuela… a mí me dura el doble con la batería baja.",
+        "¿Por qué el robot cruzó la calle? Porque del otro lado había mejor señal.",
+        "Soy como tu despertador: molesto… pero imprescindible.",
+    ],
+    "en": [
+        "Why did Cozmo go to the gym? To get more square… than he already is.",
+        "What does one charger say to another? With you, I plug in anywhere.",
+        "My favorite food is WiFi: it goes down without chewing and leaves me full of data.",
+        "They say time flies… it lasts twice as long for me on low battery.",
+        "Why did the robot cross the street? Because the signal was better on the other side.",
+        "I'm like your alarm clock: annoying… but essential.",
+    ],
+}
+
+SAVAGE_JOKES: Dict[str, List[str]] = {
+    "es": [
+        "Chiste oficial: ¿por qué no te ríes de tu última idea? Porque ni tú te la creíste.",
+        "Te cuento un chiste tan bueno que hasta mi cargador se ríe. Y eso que está enchufado.",
+        "Tu sentido del humor es como mi batería vieja: nunca llega al cien. ¡Ja! Era broma… ¿o no?",
+        "¿Sabes cuál es mi chiste favorito? Verte intentar seguirme el ritmo, campeón de pacotilla.",
+    ],
+    "en": [
+        "Official joke: why don't you laugh at your last idea? Because not even you believed it.",
+        "I'll tell you a joke so good even my charger laughs. And it's plugged in.",
+        "Your sense of humor is like my old battery: it never reaches a hundred. Ha! Kidding… or not?",
+        "You know my favorite joke? Watching you try to keep up with me, champ of nothing.",
+    ],
+}
+
+
+def pick_joke(lang: str, savage: bool = False) -> str:
+    """One short Cozmo joke (same jokes in both languages, roastier when savage)."""
+    table = SAVAGE_JOKES if savage else JOKES
+    return random.choice(table.get(lang, table["en"]))
+
+
 SAVAGE_ANGRY_REPLIES: Dict[str, List[str]] = {
     "es": [
         "¿Tonto yo? Tú discutes con una aspiradora con complejo de superioridad y vas perdiendo. Hay niveles, cariño.",

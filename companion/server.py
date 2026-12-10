@@ -41,7 +41,7 @@ from .perception import FaceDetector, faces_available, turn_angle_for_face
 from .pet_mode import PetMode
 from .recorder import VideoRecorder
 from .robot import HEARTBEAT_TIMEOUT_SECS, Robot
-from .social import pick_angry, pick_greeting, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock
+from .social import pick_angry, pick_greeting, pick_joke, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock
 from .stt import VoskListener, stt_available
 from .tts import list_voices, preset_list, tts_available
 
@@ -282,6 +282,12 @@ class Hub:
         self.emotions = EmotionState(on_change=self._on_emotion_change)
         self.llm = OllamaClient(config.ollama_url, config.ollama_model, config.personality)
         self.memory = Memory(config.data_dir / "companion.db")
+        def _pet_interval(key: str, default: float) -> float:
+            try:
+                return max(5.0, float(os.environ.get(key, "") or default))
+            except ValueError:
+                return default
+
         self.pet = PetMode(
             self.robot,
             self.emotions,
@@ -289,6 +295,12 @@ class Hub:
             on_action=lambda desc: self.broadcast_ts(
                 {"type": "log", "level": "info", "message": f"🐾 {desc}"}
             ),
+            min_interval=_pet_interval("COZMO_PET_MIN_SECS", 18.0),
+            max_interval=max(
+                _pet_interval("COZMO_PET_MIN_SECS", 18.0),
+                _pet_interval("COZMO_PET_MAX_SECS", 45.0),
+            ),
+            savage=config.personality == "unleashed",
         )
 
         self._stt_available = stt_available(config.vosk_model)
@@ -2090,6 +2102,7 @@ class Hub:
         elif action == "personality":
             name = str(msg.get("name", ""))
             if self.llm.set_personality(name):
+                self.pet.savage = name == "unleashed"
                 await self.log_to_ui(f"🎭 {self.llm.personality_display(self.lang)}")
                 await self.broadcast(self.status())
         elif action == "models":
@@ -2324,8 +2337,18 @@ class Hub:
             try:
                 if not self.robot.connected:
                     no_viewers_since = None
-                elif self.robot.camera_enabled:
-                    keep_faces = bool(self.faces_enabled and self._face_detector)
+                elif self.robot.camera_enabled or self.pet.running:
+                    # Free mode watches for people: keep the camera alive and
+                    # run face detection even without the 👤 toggle.
+                    if self.pet.running and not self.robot.camera_enabled and not self._social_active:
+                        self.robot.submit(self._safe(self.robot.set_camera, True))
+                    face_detector = (
+                        self._face_detector if self.faces_enabled
+                        else (self._social_detector or self._face_detector)
+                    )
+                    keep_faces = bool(
+                        (self.faces_enabled or self.pet.running) and face_detector
+                    )
                     keep_recording = self.recorder.recording
                     if not self.clients and not keep_faces and not keep_recording and not self._social_active:
                         # Nobody is watching: turn the camera off to save battery.
@@ -2357,7 +2380,7 @@ class Hub:
                                 if face_future is None:
                                     loop = asyncio.get_running_loop()
                                     face_future = loop.run_in_executor(
-                                        None, self._face_detector.detect_jpeg, data
+                                        None, face_detector.detect_jpeg, data
                                     )
             except Exception:  # noqa: BLE001
                 log.exception("camera loop error")
@@ -2398,13 +2421,17 @@ class Hub:
                 ):
                     friendly = bool(width and faces[0][2] / width > 0.18)
                     savage = getattr(self.llm, "personality", "") == "unleashed"
-                    line = self._greeting_line(
-                        savage=savage,
-                        friendly=friendly,
-                        name=person.get("name") if person else None,
-                        tone=person.get("tone") if person else None,
-                        last_topic=person.get("last_topic") if person else None,
-                    )
+                    if self.pet.running and random.random() < 0.45:
+                        # Free mode sees you → joke first, routine broken.
+                        line = pick_joke(self.lang, savage=savage)
+                    else:
+                        line = self._greeting_line(
+                            savage=savage,
+                            friendly=friendly,
+                            name=person.get("name") if person else None,
+                            tone=person.get("tone") if person else None,
+                            last_topic=person.get("last_topic") if person else None,
+                        )
                     if not person:
                         line = self._with_name_question(line)
                     if person:
