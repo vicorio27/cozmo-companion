@@ -212,6 +212,18 @@ class Memory:
             return None
         return self._person_dict(row)
 
+    def diary(self, limit: int = 30) -> List[dict]:
+        """Newest-first life log across all kinds (for the UI diary card)."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT ts, kind, text, person_id FROM interactions ORDER BY ts DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [
+            {"ts": r[0], "kind": r[1], "text": r[2], "person_id": r[3]}
+            for r in rows
+        ]
+
     def people(self) -> List[dict]:
         try:
             with self._lock:

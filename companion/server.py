@@ -21,6 +21,8 @@ import re
 import threading
 import time
 import unicodedata
+import urllib.error
+import urllib.request
 from collections import deque
 from pathlib import Path
 from typing import List, Optional, Set
@@ -377,6 +379,7 @@ class Hub:
         self._conv_skip_pause = False
         self._hb_warned = False
         self._hb_disconnecting = False
+        self._hb_probed = False
         self._last_event_say_ts = 0.0
         self._recent_greetings: List[str] = []
 
@@ -738,6 +741,7 @@ class Hub:
             )
             if person_id:
                 self.memory.set_person_tone(person_id, "rival", topic=text)
+            self._emit_webhook("insult", text=text, person=person_id)
             await self.broadcast({"type": "chat", "role": "cozmo", "text": reply})
             if speak and self.robot.connected:
                 self._speak_async(reply)
@@ -861,6 +865,36 @@ class Hub:
                 pass
 
         threading.Thread(target=_click, daemon=True).start()
+
+    def _emit_webhook(self, event: str, **data) -> None:
+        """POST a life event to COZMO_WEBHOOK_URL (home automation hooks)."""
+        url = os.environ.get("COZMO_WEBHOOK_URL", "").strip()
+        if not url:
+            return
+        payload = {
+            "event": event,
+            "ts": time.time(),
+            "data": data,
+            "robot": {
+                "battery": self.robot.battery_voltage(),
+                "battery_pct": self.robot.battery_percent(),
+                "link_ok": self.robot.link_ok,
+            },
+        }
+
+        def post() -> None:
+            try:
+                req = urllib.request.Request(
+                    url,
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                urllib.request.urlopen(req, timeout=5).close()
+            except Exception as e:  # noqa: BLE001
+                log.debug("Webhook %s failed: %s", event, e)
+
+        threading.Thread(target=post, daemon=True).start()
 
     def _pc_beep(self) -> None:
         """Short pleasant PC-speaker chime so humans know Cozmo is listening."""
@@ -1336,6 +1370,9 @@ class Hub:
             )
             await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
             self._speak_async(line)
+            # Their name lights up on Cozmo's face for a few seconds.
+            r.submit(self._safe(r.set_face_text, name.upper()[:14]))
+            asyncio.create_task(self._restore_face_after(6.0))
         else:
             line = (
                 "No te veo bien para aprenderte. Ponte de frente, con luz suave en la cara, y repite."
@@ -1346,6 +1383,99 @@ class Hub:
             await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
             self._speak_async(line)
         await self.broadcast(self.status())
+
+    async def _restore_face_after(self, seconds: float) -> None:
+        await asyncio.sleep(seconds)
+        if self.robot.connected:
+            self.robot.submit(self._safe(self.robot.set_face, "auto"))
+
+    async def _cube_game_quicktap(self) -> None:
+        """Quick Tap: cube flashes colors; tap it on every NON-red flash, fast.
+
+        Tap on red = foul. Scored per round; Cozmo narrates only start/end so
+        speech never lags the game clock.
+        """
+        if self._cube_active or self._social_active:
+            await self.log_to_ui("🧱 Ya estoy jugando, espera…", "warn")
+            return
+        if not self._require_robot():
+            return
+        es = self.lang == "es"
+        self._cube_active = True
+        self.emotions.set("excited", reason="quick tap", force=True)
+        loop = asyncio.get_running_loop()
+        r = self.robot
+        try:
+            intro = (
+                "⚡ Quick Tap: toca el cubo SOLO si NO está rojo. ¡Rápido!"
+                if es else "⚡ Quick Tap: tap the cube ONLY when it is NOT red. Fast!"
+            )
+            await self.log_to_ui(intro, "info")
+            self._speak_async(intro)
+            cube_id = await loop.run_in_executor(None, r.connect_cube)
+            if cube_id is None:
+                line = (
+                    "No pude conectar con el cubo. Acércalo y tócalo para despertarlo."
+                    if es else "I couldn't connect to the cube. Bring it closer and tap it to wake it."
+                )
+                await self.log_to_ui(f"🧱 {line}", "warn")
+                self._speak_async(line)
+                return
+            score = 0
+            for rnd in range(1, 9):
+                is_red = random.random() < 0.3
+                color = "red" if is_red else random.choice(
+                    ["green", "blue", "white", "yellow", "purple", "cyan"]
+                )
+                await loop.run_in_executor(None, r.set_cube_lights, color)
+                started = time.time()
+                tap = await loop.run_in_executor(None, r.wait_cube_tap, 1.6)
+                dt = time.time() - started
+                if is_red:
+                    if tap:
+                        score -= 50
+                        note = "¡Rojo! Foul, tocas demasiado."
+                    else:
+                        score += 30
+                        note = "Rojo sin tocar: perfecto autocontrol."
+                elif tap:
+                    pts = max(10, 100 - int(dt * 40))
+                    score += pts
+                    note = f"¡Tap en {dt:.1f} s! +{pts}"
+                else:
+                    score -= 20
+                    note = "Sin tap… el cubo quedó esperando."
+                if not es:
+                    note = {
+                        "¡Rojo! Foul, tocas demasiado.": "Red! Foul, you tapped anyway.",
+                        "Rojo sin tocar: perfecto autocontrol.": "Red and untouched: perfect self-control.",
+                    }.get(note, note)
+                    if tap and not is_red:
+                        note = f"Tap in {dt:.1f} s! +{max(10, 100 - int(dt * 40))}"
+                    elif not tap and not is_red:
+                        note = "No tap... the cube is still waiting."
+                await self.log_to_ui(f"⚡ Ronda {rnd}/8 · {color}: {note} · Total {score}", "info")
+            await loop.run_in_executor(None, r.set_cube_lights, "off")
+            if score >= 300:
+                line = (f"¡{score} puntos! Campeón del Quick Tap. Este cubo y yo somos imbatibles."
+                        if es else f"{score} points! Quick Tap champion. This cube and I are unbeatable.")
+            elif score >= 0:
+                line = (f"{score} puntos. Nada mal, humano. El cubo parpadea de emoción."
+                        if es else f"{score} points. Not bad, human. The cube is blinking with excitement.")
+            else:
+                line = (f"{score} puntos... ni mi cargador confía en tus reflejos."
+                        if es else f"{score} points... not even my charger trusts your reflexes.")
+            self.emotions.set("happy" if score >= 0 else "bored", reason="quick tap", force=True)
+            await self.log_to_ui(f"⚡ {line}", "ok")
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+            self._speak_async(line)
+            self._emit_webhook("quicktap_done", score=score)
+        except Exception as e:  # noqa: BLE001
+            log.exception("Quick Tap failed: %s", e)
+            await self.log_to_ui(f"⚡ Error en Quick Tap: {e}", "error")
+        finally:
+            self._cube_active = False
+            await self.broadcast(self.status())
 
     async def _cube_action(self, kind: str) -> None:
         """Run one cube-play mode on the robot thread and narrate the result."""
@@ -1417,6 +1547,8 @@ class Hub:
             )
             await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
             self._speak_async(line)
+            if found:
+                self._emit_webhook("cube_found", kind=kind)
         except Exception as e:  # noqa: BLE001
             log.exception("Cube action failed: %s", e)
             await self.log_to_ui(f"🧱 Error con el cubo: {e}", "error")
@@ -1867,6 +1999,14 @@ class Hub:
                 r.submit(self._safe(r.lights_off))
             return
 
+        if cmd.action == "show_text":
+            text = (cmd.text or "").strip()
+            if text and r.connected:
+                r.submit(self._safe(r.set_face_text, text))
+                await self.log_to_ui(f"🖥️ {text}", "ok")
+                await self.broadcast(self.status())
+            return
+
         if cmd.action == "camera_on":
             # Explicit semantic request ("look at me" / "turn your camera on"):
             # this - and physical pickup/petting - is what wakes the camera.
@@ -2097,6 +2237,8 @@ class Hub:
             self._toggle_wake(bool(msg.get("enabled", True)))
         elif action == "faces":
             self._toggle_faces(bool(msg.get("enabled", True)))
+        elif action == "cube_game":
+            asyncio.create_task(self._cube_game_quicktap())
         elif action in ("cube_search", "cube_approach", "cube_push", "cube_pickup", "cube_play"):
             asyncio.create_task(self._cube_action(action.split("_", 1)[1]))
         elif action == "learn_face":
@@ -2576,6 +2718,11 @@ class Hub:
                     )
                     await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
                     self._speak_async(line)
+                    self._emit_webhook(
+                        "face_seen",
+                        person=person.get("name") if person else None,
+                        line=line,
+                    )
                     self._last_face_greet = now
         else:
             self._face_absent_checks += 1
@@ -2608,6 +2755,7 @@ class Hub:
                 if self.robot.link_ok:
                     self._hb_warned = False
                     self._hb_disconnecting = False
+                    self._hb_probed = False
                 elif self.robot.connected and hb_age is not None:
                     if hb_age > HEARTBEAT_TIMEOUT_SECS and not self._hb_warned:
                         self._hb_warned = True
@@ -2617,7 +2765,24 @@ class Hub:
                             else f"💔 No robot heartbeat for {hb_age:.0f} s: check Cozmo's WiFi/battery",
                             "warn",
                         )
-                    if hb_age > HEARTBEAT_TIMEOUT_SECS * 2 and not self._hb_disconnecting:
+                    # Active probe before declaring death: RobotState streaming
+                    # can sleep while the animation stream is idle-off, which
+                    # looks exactly like a dead link. Wake it briefly and look
+                    # for fresh packets before giving up on the connection.
+                    if hb_age > HEARTBEAT_TIMEOUT_SECS and not self._hb_probed:
+                        self._hb_probed = True
+                        loop = asyncio.get_running_loop()
+                        await loop.run_in_executor(None, self.robot.probe_link)
+                        self.robot.poll_heartbeat()
+                        if self.robot.link_ok:
+                            self._hb_warned = False
+                            self._hb_probed = False
+                    hb_age = self.robot.heartbeat_age()
+                    if (
+                        hb_age is not None
+                        and hb_age > HEARTBEAT_TIMEOUT_SECS * 2
+                        and not self._hb_disconnecting
+                    ):
                         self._hb_disconnecting = True
                         log.warning("Robot heartbeat lost (%.0f s): force disconnect", hb_age)
                         await self.log_to_ui(
@@ -2727,6 +2892,7 @@ class Hub:
             return
         self._last_battery_warn = time.time()
         await self.log_to_ui(self.t("evt_low_battery"), "warn")
+        self._emit_webhook("low_battery", voltage=round(float(voltage), 2))
         self.robot.submit(self._safe(self.robot.say, self.t("evt_low_battery_say")))
 
     async def _maybe_auto_disconnect(self) -> None:
@@ -2827,6 +2993,11 @@ def create_app(config: Config) -> FastAPI:
                 "ts": int(st.st_mtime),
             })
         return {"photos": items[:120]}
+
+    @app.get("/api/diary")
+    async def diary():
+        """Cozmo's life log: recent interactions + known people."""
+        return {"entries": hub.memory.diary(), "people": hub.memory.people()}
 
     @app.websocket("/ws")
     async def websocket_endpoint(ws: WebSocket) -> None:

@@ -15,6 +15,7 @@ from __future__ import annotations
 import io
 import logging
 import os
+import queue
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -146,6 +147,11 @@ class Robot:
         # Last visually detected cube (pycozmo exposes no cube pose).
         self._cube_seen_ts = 0.0
         self._cube_cand: Optional[dict] = None
+        # BLE cube connection (lights + tap events), via protocol packets.
+        self._cube_id: Optional[int] = None
+        self._cube_factory_id: Optional[int] = None
+        self._tap_queue: "queue.Queue" = queue.Queue(maxsize=64)
+        self._tap_handler_on = False
 
         # Latest camera frame, cached from EvtNewRawCameraImage (PIL Image).
         self._latest_frame = None
@@ -229,6 +235,33 @@ class Robot:
                 self._hb_snapshot = snapshot
                 self._last_heartbeat_ts = time.time()
                 self._heartbeat_count += 1
+
+    def probe_link(self) -> bool:
+        """Actively probe liveness: wake the stream briefly and watch for packets.
+
+        RobotState streaming can sleep while the animation stream is idle-off,
+        which would look exactly like a dead link. Enabling animations for a
+        moment forces fresh packets; if the pose frame advances, Cozmo is
+        alive. The stream is put back to sleep afterwards when it was off.
+        """
+        with self._lock:
+            client = self._client
+            was_active = self._anim_active
+        if client is None:
+            return False
+        before = (getattr(client, "pose_frame_id", None), id(getattr(client, "_latest_image", None)))
+        try:
+            client.enable_animations(True)
+        except Exception:  # noqa: BLE001
+            return False
+        time.sleep(1.2)
+        after = (getattr(client, "pose_frame_id", None), id(getattr(client, "_latest_image", None)))
+        if not was_active:
+            try:
+                self.stop_animation_stream()
+            except Exception:  # noqa: BLE001
+                pass
+        return after != before
 
     @property
     def link_ok(self) -> bool:
@@ -980,6 +1013,123 @@ class Robot:
                 pass
         return "carrying" if carrying else "played"
 
+    # -- Cube lights & taps (BLE via protocol packets) -----------------
+
+    def _on_cube_tap_packet(self, _cli, pkt) -> None:
+        try:
+            intensity = int(getattr(pkt, "tap_pos", 0) or 0) - int(getattr(pkt, "tap_neg", 0) or 0)
+            taps = int(getattr(pkt, "num_taps", 1) or 1)
+        except Exception:  # noqa: BLE001
+            intensity, taps = 1, 1
+        try:
+            self._tap_queue.put_nowait((time.time(), intensity, taps))
+        except queue.Full:
+            try:
+                self._tap_queue.get_nowait()
+                self._tap_queue.put_nowait((time.time(), intensity, taps))
+            except Exception:  # noqa: BLE001
+                pass
+
+    def connect_cube(self, timeout: float = 10.0) -> Optional[int]:
+        """Connect the first available light cube over BLE; return its object id."""
+        client = self._get_client()
+        with self._lock:
+            if self._cube_id is not None:
+                try:
+                    if self._cube_id in getattr(client, "connected_objects", {}):
+                        return self._cube_id
+                except Exception:  # noqa: BLE001
+                    pass
+                self._cube_id = None
+        deadline = time.time() + timeout
+        factory_id = None
+        while time.time() < deadline:
+            for fid, obj in dict(getattr(client, "available_objects", {})).items():
+                if "LIGHTCUBE" in str(getattr(obj, "object_type", "")):
+                    factory_id = fid
+                    break
+            if factory_id is not None:
+                break
+            time.sleep(0.25)
+        if factory_id is None:
+            return None
+        pe = pycozmo.protocol_encoder
+        try:
+            client.conn.send(pe.ObjectConnect(factory_id=factory_id, connect=True))
+        except Exception as e:  # noqa: BLE001
+            log.warning("Cube connect send failed: %s", e)
+            return None
+        cube_id = None
+        while time.time() < deadline:
+            connected = getattr(client, "connected_objects", {})
+            if connected:
+                cube_id = next(iter(connected.keys()))
+                break
+            time.sleep(0.25)
+        if cube_id is None:
+            return None
+        with self._lock:
+            self._cube_id = int(cube_id)
+            self._cube_factory_id = int(factory_id)
+        # Wake the cube's own tap events + accel stream (best effort).
+        try:
+            client.conn.send(pe.StreamObjectAccel(object_id=int(cube_id), enable=True))
+        except Exception:  # noqa: BLE001
+            pass
+        if not self._tap_handler_on:
+            try:
+                client.add_handler(pe.ObjectTapped, self._on_cube_tap_packet)
+                self._tap_handler_on = True
+            except Exception as e:  # noqa: BLE001
+                log.warning("Could not register cube tap handler: %s", e)
+        log.info("Cube connected: factory=0x%08x object=%s", int(factory_id), cube_id)
+        return int(cube_id)
+
+    @staticmethod
+    def _cube_light_state(color_name: str):
+        import pycozmo.lights as L
+
+        presets = {
+            "red": L.red_light, "green": L.green_light, "blue": L.blue_light,
+            "white": L.white_light, "off": L.off_light,
+        }
+        if color_name in presets:
+            return presets[color_name]
+        rgb = {
+            "yellow": (255, 200, 0), "purple": (160, 0, 255),
+            "pink": (255, 80, 180), "orange": (255, 120, 0), "cyan": (0, 220, 255),
+        }.get(color_name, (255, 255, 255))
+        pe = pycozmo.protocol_encoder
+        return pe.LightState(
+            on_color=L.Color(rgb=rgb).to_int16(), off_color=0,
+            on_frames=0, off_frames=0, transition_on_frames=0,
+            transition_off_frames=0, offset=0,
+        )
+
+    def set_cube_lights(self, color_name: str) -> bool:
+        """Set all 4 LEDs of the connected cube (connects first if needed)."""
+        client = self._get_client()
+        cube_id = self._cube_id or self.connect_cube()
+        if cube_id is None:
+            return False
+        pe = pycozmo.protocol_encoder
+        light = self._cube_light_state(color_name)
+        try:
+            client.conn.send(pe.CubeId(object_id=int(cube_id)))
+            client.conn.send(pe.CubeLights(states=(light, light, light, light)))
+            return True
+        except Exception as e:  # noqa: BLE001
+            log.warning("Cube lights failed: %s", e)
+            return False
+
+    def wait_cube_tap(self, timeout: float = 2.0) -> Optional[Tuple[float, int]]:
+        """Block (robot thread) waiting for a cube tap; returns (intensity, taps)."""
+        try:
+            _ts, intensity, taps = self._tap_queue.get(timeout=timeout)
+            return intensity, taps
+        except queue.Empty:
+            return None
+
     def react_petted(self) -> None:
         """Happy wiggle when someone pets the backpack sensor."""
         self.set_lights((255, 105, 180))
@@ -1048,6 +1198,39 @@ class Robot:
             self._face_pkt = packet
             self._face_sent_at = time.time()
             self._face_expression = expression
+        return True
+
+    def set_face_text(self, text: str) -> bool:
+        """Show short text (e.g. a name) big on the OLED face panel."""
+        from pycozmo.image_encoder import ImageEncoder
+
+        from .face import render_text
+
+        with self._lock:
+            client = self._client
+        if client is None:
+            return False
+        image = render_text(text)
+        if image is None:
+            return False
+        try:
+            packet = pycozmo.protocol_encoder.DisplayImage(
+                image=bytes(ImageEncoder(image).encode())
+            )
+            client.conn.send(packet)
+            time.sleep(0.05)
+            client.conn.send(packet)
+            try:
+                client.anim_controller.last_image_pkt = packet
+            except Exception:  # noqa: BLE001
+                pass
+        except Exception as e:  # noqa: BLE001
+            log.warning("Could not display face text %r: %s", text, e)
+            return False
+        with self._lock:
+            self._face_pkt = packet
+            self._face_sent_at = time.time()
+            self._face_expression = "custom"
         return True
 
     @property

@@ -131,6 +131,7 @@ class Command:
             "photo": {"es": "tomar foto", "en": "take photo"},
             "search": {"es": f"buscar «{self.text}» (con burla)", "en": f"search \"{self.text}\" (with mockery)"},
             "camera_on": {"es": "activar la cámara y mirarme", "en": "turn the camera on and look at me"},
+            "show_text": {"es": f"mostrar «{self.text}» en la cara", "en": f"show \"{self.text}\" on the face"},
             "learn_face": {"es": f"aprender cara de {self.text or 'la persona'}", "en": f"learn {self.text or 'the person'}'s face"},
             "sleep": {"es": "ir a dormir", "en": "go to sleep"},
             "happy": {"es": "ponerse feliz", "en": "be happy"},
@@ -193,6 +194,13 @@ def parse(text: str) -> Optional[Command]:
         )
         name = match.group(1).title() if match else ""
         return Command("learn_face", text=name, raw=raw)
+
+    # "show X" / "muestra X" — put text on Cozmo's OLED face.
+    for trigger in ("muestra ", "muestre ", "show "):
+        if text.startswith(trigger):
+            payload = text[len(trigger):].strip()
+            if payload:
+                return Command("show_text", text=payload.upper()[:14], raw=raw)
 
     # "say X" / "di X" — keep the remainder verbatim.
     for trigger in ("di ", "dec ", "say ", "repite "):

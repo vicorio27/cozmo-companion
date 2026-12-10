@@ -59,6 +59,9 @@ const I18N = {
     cubes_title: "🧱 Cubos", cube_search: "Buscar cubo", cube_approach: "Acercarse",
     cube_push: "Empujar", cube_pickup: "Levantar", cube_play: "¡A jugar con el cubo!",
     cube_state_unknown: "Sin cubo visto", cube_state_seen: "Cubo visto hace", cube_state_carrying: "🧱 ¡En pinzas!",
+    cube_game: "⚡ Quick Tap",
+    diary_title: "📖 Diario de Cozmo", diary_refresh: "Recargar diario",
+    diary_empty: "Todavía sin recuerdos: habla con Cozmo y quedarán aquí.",
     photos_refresh: "Recargar galería",
     photos_empty: "Sin fotos todavía. Pulsa 📸 y aparecerán aquí.",
   },
@@ -114,6 +117,9 @@ const I18N = {
     cubes_title: "🧱 Cubes", cube_search: "Find cube", cube_approach: "Approach",
     cube_push: "Push", cube_pickup: "Pick up", cube_play: "Play with the cube!",
     cube_state_unknown: "No cube seen", cube_state_seen: "Cube seen", cube_state_carrying: "🧱 In its lift!",
+    cube_game: "⚡ Quick Tap",
+    diary_title: "📖 Cozmo's diary", diary_refresh: "Reload diary",
+    diary_empty: "No memories yet: talk to Cozmo and they'll land here.",
     photos_refresh: "Reload gallery",
     photos_empty: "No photos yet. Press 📸 and they'll appear here.",
   },
@@ -627,7 +633,7 @@ function updateConnUI() {
 
 function enableControls(on) {
   ["btn-camera", "btn-photo", "btn-record", "btn-faces", "btn-learn-face", "btn-dance", "btn-look", "btn-stop",
-   "btn-cube-search", "btn-cube-approach", "btn-cube-push", "btn-cube-pickup", "btn-cube-play",
+   "btn-cube-search", "btn-cube-approach", "btn-cube-push", "btn-cube-pickup", "btn-cube-play", "btn-cube-game",
    "slider-lift", "slider-head", "color-picker"].forEach((id) => { $(id).disabled = !on; });
   $("btn-forget-face").disabled = !on || !$("known-face-select").value;
   document.querySelectorAll(".dpad-btn").forEach((b) => { b.disabled = !on; });
@@ -685,6 +691,44 @@ async function loadPhotos() {
   } catch (e) { /* gallery is best-effort */ }
 }
 $("btn-photos-refresh").addEventListener("click", loadPhotos);
+
+/* ---------------- Diary (Cozmo's life log) ---------------- */
+async function loadDiary() {
+  const box = $("diary-list");
+  if (!box) return;
+  try {
+    const resp = await fetch("/api/diary");
+    const data = await resp.json();
+    const entries = data.entries || [];
+    const people = {};
+    for (const p of data.people || []) people[p.face_id] = p.name;
+    for (const p of state.known_faces || []) people[p.face_id] = p.name;
+    box.innerHTML = "";
+    if (!entries.length) {
+      const p = document.createElement("p");
+      p.className = "hint";
+      p.textContent = t("diary_empty");
+      box.appendChild(p);
+      return;
+    }
+    const icons = { user: "🧑", cozmo: "🤖", command: "⌨️", event: "✨" };
+    for (const e of entries) {
+      const div = document.createElement("div");
+      div.className = "diary-item";
+      const when = document.createElement("span");
+      when.className = "diary-when";
+      when.textContent = new Date(e.ts * 1000).toLocaleString();
+      const who = document.createElement("b");
+      who.textContent = ` ${(icons[e.kind] || "•")} `;
+      const name = e.person_id && people[e.person_id] ? ` (${people[e.person_id]})` : "";
+      const body = document.createElement("span");
+      body.textContent = `${e.text}${name}`;
+      div.append(when, who, body);
+      box.appendChild(div);
+    }
+  } catch (err) { /* diary is best-effort */ }
+}
+$("btn-diary-refresh").addEventListener("click", loadDiary);
 
 /* ---------------- STT ---------------- */
 function updateTalkHint() {
@@ -837,6 +881,7 @@ $("btn-cube-approach").addEventListener("click", () => send({ action: "cube_appr
 $("btn-cube-push").addEventListener("click", () => send({ action: "cube_push" }));
 $("btn-cube-pickup").addEventListener("click", () => send({ action: "cube_pickup" }));
 $("btn-cube-play").addEventListener("click", () => send({ action: "cube_play" }));
+$("btn-cube-game").addEventListener("click", () => send({ action: "cube_game" }));
 $("btn-look").addEventListener("click", () => send({ action: "look" }));
 $("btn-stop").addEventListener("click", () => send({ action: "stop" }));
 
@@ -1517,6 +1562,8 @@ $("wz-lang-select").addEventListener("change", (e) => setWizardLanguage(e.target
 /* ---------------- Init ---------------- */
 applyI18n();
 loadPhotos();
+loadDiary();
+setInterval(loadDiary, 30000);
 connectWS();
 const wzParams = new URLSearchParams(location.search);
 if (!wzParams.has("nowizard") && (wzParams.has("setup") || !localStorage.getItem("cozmo_setup_done"))) {

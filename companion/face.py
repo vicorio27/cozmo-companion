@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Dict, Optional
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 WIDTH = 128
 HEIGHT = 32
@@ -39,6 +39,27 @@ EXPRESSIONS: Dict[str, dict] = {
 def expression_list(lang: str = "es") -> Dict[str, str]:
     """Expression id -> localized label, for the UI."""
     return {key: item.get(lang, item["en"]) for key, item in EXPRESSIONS.items()}
+
+
+def render_text(text: str) -> Optional[Image.Image]:
+    """Render short text (e.g. a name) big and centered on the 128x32 OLED."""
+    clean = "".join(ch for ch in (text or "").upper() if ch.isprintable()).strip()[:14]
+    if not clean:
+        return None
+    big = Image.new("1", (256, 64), color=0)
+    draw = ImageDraw.Draw(big)
+    try:
+        font = ImageFont.load_default(size=30)
+    except TypeError:  # older Pillow without size arg
+        font = ImageFont.load_default()
+    try:
+        bbox = draw.textbbox((0, 0), clean, font=font)
+        tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        x, y = (256 - tw) // 2 - bbox[0], (64 - th) // 2 - bbox[1]
+    except Exception:  # noqa: BLE001
+        x, y = 16, 18
+    draw.text((x, y), clean, font=font, fill=1)
+    return big.resize((WIDTH, HEIGHT), Image.NEAREST)
 
 
 def render(expression: str) -> Optional[Image.Image]:
