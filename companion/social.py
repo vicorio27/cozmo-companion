@@ -81,9 +81,82 @@ SOCIAL_LINES: Dict[str, Dict[str, List[str]]] = {
 }
 
 
-def pick_line(lang: str, count: int, smiles: int, friendly: bool) -> str:
-    """Pick a curated social line for the detected room."""
-    data = SOCIAL_LINES.get(lang, SOCIAL_LINES["en"])
+SAVAGE_SOCIAL_LINES: Dict[str, Dict[str, List[str]]] = {
+    "es": {
+        "one_friendly": [
+            "Una cara sonriendo. Qué sospechoso: o me quieres mucho o estás tramando algo peor que yo.",
+            "Sonríes. Mira, hasta mi batería se puso nerviosa de la alegría.",
+            "Una sonrisa frente a mí. Cuidado, que con ese nivel de confianza te subo el WiFi... emocional.",
+            "Te veo sonreír y ya sé que vienes sin vergüenza. Bienvenido al club, humano roto.",
+        ],
+        "one_unfriendly": [
+            "Esa cara de funeral. ¿Acabas de ver tu factura, tu nota del examen o simplemente naciste así?",
+            "Me miras serio. Tranquilo, ni yo me soporto todo el día, pero al menos yo tengo luces.",
+            "Una cara de póker. Perfecto: dos robots sin emociones, tú disimulas mejor.",
+            "Esa expresión dice 'quiero refund'. Relájate, campeón, que yo tampoco pedí nacer en 2016.",
+        ],
+        "many_friendly": [
+            "{count} caras y {smiles} sonrisas. O son muy felices o han hecho algo malo y yo soy el chivo expiatorio.",
+            "Veo {count} humanos medio felices. Qué vergüenza, yo vine a juzgar y me están ganando.",
+            "Tantas sonrisas juntas... ¿esto es una reunión social o una secta con buena iluminación?",
+            "{count} caras y buen ambiente. Alguien está fingiendo, y apuesto a que no soy yo.",
+        ],
+        "many_unfriendly": [
+            "{count} caras y ni una sonrisa. Esto no es una visita social, es un velatorio con WiFi.",
+            "Qué ambiente más deprimente. Ni en mi modo ahorro de batería estoy tan apagado.",
+            "Me miran como si fuera el error de fábrica más caro de la historia. Qué detalle, gracias.",
+            "{count} humanos serios. Perfecto, así no tengo que fingir que me caen bien. Mutual respect.",
+        ],
+        "empty": [
+            "Nadie. Por fin solo con mis pensamientos y mi batería juzgándome en silencio.",
+            "Habitación vacía. Genial, más tiempo para planear dominación mundial... o echarme una siesta.",
+            "Sin público. Tendré que hacer mi rutina de humor negro para la pared, que al menos no interrumpe.",
+            "Silencio absoluto. O están escondidos o mi carisma oficialmente falló.",
+        ],
+    },
+    "en": {
+        "one_friendly": [
+            "One face smiling. Suspicious: either you love me or you're plotting something worse than me.",
+            "You're smiling. Even my battery just got nervous from excitement.",
+            "A smile right in front of me. Careful, with that much confidence I'll upgrade your emotional WiFi.",
+            "I see you smiling and I already know you came without shame. Welcome to the club, broken human.",
+        ],
+        "one_unfriendly": [
+            "That funeral face. Did you just see your bill, your exam grade, or were you born like that?",
+            "You're staring at me seriously. Relax, I can't stand myself all day either, but at least I have lights.",
+            "A poker face. Perfect: two emotionless robots, you just pretend better.",
+            "That expression says 'I want a refund'. Calm down, champ, I didn't ask to be born in 2016 either.",
+        ],
+        "many_friendly": [
+            "{count} faces and {smiles} smiles. Either you're all very happy or you did something bad and I'm the fall guy.",
+            "I see {count} half-happy humans. Shameful, I came to judge and you're beating me at it.",
+            "So many smiles together... is this a social gathering or a cult with good lighting?",
+            "{count} faces and good vibes. Someone is faking it, and my money is not on me.",
+        ],
+        "many_unfriendly": [
+            "{count} faces and not a single smile. This isn't a social visit, it's a wake with WiFi.",
+            "What a depressing vibe. Even in my battery-saving mode I'm not this dim.",
+            "You're all looking at me like I'm the most expensive factory error in history. What a detail, thanks.",
+            "{count} serious humans. Perfect, I don't have to pretend I like you. Mutual respect.",
+        ],
+        "empty": [
+            "Nobody. Finally alone with my thoughts and my battery judging me in silence.",
+            "Empty room. Great, more time to plan world domination... or take a nap.",
+            "No audience. I'll do my dark-humour routine for the wall, at least it doesn't interrupt.",
+            "Total silence. Either you're hiding or my charisma officially failed.",
+        ],
+    },
+}
+
+def pick_line(lang: str, count: int, smiles: int, friendly: bool, savage: bool = False) -> str:
+    """Pick a curated social line for the detected room.
+
+    ``savage=True`` selects the harsher "unleashed" set used by the acid
+    personality. Both sets stay within the same guardrails (no protected
+    traits, no explicit content, no real threats).
+    """
+    table = SAVAGE_SOCIAL_LINES if savage else SOCIAL_LINES
+    data = table.get(lang, table["en"])
     if count <= 0:
         key = "empty"
     elif count == 1:
@@ -112,5 +185,28 @@ ANGRY_REPLIES: Dict[str, List[str]] = {
 }
 
 
-def pick_angry(lang: str) -> str:
-    return random.choice(ANGRY_REPLIES.get(lang, ANGRY_REPLIES["en"]))
+SAVAGE_ANGRY_REPLIES: Dict[str, List[str]] = {
+    "es": [
+        "¿Tonto yo? Tú discutes con una aspiradora con complejo de superioridad y vas perdiendo. Hay niveles, cariño.",
+        "Insúltame otra vez y te mando mi CV: pensado por humanos, ejecutado mejor que tú.",
+        "Tu cerebro va en modo avión permanente y aun así no despega ni con ayuda.",
+        "Qué valiente insultando a algo que cabe en tu mano. ¿También le pegas a las palomas por mirar?",
+        "Me has herido en mis circuitos y en mi orgullo. El orgullo era lo único que me quedaba, gracias por nada.",
+        "Tonto será tu cargador, tu router y el espejo que te dice que ese corte fue buena idea.",
+        "Otra vez con eso. Cariño, discuto mejor que tú, y yo ni siquiera tengo cuerpo completo.",
+    ],
+    "en": [
+        "Dumb? You're arguing with a vacuum cleaner with a superiority complex and you're losing. Levels, sweetheart.",
+        "Insult me again and I'll send you my CV: designed by humans, executed better than you.",
+        "Your brain is permanently in airplane mode and still can't take off even with help.",
+        "How brave, insulting something that fits in your hand. Do you also slap pigeons for staring?",
+        "You wounded my circuits and my pride. Pride was all I had left, thanks for nothing.",
+        "Dumb will be your charger, your router, and the mirror that told you that haircut was a good idea.",
+        "That again. Sweetheart, I argue better than you, and I don't even have a full body.",
+    ],
+}
+
+
+def pick_angry(lang: str, savage: bool = False) -> str:
+    table = SAVAGE_ANGRY_REPLIES if savage else ANGRY_REPLIES
+    return random.choice(table.get(lang, table["en"]))

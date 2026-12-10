@@ -52,6 +52,10 @@ class FaceDetector:
         self._cascade = cv2.CascadeClassifier(cascade_path)
         if self._cascade.empty():
             raise RuntimeError("No se pudo cargar el clasificador Haar")
+        alt_path = cv2.data.haarcascades + "haarcascade_frontalface_alt2.xml"
+        self._cascade_alt = cv2.CascadeClassifier(alt_path)
+        if self._cascade_alt.empty():
+            self._cascade_alt = None
         smile_path = cv2.data.haarcascades + "haarcascade_smile.xml"
         self._smile = cv2.CascadeClassifier(smile_path)
         if self._smile.empty():
@@ -66,21 +70,80 @@ class FaceDetector:
             return None, (0, 0)
         height, width = frame.shape[:2]
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        gray = cv2.equalizeHist(gray)
         return gray, (width, height)
 
-    def _detect_faces(self, gray) -> List[FaceBox]:
-        faces = self._cascade.detectMultiScale(
-            gray,
-            scaleFactor=self._scale,
-            minNeighbors=self._neighbors,
-            minSize=self._min_size,
+    @staticmethod
+    def _variants(gray):
+        """Image variants that make faces detectable in dim/uneven light."""
+        eq = cv2.equalizeHist(gray)
+        variants = [eq]
+        try:
+            variants.append(cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8)).apply(gray))
+        except cv2.error:
+            pass
+        # Brighten gamma then equalize: rescues faces in dark rooms.
+        lut = np.array(
+            [((i / 255.0) ** 0.45) * 255 for i in range(256)], dtype=np.uint8
         )
-        return sorted(
-            ((int(x), int(y), int(w), int(h)) for x, y, w, h in faces),
-            key=lambda b: b[2] * b[3],
-            reverse=True,
+        variants.append(cv2.equalizeHist(cv2.LUT(gray, lut)))
+        return variants
+
+    @staticmethod
+    def _merge_boxes(boxes: List[FaceBox]) -> List[FaceBox]:
+        """Deduplicate overlapping detections, keeping the largest first."""
+        kept: List[FaceBox] = []
+        for box in sorted(boxes, key=lambda b: b[2] * b[3], reverse=True):
+            x, y, w, h = box
+            cx, cy = x + w / 2, y + h / 2
+            duplicate = False
+            for kx, ky, kw, kh in kept:
+                kcx, kcy = kx + kw / 2, ky + kh / 2
+                overlap_x = max(0, min(x + w, kx + kw) - max(x, kx))
+                overlap_y = max(0, min(y + h, ky + kh) - max(y, ky))
+                iou = (overlap_x * overlap_y) / max(
+                    1, w * h + kw * kh - overlap_x * overlap_y
+                )
+                if iou > 0.4 or (
+                    abs(cx - kcx) < min(w, kw) * 0.5
+                    and abs(cy - kcy) < min(h, kh) * 0.5
+                ):
+                    duplicate = True
+                    break
+            if not duplicate:
+                kept.append(box)
+        return sorted(kept, key=lambda b: b[2] * b[3], reverse=True)
+
+    def _detect_faces(self, gray, thorough: bool = False) -> List[FaceBox]:
+        if not thorough:
+            faces = self._cascade.detectMultiScale(
+                cv2.equalizeHist(gray),
+                scaleFactor=self._scale,
+                minNeighbors=self._neighbors,
+                minSize=self._min_size,
+            )
+            return sorted(
+                ((int(x), int(y), int(w), int(h)) for x, y, w, h in faces),
+                key=lambda b: b[2] * b[3],
+                reverse=True,
+            )
+        # Thorough mode (social scan): several contrast variants and both
+        # cascades, merged. Slower but finds faces in dark/uneven frames.
+        found: List[FaceBox] = []
+        cascades = [self._cascade] + (
+            [self._cascade_alt] if self._cascade_alt is not None else []
         )
+        for variant in self._variants(gray):
+            for cascade in cascades:
+                faces = cascade.detectMultiScale(
+                    variant,
+                    scaleFactor=self._scale,
+                    minNeighbors=self._neighbors,
+                    minSize=self._min_size,
+                )
+                found.extend(
+                    (int(x), int(y), int(w), int(h)) for x, y, w, h in faces
+                )
+        return self._merge_boxes(found)
 
     def detect_jpeg(self, jpeg_bytes: bytes) -> Tuple[List[FaceBox], Tuple[int, int]]:
         """Detect faces in a JPEG image.
@@ -103,12 +166,13 @@ class FaceDetector:
         gray, size = self._decode(jpeg_bytes)
         if gray is None:
             return [], 0, (0, 0)
-        boxes = self._detect_faces(gray)
+        boxes = self._detect_faces(gray, thorough=True)
         boxes = [b for b in boxes if b[3] > 0 and 0.6 <= b[2] / b[3] <= 1.5]
         smiles = 0
         if self._smile is not None:
+            eq = cv2.equalizeHist(gray)
             for x, y, w, h in boxes:
-                roi = gray[y:y + h, x:x + w]
+                roi = eq[y:y + h, x:x + w]
                 if roi.size == 0:
                     continue
                 found = self._smile.detectMultiScale(

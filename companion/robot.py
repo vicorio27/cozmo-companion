@@ -135,6 +135,7 @@ class Robot:
 
         # Latest camera frame, cached from EvtNewRawCameraImage (PIL Image).
         self._latest_frame = None
+        self._latest_frame_ts = 0.0
 
         # Custom eye expression (1-bit display; color is fixed by the panel).
         self._face_pkt = None
@@ -293,6 +294,7 @@ class Robot:
     def _on_camera_image(self, _cli, image) -> None:
         with self._lock:
             self._latest_frame = image
+            self._latest_frame_ts = time.time()
 
     def _emit(self, name: str, value: object) -> None:
         cb = self.on_event
@@ -832,6 +834,35 @@ class Robot:
             self._camera_enabled = bool(enabled)
             if not enabled:
                 self._latest_frame = None
+                self._latest_frame_ts = 0.0
+
+    def latest_frame_ts(self) -> float:
+        """Timestamp of the newest cached camera frame (0.0 if none yet)."""
+        with self._lock:
+            return self._latest_frame_ts
+
+    def latest_jpeg_since(
+        self, since_ts: float, timeout: float = 3.0, quality: int = 70
+    ) -> Optional[bytes]:
+        """Return a JPEG whose frame arrived after ``since_ts``.
+
+        Polls until a fresh frame lands. Falls back to whatever frame is
+        cached after ~1.2 s so callers never hang when the camera stream is
+        slow or the fallback ``_latest_image`` path has no timestamps.
+        """
+        deadline = time.time() + timeout
+        fallback_at = time.time() + min(1.2, timeout)
+        while time.time() < deadline:
+            if self.latest_frame_ts() > since_ts:
+                data = self.latest_jpeg(quality)
+                if data:
+                    return data
+            if time.time() >= fallback_at:
+                data = self.latest_jpeg(quality)
+                if data:
+                    return data
+            time.sleep(0.08)
+        return self.latest_jpeg(quality)
 
     def latest_jpeg(self, quality: int = 60) -> Optional[bytes]:
         """Return the latest camera frame as JPEG bytes, or None."""

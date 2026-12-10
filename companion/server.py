@@ -556,7 +556,7 @@ class Hub:
         # Insults get an immediate, reliable indignant comeback instead of a
         # slow LLM round-trip.
         if pre_emotion == "angry":
-            reply = pick_angry(self.lang)
+            reply = pick_angry(self.lang, savage=getattr(self.llm, "personality", "") == "unleashed")
             self.emotions.set("angry", reason="user insult")
             self.memory.add(KIND_COZMO, reply, lang=self.lang, emotion="angry")
             await self.broadcast({"type": "chat", "role": "cozmo", "text": reply})
@@ -635,15 +635,14 @@ class Hub:
         )
 
         def wait_frame(timeout: float = 4.0):
-            deadline = time.time() + timeout
-            while time.time() < deadline:
-                data = r.latest_jpeg(70)
-                if data:
-                    return data
-                time.sleep(0.1)
-            return None
+            # Legacy helper kept for the centering step: waits for a frame
+            # NEWER than the moment of the call, never a stale cached one.
+            return r.latest_jpeg_since(r.latest_frame_ts(), timeout=timeout, quality=70)
 
-        detector = self._face_detector
+        # The social scan must use the LOOSE detector (low min-neighbors):
+        # the strict live-view detector misses faces in dim light, which is
+        # exactly when someone stands in front of the charger.
+        detector = self._social_detector or self._face_detector
 
         def analyze(data):
             if not data or not detector:
@@ -655,72 +654,92 @@ class Hub:
             return faces, 0, width, data
 
         best = ([], 0, 0, None)
-        self._social_active = True
-        try:
-            # Cozmo's default head angle points at the table; look up first.
+
+        def consider(faces, smiles, width, frame) -> None:
+            nonlocal best
+            if not frame:
+                return
+            cur_faces, cur_smiles = best[0], best[1]
+            def area(box_list):
+                return max((f[2] * f[3] for f in box_list), default=0)
+            if len(faces) > len(cur_faces) or (
+                len(faces) == len(cur_faces)
+                and faces
+                and (smiles > cur_smiles or (smiles == cur_smiles and area(faces) > area(cur_faces)))
+            ):
+                best = (faces, smiles, width, frame)
+
+        async def move_head_to(head: float) -> None:
             try:
                 await loop.run_in_executor(
-                    None, lambda: r.submit(r.move_head, 0.8).result(timeout=10)
+                    None, lambda h=head: r.submit(r.move_head, h).result(timeout=10)
                 )
-                await asyncio.sleep(0.4)
             except Exception:  # noqa: BLE001
                 pass
+            await asyncio.sleep(0.35)
+
+        async def scan_current(attempts: int = 3) -> bool:
+            """Analyze fresh frames at the current pose until a face appears."""
+            for _ in range(attempts):
+                mark = r.latest_frame_ts()
+                data = await loop.run_in_executor(
+                    None,
+                    lambda m=mark: r.latest_jpeg_since(m, timeout=3.0, quality=70),
+                )
+                faces, smiles, width, frame = await loop.run_in_executor(
+                    None, analyze, data
+                )
+                consider(faces, smiles, width, frame)
+                log.info("Social scan frame: faces=%d smiles=%d", len(faces), smiles)
+                if best[0]:
+                    return True
+                await asyncio.sleep(0.15)
+            return False
+
+        async def sweep_initial() -> bool:
+            """Search the CURRENT heading thoroughly before turning away.
+
+            If someone is standing in front, spinning 360 first just loses
+            them and wastes battery. Try the main face heights here first.
+            """
+            for head in (0.8, 0.65, 0.9, 0.5):
+                await move_head_to(head)
+                if await scan_current(3):
+                    log.info(
+                        "Social scan: face at initial heading (head=%.2f); skipping 360",
+                        head,
+                    )
+                    return True
+            return False
+        self._social_active = True
+        try:
             if not was_camera:
                 await loop.run_in_executor(None, r.set_camera, True)
+            await asyncio.sleep(0.6)  # prime: first frames after enabling are blurry
             self._speak_async(self.t("social_search"))
 
-            if on_charger:
-                # No body turns while docked: the motor peak can outrun the
-                # charger and drain the battery. Search with the head only.
-                for head in (0.6, 0.75, 0.9):
+            # 1) ALWAYS search the initial heading first (charger or not).
+            found = await sweep_initial()
+
+            # 2) Only if nobody is in front AND free to turn: one 360 pass.
+            #    On the charger there are never body turns (motor peaks can
+            #    outrun the charger and drain the battery).
+            if not found and not on_charger:
+                log.info("Social scan: nobody in front, doing one 360 pass")
+                await move_head_to(0.8)
+                for _ in range(12):
                     await loop.run_in_executor(
-                        None, lambda h=head: r.submit(r.move_head, h).result(timeout=10)
-                    )
-                    await asyncio.sleep(0.35)
-                    data = await loop.run_in_executor(None, wait_frame, 2.0)
-                    faces, smiles, width, frame = await loop.run_in_executor(
-                        None, analyze, data
-                    )
-                    if len(faces) > len(best[0]) or (
-                        len(faces) == len(best[0]) and smiles > best[1]
-                    ):
-                        best = (faces, smiles, width, frame)
-                    if best[0]:
-                        break
-            else:
-                # Free to turn: two full 360° passes at different head heights.
-                for head in (0.65, 0.8):
-                    await loop.run_in_executor(
-                        None, lambda h=head: r.submit(r.move_head, h).result(timeout=10)
+                        None, lambda: r.submit(r.turn, 30.0).result(timeout=10)
                     )
                     await asyncio.sleep(0.3)
-                    data = await loop.run_in_executor(None, wait_frame, 2.0)
-                    faces, smiles, width, frame = await loop.run_in_executor(
-                        None, analyze, data
-                    )
-                    if len(faces) > len(best[0]) or (
-                        len(faces) == len(best[0]) and smiles > best[1]
-                    ):
-                        best = (faces, smiles, width, frame)
-                    if best[0]:
+                    if await scan_current(2):
                         break
-                    for _ in range(12):
-                        await loop.run_in_executor(
-                            None, lambda: r.submit(r.turn, 30.0).result(timeout=10)
-                        )
-                        await asyncio.sleep(0.3)
-                        data = await loop.run_in_executor(None, wait_frame, 2.0)
-                        faces, smiles, width, frame = await loop.run_in_executor(
-                            None, analyze, data
-                        )
-                        if len(faces) > len(best[0]) or (
-                            len(faces) == len(best[0]) and smiles > best[1]
-                        ):
-                            best = (faces, smiles, width, frame)
-                        if best[0]:
+                if not best[0]:
+                    # A full turn lands back at the start; last look there.
+                    for head in (0.65, 0.9):
+                        await move_head_to(head)
+                        if await scan_current(2):
                             break
-                    if best[0]:
-                        break
 
             if best[0] and not on_charger:
                 # Center the largest face so Cozmo actually looks at them.
@@ -754,14 +773,22 @@ class Hub:
                 f"La cara más grande ocupa {max_ratio * 100:.0f}% del ancho. "
                 f"¿Parecen agradables? {'sí' if friendly else 'no'}"
             )
+            savage = getattr(self.llm, "personality", "") == "unleashed"
             if on_charger and count == 0:
-                line = (
-                    "Estoy atado al cargador; ponte delante de mí y hablamos."
-                    if self.lang == "es"
-                    else "I am stuck on the charger; stand in front of me and let's talk."
-                )
+                if savage:
+                    line = (
+                        "Estoy atado al cargador y ni así te veo. Ponte delante de mí, humano de sombra, que esto parece un concurso de escondite."
+                        if self.lang == "es"
+                        else "I'm chained to the charger and I still can't see you. Stand in front of me, shadow human, this looks like a hide-and-seek contest."
+                    )
+                else:
+                    line = (
+                        "Estoy atado al cargador; ponte delante de mí y hablamos."
+                        if self.lang == "es"
+                        else "I am stuck on the charger; stand in front of me and let's talk."
+                    )
             else:
-                line = pick_line(self.lang, count, smiles, friendly)
+                line = pick_line(self.lang, count, smiles, friendly, savage=savage)
             if os.environ.get("COZMO_SOCIAL_LLM", "0") == "1" and self.llm_ok():
                 try:
                     candidate = await loop.run_in_executor(
