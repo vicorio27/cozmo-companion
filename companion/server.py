@@ -362,6 +362,7 @@ class Hub:
         self._last_laugh_ts = 0.0
         self._laugh_pending = False
         self._pet_watch_until = 0.0
+        self._camera_boost_until = 0.0
         # Conversational mode: "button" (push-to-talk) or "free" (hands-free
         # turn-taking; the mic reopens conv_pause seconds after speech ends).
         try:
@@ -593,7 +594,7 @@ class Hub:
 
         if name == "picked_up":
             if value:
-                self._wake_pet_watch()
+                self._boost_camera()
                 self.emotions.set("curious", reason="picked up")
                 await self.log_to_ui(self.t("evt_picked_up"))
                 self._event_say("evt_picked_up_say")
@@ -637,7 +638,7 @@ class Hub:
             return
 
         if name == "petted":
-            self._wake_pet_watch()
+            self._boost_camera()
             self.emotions.interact()
             self.emotions.set("happy", reason="petted")
             await self.log_to_ui(self.t("evt_petted"), "ok")
@@ -1698,7 +1699,7 @@ class Hub:
                 log.info("Ignoring echo of Cozmo's speech (%.2f): %s", ratio, text[:80])
                 return
         # Shared laughter: if the human laughs, Cozmo laughs and dances too.
-        self._wake_pet_watch()  # a voice on the PC mic also means "look"
+        self._boost_camera()  # a voice on the PC mic also means "look"
         if self._LAUGH_RE.search(text.lower()):
             await self._laugh_reaction()
             return
@@ -2314,6 +2315,23 @@ class Hub:
         if self.pet.running:
             self._pet_watch_until = max(self._pet_watch_until, time.time() + seconds)
 
+    def _boost_camera(self, seconds: float = 15.0) -> None:
+        """Physical events wake the camera even outside free mode.
+
+        Picking Cozmo up or stroking his backpack means a human is right
+        there: turn the camera on briefly so he can see/greet them, then let
+        the normal no-viewer auto-off switch it back off.
+        """
+        until = time.time() + seconds
+        self._pet_watch_until = max(self._pet_watch_until, until)
+        self._camera_boost_until = max(self._camera_boost_until, until)
+        if (
+            self.robot.connected
+            and not self.robot.camera_enabled
+            and not self._social_active
+        ):
+            self.robot.submit(self._safe(self.robot.set_camera, True))
+
     def _toggle_pet(self, enabled: bool) -> None:
         if enabled:
             self.pet.start()
@@ -2387,8 +2405,10 @@ class Hub:
                         self._face_detector if self.faces_enabled
                         else (self._social_detector or self._face_detector)
                     )
+                    boost_active = time.time() < self._camera_boost_until
                     keep_faces = bool(
-                        (self.faces_enabled or self.pet.running) and face_detector
+                        (self.faces_enabled or self.pet.running or boost_active)
+                        and face_detector
                     )
                     keep_recording = self.recorder.recording
                     if not self.clients and not keep_faces and not keep_recording and not self._social_active:
