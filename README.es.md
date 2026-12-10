@@ -37,7 +37,8 @@ Probado contra un Cozmo físico (firmware **DEV 2458**, serial 211834892):
 - **Narración por voz 🗣️** — antes de moverse, Cozmo dice lo que va a hacer: *"Estoy subiendo los brazos"*, *"Voy hacia adelante"*, *"Bajo la cabeza"*. Se activa/desactiva con el botón **Narrar** o `COZMO_NARRATE=0`.
 - **Conversación con IA local** — Ollama con **9 personalidades bilingües** (amigable, Ted, **desatado**, pirata, sabio, destructor, anime, depresivo, bebé). Usa `/api/chat` con historial real de mensajes. Modelo y personalidad son selectores independientes: cualquier combinación modelo × personalidad (por ejemplo `qwen3.5:4b` + **Desatado**, o `lfm2-1.2b` + **Amigable**) se parametriza desde el panel, con `--personality` o con `COZMO_PERSONALITY`.
 - **Conversación por voz con emoción 🎤** — habla por el **micrófono del PC** (Vosk): Cozmo lo manda al LLM, lee una etiqueta de emoción en la respuesta y cambia luces/ojos **antes** de hablar. Un guard de eco ignora su propia voz.
-- **Escaneo social 👀** — di *«Cozmo, mira a la gente»* (o *«busca caras»*, *«saluda»*): dice *«Buscándote…»* y busca **primero en su posición inicial** (varias alturas de cabeza, frames frescos, detector tolerante a poca luz). Solo si no hay nadie delante **y** está fuera del cargador hace un único barrido de 360° — girar primero solo perdería a quien tiene enfrente. **Se detiene en cuanto encuentra una cara.** En el cargador **solo mueve la cabeza** (sin giros de motor). `COZMO_SOCIAL_LLM=1` usa el LLM para más variedad.
+- **Escaneo social 👀** — di *«Cozmo, mira a la gente»* (o *«busca caras»*, *«saluda»*): dice *«Buscándote…»* y busca **primero en su posición inicial** (varias alturas de cabeza, frames frescos, detector tolerante a poca luz). Solo si no hay nadie delante **y** está fuera del cargador hace un único barrido de 360° — girar primero solo perdería a quien tiene enfrente. **Se detiene en cuanto encuentra una cara.** En el cargador **solo mueve la cabeza** (sin giros de motor). Si encuentra a alguien **siempre habla** — un cumplido o, en modo desatado, una pulla — nunca silencio; una frase de respaldo cubre incluso errores internos. `COZMO_SOCIAL_LLM=1` usa el LLM para más variedad.
+- **Memoria facial 🎓** — pulsa 🎓 en la tarjeta de cámara (o di *«aprende mi cara como Alejo»*): Cozmo aprende tu cara en local (OpenCV LBPH, muestras en `data/faces/`, nada sale del PC) y recuerda cómo fue tu última conversación (tono `amigo`/`rival` + último tema en SQLite). La próxima vez que te vea — en el escaneo o en la vista en vivo — te saluda por tu nombre: cumplido + continuación para amigos, pulla tipo *«la última vez perdiste discutiendo con una tostadora»* para rivales. Olvida una cara cuando quieras con 🗑️ (borrar memoria también borra las caras).
 - **Comandos de voz offline** — Vosk + push-to-talk desde la web. Parser ES/EN: *"cozmo avanza 2"*, *"baila"*, *"luces rojas"*, *"di hola"*. Lo que no es comando va al LLM.
 - **Sistema emocional** — 8 emociones (feliz, triste, curioso, emocionado, cansado, aburrido, asustado, **indignado**) que cambian luces, ojos, animaciones y el prompt del LLM. Se aburre si lo ignoras y despierta cuando interactúas.
 - **Modo mascota autónomo 🐾** — si está inactivo, actúa según su ánimo: explora, baila, pide atención, descansa. Nunca interrumpe a un usuario activo.
@@ -73,6 +74,7 @@ Navegador ←—WebSocket—→ FastAPI (Hub, asyncio)
 | `companion/memory.py` | SQLite: interacciones + historial de chat para el LLM |
 | `companion/pet_mode.py` | Hilo de comportamiento autónomo guiado por el ánimo |
 | `companion/perception.py` | Detección de caras con Haar cascades + ángulo para centrarse |
+| `companion/faces.py` | Registro facial local LBPH: aprender/reconocer/olvidar personas (`data/faces/`) |
 | `companion/recorder.py` | Grabación: MP4 con OpenCV, GIF animado con Pillow |
 | `companion/stt.py` | Hilo Vosk: push-to-talk y modo continuo para wake-word |
 | `companion/tts.py` | TTS offline a WAV, selección de voz y presets de personaje |
@@ -211,6 +213,16 @@ Reproduce las medidas con:
 ```powershell
 python tools/acid_benchmark.py --models qwen3.5:0.8B lfm2-1.2b qwen3.5:4b
 ```
+
+## 🎓 Memoria facial (por persona)
+
+1. Ponte frente a Cozmo, con la cara iluminada de frente (a contraluz el Haar/LBPH sufre).
+2. Pulsa 🎓 en la tarjeta de cámara y escribe tu nombre — o di/escribe *«aprende mi cara como Alejo»*.
+3. Cozmo captura varios frames, los guarda en local en `data/faces/` y confirma por voz.
+4. A partir de ahí, el escaneo y la vista de caras en vivo te saludan **por tu nombre** y continúan desde el último tono: a los amigos, cumplido + *«la última vez me hablaste de X… ¿cómo va eso?»*; a los rivales (insultos), respuesta mordaz de continuación. Cada charla contigo actualiza el tono/tema guardado en SQLite.
+5. Olvida a una persona con 🗑️ junto a su nombre, o bórralo todo con **Borrar memoria** (también borra las muestras). El registro siempre es explícito; nada se sube a ningún servidor.
+
+Requiere `opencv-contrib` (módulo LBPH `cv2.face`). Sin él, los controles 🎓 quedan ocultos y todo lo demás sigue funcionando.
 
 ## 🔋 Cuidado de la batería
 

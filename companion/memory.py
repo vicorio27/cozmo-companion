@@ -25,6 +25,15 @@ CREATE TABLE IF NOT EXISTS interactions (
     emotion TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_interactions_ts ON interactions(ts);
+CREATE TABLE IF NOT EXISTS persons (
+    face_id    TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    tone       TEXT NOT NULL DEFAULT 'neutral',
+    last_topic TEXT,
+    meet_count INTEGER NOT NULL DEFAULT 0,
+    last_seen  REAL,
+    created    REAL NOT NULL
+);
 """
 
 # Kinds stored in the table.
@@ -46,6 +55,16 @@ class Memory:
         self._lock = threading.Lock()
         with self._lock:
             self._conn.executescript(SCHEMA)
+            # Migration: per-person tagging for databases created before v1.3.2.
+            cols = {
+                row[1]
+                for row in self._conn.execute("PRAGMA table_info(interactions)").fetchall()
+            }
+            if "person_id" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE interactions ADD COLUMN person_id TEXT"
+                )
+                self._conn.commit()
         log.info("Memory database at %s", self._path)
 
     @property
@@ -62,6 +81,7 @@ class Memory:
         text: str,
         lang: Optional[str] = None,
         emotion: Optional[str] = None,
+        person_id: Optional[str] = None,
     ) -> None:
         """Store an interaction. Silently ignores empty text."""
         text = (text or "").strip()[:MAX_TEXT_LEN]
@@ -70,8 +90,9 @@ class Memory:
         try:
             with self._lock:
                 self._conn.execute(
-                    "INSERT INTO interactions (ts, kind, text, lang, emotion) VALUES (?, ?, ?, ?, ?)",
-                    (time.time(), kind, text, lang, emotion),
+                    "INSERT INTO interactions (ts, kind, text, lang, emotion, person_id) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (time.time(), kind, text, lang, emotion, person_id),
                 )
                 self._conn.commit()
         except sqlite3.Error as e:
@@ -87,18 +108,18 @@ class Memory:
             if kinds:
                 placeholders = ",".join("?" for _ in kinds)
                 rows = self._conn.execute(
-                    f"SELECT ts, kind, text, lang, emotion FROM interactions "
+                    f"SELECT ts, kind, text, lang, emotion, person_id FROM interactions "
                     f"WHERE kind IN ({placeholders}) ORDER BY ts DESC LIMIT ?",
                     (*kinds, limit),
                 ).fetchall()
             else:
                 rows = self._conn.execute(
-                    "SELECT ts, kind, text, lang, emotion FROM interactions "
+                    "SELECT ts, kind, text, lang, emotion, person_id FROM interactions "
                     "ORDER BY ts DESC LIMIT ?",
                     (limit,),
                 ).fetchall()
         return [
-            {"ts": r[0], "kind": r[1], "text": r[2], "lang": r[3], "emotion": r[4]}
+            {"ts": r[0], "kind": r[1], "text": r[2], "lang": r[3], "emotion": r[4], "person_id": r[5]}
             for r in reversed(rows)
         ]
 
@@ -111,8 +132,30 @@ class Memory:
             lines.append(f"{speaker}: {row['text']}")
         return "\n".join(lines)
 
-    def conversation_messages(self, turns: int = 6) -> List[dict]:
-        """Last user/cozmo exchanges as Ollama chat messages (role/content)."""
+    def conversation_messages(
+        self, turns: int = 6, person_id: Optional[str] = None
+    ) -> List[dict]:
+        """Last user/cozmo exchanges as Ollama chat messages (role/content).
+
+        With ``person_id`` only that person's exchanges are returned; if they
+        have none yet, falls back to the global history so the LLM still has
+        context for the first chat.
+        """
+        if person_id:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT ts, kind, text, lang, emotion, person_id FROM interactions "
+                    "WHERE kind IN (?, ?) AND person_id = ? ORDER BY ts DESC LIMIT ?",
+                    (KIND_USER, KIND_COZMO, person_id, turns * 2),
+                ).fetchall()
+            if rows:
+                return [
+                    {
+                        "role": "user" if r[1] == KIND_USER else "assistant",
+                        "content": r[2],
+                    }
+                    for r in reversed(rows)
+                ]
         rows = self.recent(limit=turns * 2, kinds=(KIND_USER, KIND_COZMO))
         return [
             {
@@ -121,6 +164,109 @@ class Memory:
             }
             for row in rows
         ]
+
+    # ------------------------------------------------------------------
+    # People (per-person memory, fed by face enrollment)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _person_dict(row) -> Optional[dict]:
+        if not row:
+            return None
+        return {
+            "face_id": row[0],
+            "name": row[1],
+            "tone": row[2] or "neutral",
+            "last_topic": row[3],
+            "meet_count": row[4] or 0,
+            "last_seen": row[5],
+            "created": row[6],
+        }
+
+    def upsert_person(self, face_id: str, name: str) -> Optional[dict]:
+        """Create or rename a known person."""
+        now = time.time()
+        try:
+            with self._lock:
+                self._conn.execute(
+                    "INSERT INTO persons (face_id, name, created) VALUES (?, ?, ?) "
+                    "ON CONFLICT(face_id) DO UPDATE SET name = excluded.name",
+                    (face_id, name, now),
+                )
+                self._conn.commit()
+        except sqlite3.Error as e:
+            log.warning("Could not upsert person: %s", e)
+            return None
+        return self.get_person(face_id)
+
+    def get_person(self, face_id: str) -> Optional[dict]:
+        try:
+            with self._lock:
+                row = self._conn.execute(
+                    "SELECT face_id, name, tone, last_topic, meet_count, last_seen, created "
+                    "FROM persons WHERE face_id = ?",
+                    (face_id,),
+                ).fetchone()
+        except sqlite3.Error as e:
+            log.warning("Could not read person: %s", e)
+            return None
+        return self._person_dict(row)
+
+    def people(self) -> List[dict]:
+        try:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT face_id, name, tone, last_topic, meet_count, last_seen, created "
+                    "FROM persons ORDER BY COALESCE(last_seen, created) DESC"
+                ).fetchall()
+        except sqlite3.Error as e:
+            log.warning("Could not list people: %s", e)
+            return []
+        return [self._person_dict(r) for r in rows if r]
+
+    def record_meeting(self, face_id: str, topic: Optional[str] = None) -> None:
+        try:
+            with self._lock:
+                self._conn.execute(
+                    "UPDATE persons SET meet_count = meet_count + 1, last_seen = ?, "
+                    "last_topic = COALESCE(?, last_topic) WHERE face_id = ?",
+                    (time.time(), (topic or "").strip()[:200] or None, face_id),
+                )
+                self._conn.commit()
+        except sqlite3.Error as e:
+            log.warning("Could not record meeting: %s", e)
+
+    def set_person_tone(
+        self, face_id: str, tone: str, topic: Optional[str] = None
+    ) -> None:
+        """Store how the last conversation with this person went."""
+        try:
+            with self._lock:
+                self._conn.execute(
+                    "UPDATE persons SET tone = ?, last_seen = ?, "
+                    "last_topic = COALESCE(?, last_topic) WHERE face_id = ?",
+                    (
+                        tone,
+                        time.time(),
+                        (topic or "").strip()[:200] or None,
+                        face_id,
+                    ),
+                )
+                self._conn.commit()
+        except sqlite3.Error as e:
+            log.warning("Could not set person tone: %s", e)
+
+    def delete_person(self, face_id: str) -> None:
+        try:
+            with self._lock:
+                self._conn.execute("DELETE FROM persons WHERE face_id = ?", (face_id,))
+                self._conn.execute(
+                    "UPDATE interactions SET person_id = NULL WHERE person_id = ?",
+                    (face_id,),
+                )
+                self._conn.commit()
+        except sqlite3.Error as e:
+            log.warning("Could not delete person: %s", e)
 
     def count(self) -> int:
         with self._lock:
@@ -133,6 +279,7 @@ class Memory:
     def clear(self) -> None:
         with self._lock:
             self._conn.execute("DELETE FROM interactions")
+            self._conn.execute("DELETE FROM persons")
             self._conn.commit()
 
     def close(self) -> None:

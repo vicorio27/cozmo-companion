@@ -40,7 +40,8 @@ Tested against a physical Cozmo (firmware **DEV 2458**, serial 211834892):
 - **Voice narration 🗣️** — before moving, Cozmo says what it is about to do: *"I'm raising my lift"*, *"Going forward"*, *"Looking down"*. Toggle with the **Narrate** button or `COZMO_NARRATE=0`.
 - **Local AI conversation** — Ollama with **9 bilingual personalities** (friendly, Ted, **unleashed**, pirate, sage, roast, anime, depressed, baby). Uses `/api/chat` with real message history. Model and personality are independent selectors: any model × any personality combination (for example `qwen3.5:4b` + **Unleashed**, or `lfm2-1.2b` + **Friendly**) can be parametrized from the panel, the CLI flag `--personality`, or `COZMO_PERSONALITY`.
 - **Voice conversation with emotion 🎤** — speak into the **PC microphone** (Vosk): Cozmo sends it to the LLM, reads an emotion tag from the reply and changes lights/eyes **before** speaking. An echo guard ignores its own voice.
-- **Social scan 👀** — say *"Cozmo, mira a la gente"* (or *"busca caras"*, *"saluda"*): Cozmo says *"Looking for you…"*, then searches **its current heading first** (several head heights, fresh frames, loose dark-light-tolerant detector). Only if nobody is in front **and** it is off the charger does it do a single 360° pass — otherwise spinning would just lose the person standing right there. It stops as soon as it finds a face. On the charger it **only moves its head** (no motor-heavy turns). `COZMO_SOCIAL_LLM=1` uses the LLM for more variety.
+- **Social scan 👀** — say *"Cozmo, mira a la gente"* (or *"busca caras"*, *"saluda"*): Cozmo says *"Looking for you…"*, then searches **its current heading first** (several head heights, fresh frames, loose dark-light-tolerant detector). Only if nobody is in front **and** it is off the charger does it do a single 360° pass — otherwise spinning would just lose the person standing right there. It stops as soon as it finds a face. On the charger it **only moves its head** (no motor-heavy turns). If it finds someone it **always speaks** — a compliment, or a jab in unleashed mode — never silence; a fallback line covers even internal errors. `COZMO_SOCIAL_LLM=1` uses the LLM for more variety.
+- **Face memory 🎓** — press 🎓 in the camera card (or say *"aprende mi cara como Alejo"*): Cozmo learns your face locally (OpenCV LBPH, samples in `data/faces/`, nothing leaves the PC) and remembers how your last conversation felt (`amigo` / `rival` tone + last topic in SQLite). Next time it sees you — in the scan or live face view — it greets you by name: a compliment + callback for friends, a savage *"last time you lost arguing with a toaster"* for rivals. Forget a face anytime with 🗑️ (or clear-memory also wipes faces).
 - **Offline voice commands** — Vosk + push-to-talk from the web. ES/EN parser: *"cozmo forward 2"*, *"dance"*, *"lights red"*, *"say hello"*. Anything that is not a command goes to the LLM.
 - **Emotional system** — 8 emotions (happy, sad, curious, excited, tired, bored, scared, **angry/indignant**) driving lights, eyes, animations and the LLM prompt. Gets bored if ignored and wakes up when you interact.
 - **Autonomous pet mode 🐾** — when idle, Cozmo acts on its own according to mood: explores, dances, asks for attention, rests. It never interrupts an active user.
@@ -76,6 +77,7 @@ Browser ←—WebSocket—→ FastAPI (Hub, asyncio)
 | `companion/memory.py` | SQLite interactions + chat history for the LLM |
 | `companion/pet_mode.py` | Autonomous mood-driven behavior thread |
 | `companion/perception.py` | Haar-cascade face detection + turn-to-center angle |
+| `companion/faces.py` | Local LBPH face registry: enroll/recognize/forget people (`data/faces/`) |
 | `companion/recorder.py` | Video recording: MP4 with OpenCV, animated GIF with Pillow |
 | `companion/stt.py` | Vosk thread: push-to-talk and continuous wake-word modes |
 | `companion/tts.py` | Offline TTS to WAV, voice selection and character presets |
@@ -214,6 +216,16 @@ Reproduce the measurements with:
 ```powershell
 python tools/acid_benchmark.py --models qwen3.5:0.8B lfm2-1.2b qwen3.5:4b
 ```
+
+## 🎓 Face memory (per-person)
+
+1. Stand in front of Cozmo, face lit from the front (backlight makes Haar/LBPH struggle).
+2. Press 🎓 in the camera card and type your name — or say/type *"aprende mi cara como Alejo"*.
+3. Cozmo captures several frames, stores them locally in `data/faces/`, and confirms by voice.
+4. From then on, scans and the live face view greet you **by name** and continue from the last tone: friends get a compliment + *"last time you told me about X — how's that going?"*; rivals (insults) get a savage callback. Each chat with you updates the stored tone/topic in SQLite.
+5. Forget someone with 🗑️ next to their name, or wipe everything with **Clear memory** (also deletes face samples). Enrollment is always explicit; nothing is uploaded.
+
+Requires `opencv-contrib` (the `cv2.face` LBPH module). Without it, the 🎓 controls stay hidden and everything else keeps working.
 
 ## 🔋 Battery care
 

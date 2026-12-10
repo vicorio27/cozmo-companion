@@ -27,6 +27,8 @@ const I18N = {
     model_refresh: "Recargar modelos",
     battery_title: "Batería", battery_hint: "Voltaje registrado cada 30 s (últimas muestras).",
     battery_charging: "Cargando", battery_on_base: "En la base", battery_unplugged: "Sin cargador",
+    learn_face_title: "Aprender mi cara (memoria por persona)",
+    forget_face_title: "Olvidar la cara seleccionada",
   },
   en: {
     offline: "Offline", connected: "Connected", connecting: "Connecting...",
@@ -48,6 +50,8 @@ const I18N = {
     model_refresh: "Reload models",
     battery_title: "Battery", battery_hint: "Voltage recorded every 30 s (latest samples).",
     battery_charging: "Charging", battery_on_base: "On the base", battery_unplugged: "Unplugged",
+    learn_face_title: "Learn my face (per-person memory)",
+    forget_face_title: "Forget the selected face",
   },
 };
 let lang = "es";
@@ -228,6 +232,25 @@ function onStatus(s) {
   $("btn-record").classList.toggle("recording", !!s.recording);
   $("btn-faces").style.display = s.faces_available ? "" : "none";
   $("btn-faces").classList.toggle("active", !!s.faces_enabled);
+
+  // Per-person face memory (learn/forget known faces)
+  const showKnown = !!s.face_recognition_available;
+  $("btn-learn-face").style.display = showKnown ? "" : "none";
+  $("known-face-select").style.display = showKnown ? "" : "none";
+  $("btn-forget-face").style.display = showKnown ? "" : "none";
+  if (Array.isArray(s.known_faces)) {
+    const ksel = $("known-face-select");
+    const sig = s.known_faces.map((p) => `${p.face_id}:${p.name}`).join("|");
+    if (ksel.dataset.sig !== sig) {
+      const prev = ksel.value;
+      ksel.innerHTML = "";
+      ksel.appendChild(new Option("—", ""));
+      for (const p of s.known_faces) ksel.appendChild(new Option(p.name, p.face_id));
+      if (prev) ksel.value = prev;
+      ksel.dataset.sig = sig;
+    }
+    $("btn-forget-face").disabled = !ksel.value;
+  }
   $("btn-wake").style.display = s.stt_available ? "" : "none";
   $("btn-wake").classList.toggle("active", !!s.wake_mode);
 
@@ -454,8 +477,9 @@ function updateConnUI() {
 }
 
 function enableControls(on) {
-  ["btn-camera", "btn-photo", "btn-record", "btn-faces", "btn-dance", "btn-look", "btn-stop",
+  ["btn-camera", "btn-photo", "btn-record", "btn-faces", "btn-learn-face", "btn-dance", "btn-look", "btn-stop",
    "slider-lift", "slider-head", "color-picker"].forEach((id) => { $(id).disabled = !on; });
+  $("btn-forget-face").disabled = !on || !$("known-face-select").value;
   document.querySelectorAll(".dpad-btn").forEach((b) => { b.disabled = !on; });
   document.querySelectorAll(".swatch").forEach((s) => s.classList.toggle("disabled", !on));
 }
@@ -592,6 +616,18 @@ $("btn-camera").addEventListener("click", () => {
 $("btn-photo").addEventListener("click", () => send({ action: "photo" }));
 $("btn-record").addEventListener("click", () => send({ action: "record", enabled: !state.recording }));
 $("btn-faces").addEventListener("click", () => send({ action: "faces", enabled: !state.faces_enabled }));
+$("btn-learn-face").addEventListener("click", () => {
+  const name = prompt(lang === "es" ? "¿Cómo te llamas? (para aprender tu cara)" : "What's your name? (to learn your face)");
+  if (name && name.trim()) send({ action: "learn_face", name: name.trim() });
+});
+$("known-face-select").addEventListener("change", () => {
+  $("btn-forget-face").disabled = !$("known-face-select").value;
+});
+$("btn-forget-face").addEventListener("click", () => {
+  const id = $("known-face-select").value;
+  if (id && confirm(lang === "es" ? "¿Olvidar esa cara y su memoria?" : "Forget that face and its memory?"))
+    send({ action: "face_forget", id });
+});
 $("btn-wake").addEventListener("click", () => send({ action: "wake", enabled: !state.wake_mode }));
 $("btn-dance").addEventListener("click", () => send({ action: "dance" }));
 $("btn-look").addEventListener("click", () => send({ action: "look" }));

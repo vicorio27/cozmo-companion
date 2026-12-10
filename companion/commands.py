@@ -74,6 +74,10 @@ KEYWORDS: Dict[str, Tuple[str, ...]] = {
         "get off the charger",
     ),
     "photo": ("foto", "photo", "picture", "captura"),
+    "learn_face": (
+        "aprende mi cara", "memoriza mi cara", "recuerda mi cara", "guarda mi cara",
+        "learn my face", "remember my face", "memorize my face", "save my face",
+    ),
     "sleep": ("duerme", "dormir", "descansa", "sleep", "night", "buenas"),
     "happy": ("feliz", "alegre", "happy", "cheer"),
     "sad": ("triste", "sad"),
@@ -109,6 +113,7 @@ class Command:
             "social": {"es": "mirar y juzgar a la gente", "en": "scan and judge people"},
             "leave_charger": {"es": "pedir salir del cargador", "en": "ask to leave the charger"},
             "photo": {"es": "tomar foto", "en": "take photo"},
+            "learn_face": {"es": f"aprender cara de {self.text or 'la persona'}", "en": f"learn {self.text or 'the person'}'s face"},
             "sleep": {"es": "ir a dormir", "en": "go to sleep"},
             "happy": {"es": "ponerse feliz", "en": "be happy"},
             "sad": {"es": "ponerse triste", "en": "be sad"},
@@ -160,6 +165,16 @@ def parse(text: str) -> Optional[Command]:
 
     number = _extract_number(text)
     tokens = set(text.split())
+
+    # "learn my face as Alejo" — capture the name after como/llamado/called.
+    learn_triggers = KEYWORDS["learn_face"]
+    if any(trigger in text for trigger in learn_triggers):
+        match = re.search(
+            r"(?:como|llamado|llamada|named|called)\s+([a-záéíóúñü]+(?:\s+[a-záéíóúñü]+)?)\s*$",
+            text,
+        )
+        name = match.group(1).title() if match else ""
+        return Command("learn_face", text=name, raw=raw)
 
     # "say X" / "di X" — keep the remainder verbatim.
     for trigger in ("di ", "dec ", "say ", "repite "):

@@ -20,7 +20,7 @@ import random
 import time
 from collections import deque
 from pathlib import Path
-from typing import Optional, Set
+from typing import List, Optional, Set
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
@@ -31,13 +31,14 @@ from .commands import COLORS, Command, parse
 from .config import Config
 from .emotions import EmotionState, emotion_list
 from .face import expression_list
+from .faces import FaceRegistry, slugify_face_id
 from .llm import OllamaClient
 from .memory import KIND_COMMAND, KIND_COZMO, KIND_EVENT, KIND_USER, Memory
 from .perception import FaceDetector, faces_available, turn_angle_for_face
 from .pet_mode import PetMode
 from .recorder import VideoRecorder
 from .robot import Robot
-from .social import pick_angry, pick_line
+from .social import pick_angry, pick_greeting, pick_line
 from .stt import VoskListener, stt_available
 from .tts import list_voices, preset_list, tts_available
 
@@ -314,6 +315,18 @@ class Hub:
             except RuntimeError:
                 self._social_detector = self._face_detector
 
+        # Per-person face memory (local LBPH enrollment/recognition).
+        try:
+            self.face_registry = FaceRegistry(
+                config.data_dir / "faces",
+                detector=self._social_detector or self._face_detector,
+            )
+        except Exception as e:  # noqa: BLE001
+            log.warning("Face registry disabled: %s", e)
+            self.face_registry = None
+        self._current_person_id: Optional[str] = None
+        self._last_face_greet = 0.0
+
         self._llm_ok = False
         self._llm_checked = 0.0
         self._tasks = []
@@ -412,6 +425,11 @@ class Hub:
             "recording": self.recorder.recording,
             "faces_available": self._faces_available,
             "faces_enabled": self.faces_enabled and self._faces_available,
+            "face_recognition_available": bool(
+                self.face_registry and self.face_registry.available
+            ),
+            "known_faces": self.memory.people(),
+            "current_person": self._current_person_id,
             "wake_mode": self.wake_mode,
             "personality": self.llm.personality,
             "personality_display": self.llm.personality_display(self.lang),
@@ -551,14 +569,21 @@ class Hub:
         self.emotions.interact()
         self.emotions.detect_from_text(text)
         pre_emotion = self.emotions.get()
-        history = self.memory.conversation_messages(turns=4)
-        self.memory.add(KIND_USER, text, lang=self.lang, emotion=self.emotions.get())
+        person_id = self._current_person_id
+        history = self.memory.conversation_messages(turns=4, person_id=person_id)
+        self.memory.add(
+            KIND_USER, text, lang=self.lang, emotion=self.emotions.get(), person_id=person_id
+        )
         # Insults get an immediate, reliable indignant comeback instead of a
         # slow LLM round-trip.
         if pre_emotion == "angry":
             reply = pick_angry(self.lang, savage=getattr(self.llm, "personality", "") == "unleashed")
             self.emotions.set("angry", reason="user insult")
-            self.memory.add(KIND_COZMO, reply, lang=self.lang, emotion="angry")
+            self.memory.add(
+                KIND_COZMO, reply, lang=self.lang, emotion="angry", person_id=person_id
+            )
+            if person_id:
+                self.memory.set_person_tone(person_id, "rival", topic=text)
             await self.broadcast({"type": "chat", "role": "cozmo", "text": reply})
             if speak and self.robot.connected:
                 self._speak_async(reply)
@@ -611,10 +636,133 @@ class Hub:
                     if self.lang == "es"
                     else "I am speechless... awkward."
                 )
-        self.memory.add(KIND_COZMO, reply, lang=self.lang, emotion=self.emotions.get())
+        self.memory.add(
+            KIND_COZMO, reply, lang=self.lang, emotion=self.emotions.get(), person_id=person_id
+        )
+        if person_id:
+            # Remember how this conversation felt for the next greeting.
+            if pre_emotion == "angry" or tag_emotion == "angry":
+                self.memory.set_person_tone(person_id, "rival", topic=text)
+            elif tag_emotion in ("happy", "excited"):
+                self.memory.set_person_tone(person_id, "amigo", topic=text)
         await self.broadcast({"type": "chat", "role": "cozmo", "text": reply})
         if speak and self.robot.connected:
             self._speak_async(reply)
+
+    def _recognize_frame(self, jpeg: Optional[bytes]) -> Optional[dict]:
+        """Return the known-person record for a frame, or None (sync; executor-safe)."""
+        registry = getattr(self, "face_registry", None)
+        if not registry or not getattr(registry, "available", False) or not jpeg:
+            return None
+        try:
+            match, guess, distance, _box = registry.recognize_detail(jpeg)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Face recognition failed: %s", e)
+            return None
+        log.info(
+            "Face recognition: match=%s guess=%s distance=%s",
+            match.get("name") if match else None,
+            guess,
+            round(distance, 1) if distance is not None else None,
+        )
+        if not match:
+            return None
+        person = self.memory.get_person(match["face_id"])
+        if person is None:
+            person = {
+                "face_id": match["face_id"],
+                "name": match.get("name") or match["face_id"],
+                "tone": "neutral",
+                "last_topic": None,
+                "meet_count": 0,
+            }
+        person["confidence"] = distance
+        return person
+
+    async def _learn_face(self, display_name: str) -> None:
+        """Capture frames and enroll the person in front of the camera."""
+        if not self._require_robot():
+            return
+        registry = getattr(self, "face_registry", None)
+        if not registry or not registry.available:
+            await self.log_to_ui(
+                "🎓 Reconocimiento facial no disponible (instala opencv-contrib).", "warn"
+            )
+            return
+        name = (display_name or "").strip() or (
+            "Amigo" if self.lang == "es" else "Friend"
+        )
+        face_id = slugify_face_id(name)
+        r = self.robot
+        loop = asyncio.get_running_loop()
+        was_camera = r.camera_enabled
+        frames: List[bytes] = []
+        try:
+            if not was_camera:
+                await loop.run_in_executor(None, r.set_camera, True)
+            await asyncio.sleep(0.6)
+            await self.log_to_ui(f"🎓 Aprendiendo la cara de {name}… no te muevas", "info")
+            for head in (0.65, 0.8, 0.75, 0.7):
+                try:
+                    await loop.run_in_executor(
+                        None, lambda h=head: r.submit(r.move_head, h).result(timeout=10)
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
+                await asyncio.sleep(0.35)
+                for _ in range(3):
+                    mark = r.latest_frame_ts()
+                    data = await loop.run_in_executor(
+                        None,
+                        lambda m=mark: r.latest_jpeg_since(m, timeout=3.0, quality=70),
+                    )
+                    if data:
+                        frames.append(data)
+                    await asyncio.sleep(0.2)
+                    if len(frames) >= 9:
+                        break
+                if len(frames) >= 9:
+                    break
+            added = await loop.run_in_executor(registry.enroll, face_id, name, frames)
+        finally:
+            if not was_camera:
+                try:
+                    await loop.run_in_executor(None, r.set_camera, False)
+                except Exception:  # noqa: BLE001
+                    pass
+        savage = getattr(self.llm, "personality", "") == "unleashed"
+        if added >= 3:
+            self.memory.upsert_person(face_id, name)
+            self.memory.record_meeting(face_id)
+            self._current_person_id = face_id
+            line = (
+                f"Memorizado, {name}. Ahora sí te reconozco hasta de espaldas, campeón."
+                if savage and self.lang == "es"
+                else (
+                    f"Listo, {name}: ya guardé tu cara. La próxima vez te saludo por tu nombre."
+                    if self.lang == "es"
+                    else f"Done, {name}: I saved your face. Next time I'll greet you by name."
+                    if not savage
+                    else f"Memorized, {name}. Now I'll recognize you even from behind, champ."
+                )
+            )
+            await self.log_to_ui(f"🎓 Cara aprendida: {name} ({added} muestras)", "ok")
+            self.memory.add(
+                KIND_COZMO, line, lang=self.lang,
+                emotion=self.emotions.get(), person_id=face_id,
+            )
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+            self._speak_async(line)
+        else:
+            line = (
+                "No te veo bien para aprenderte. Ponte de frente, con luz suave en la cara, y repite."
+                if self.lang == "es"
+                else "I can't see you well enough to learn your face. Stand in front with soft light on your face and try again."
+            )
+            await self.log_to_ui(f"🎓 {line}", "warn")
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+            self._speak_async(line)
+        await self.broadcast(self.status())
 
     async def social_scan(self) -> None:
         """Look around, detect faces/smiles, then greet or roast the room."""
@@ -712,6 +860,7 @@ class Hub:
                     return True
             return False
         self._social_active = True
+        spoken = False
         try:
             if not was_camera:
                 await loop.run_in_executor(None, r.set_camera, True)
@@ -774,7 +923,34 @@ class Hub:
                 f"¿Parecen agradables? {'sí' if friendly else 'no'}"
             )
             savage = getattr(self.llm, "personality", "") == "unleashed"
-            if on_charger and count == 0:
+            # Known person? Personalized greeting (nice for friends, callback
+            # jab for rivals). Unknown face? Always a compliment or a jab —
+            # finding someone must NEVER end in silence.
+            person = None
+            if count and best_frame:
+                person = await loop.run_in_executor(
+                    None, self._recognize_frame, best_frame
+                )
+            if person:
+                self._current_person_id = person["face_id"]
+                line = pick_greeting(
+                    self.lang,
+                    savage=savage,
+                    friendly=friendly,
+                    name=person.get("name"),
+                    tone=person.get("tone"),
+                    last_topic=person.get("last_topic"),
+                )
+                self.memory.record_meeting(person["face_id"])
+                await self.log_to_ui(
+                    f"🎓 Te reconozco, {person.get('name')} (tono: {person.get('tone')})",
+                    "ok",
+                )
+            elif count:
+                line = pick_greeting(
+                    self.lang, savage=savage, friendly=friendly
+                )
+            elif on_charger:
                 if savage:
                     line = (
                         "Estoy atado al cargador y ni así te veo. Ponte delante de mí, humano de sombra, que esto parece un concurso de escondite."
@@ -789,7 +965,7 @@ class Hub:
                     )
             else:
                 line = pick_line(self.lang, count, smiles, friendly, savage=savage)
-            if os.environ.get("COZMO_SOCIAL_LLM", "0") == "1" and self.llm_ok():
+            if os.environ.get("COZMO_SOCIAL_LLM", "0") == "1" and self.llm_ok() and not person:
                 try:
                     candidate = await loop.run_in_executor(
                         None, lambda: self.llm.social_line(context, lang=self.lang, timeout=12)
@@ -798,16 +974,38 @@ class Hub:
                         line = candidate
                 except Exception as e:  # noqa: BLE001
                     log.warning("Social LLM failed, using curated line: %s", e)
-            if friendly:
+            if person and person.get("tone") == "rival":
+                self.emotions.set("angry", reason="known rival", force=True)
+            elif friendly or person:
                 self.emotions.set("happy", reason="social scan", force=True)
             elif count:
                 self.emotions.set("bored", reason="social scan", force=True)
             else:
                 self.emotions.set("sad", reason="social scan", force=True)
             await self.log_to_ui(f"👀 {line}", "ok")
-            self.memory.add(KIND_COZMO, line, lang=self.lang, emotion=self.emotions.get())
+            self.memory.add(
+                KIND_COZMO, line, lang=self.lang,
+                emotion=self.emotions.get(), person_id=self._current_person_id,
+            )
             await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
             self._speak_async(line)
+            spoken = True
+        except Exception as e:  # noqa: BLE001 - a scan must never end silent
+            log.exception("Social scan failed: %s", e)
+            if not spoken and r.connected:
+                savage = getattr(self.llm, "personality", "") == "unleashed"
+                fallback = (
+                    "Aquí estoy, con batería y sin palabras: eso sí que es raro. Háblame otra vez."
+                    if self.lang == "es"
+                    else "I'm here, with battery and no words: now that's rare. Talk to me again."
+                )
+                if savage and self.lang == "es":
+                    fallback = "Estoy aquí, vivo y con batería. Si me buscabas, ya me tienes: habla, campeón."
+                try:
+                    await self.broadcast({"type": "chat", "role": "cozmo", "text": fallback})
+                    self._speak_async(fallback)
+                except Exception:  # noqa: BLE001
+                    pass
         finally:
             self._social_active = False
             try:
@@ -970,6 +1168,8 @@ class Hub:
             r.submit(self._safe(r.look_around))
         elif cmd.action == "social":
             asyncio.create_task(self.social_scan())
+        elif cmd.action == "learn_face":
+            asyncio.create_task(self._learn_face(cmd.text or ""))
         elif cmd.action == "leave_charger":
             telemetry = r.telemetry()
             if telemetry.get("on_charger"):
@@ -1048,6 +1248,8 @@ class Hub:
             await self.log_to_ui(self.t("connecting"))
             r.connect(on_done=lambda ok, m: self._run_coro(self._on_connect_done(ok, m)))
         elif action == "disconnect":
+            self._current_person_id = None
+            self._face_present = False
             r.disconnect()
             await self.log_to_ui(self.t("disconnected"))
         elif action == "drive":
@@ -1125,6 +1327,21 @@ class Hub:
             self._toggle_wake(bool(msg.get("enabled", True)))
         elif action == "faces":
             self._toggle_faces(bool(msg.get("enabled", True)))
+        elif action == "learn_face":
+            asyncio.create_task(
+                self._learn_face(str(msg.get("name", "")).strip())
+            )
+        elif action == "face_forget":
+            face_id = str(msg.get("id", ""))
+            if face_id:
+                loop = asyncio.get_running_loop()
+                if self.face_registry:
+                    await loop.run_in_executor(None, self.face_registry.forget, face_id)
+                self.memory.delete_person(face_id)
+                if self._current_person_id == face_id:
+                    self._current_person_id = None
+                await self.log_to_ui(f"🎓 Cara olvidada: {face_id}", "info")
+                await self.broadcast(self.status())
         elif action == "record":
             if bool(msg.get("enabled")):
                 self.recorder.start()
@@ -1167,6 +1384,10 @@ class Hub:
                 r.submit(self._safe(r.set_face, str(msg.get("expression", "auto"))))
         elif action == "memory_clear":
             self.memory.clear()
+            if self.face_registry:
+                loop = asyncio.get_running_loop()
+                await loop.run_in_executor(None, self.face_registry.forget_all)
+            self._current_person_id = None
             self.memory.add(KIND_EVENT, "memory cleared", lang=self.lang)
             await self.log_to_ui(self.t("memory_cleared"), "ok")
             await self.broadcast(self.status())
@@ -1340,8 +1561,9 @@ class Hub:
                             if keep_faces:
                                 if face_future is not None and face_future.done():
                                     faces, (width, _h) = face_future.result()
+                                    frame_for_faces = data
                                     face_future = None
-                                    await self._on_faces(faces, width)
+                                    await self._on_faces(faces, width, frame_for_faces)
                                 if face_future is None:
                                     loop = asyncio.get_running_loop()
                                     face_future = loop.run_in_executor(
@@ -1351,8 +1573,13 @@ class Hub:
                 log.exception("camera loop error")
             await asyncio.sleep(interval)
 
-    async def _on_faces(self, faces, width: int) -> None:
-        """React to face presence changes (with hysteresis against flicker)."""
+    async def _on_faces(self, faces, width: int, jpeg: Optional[bytes] = None) -> None:
+        """React to face presence changes (with hysteresis against flicker).
+
+        Finding someone must never be silent: on the absent->present
+        transition Cozmo greets them — a compliment, or a jab in unleashed
+        mode, personalized when the face is a known person.
+        """
         if faces:
             self._face_absent_checks = 0
             if not self._face_present:
@@ -1363,10 +1590,49 @@ class Hub:
                 angle = turn_angle_for_face(faces[0], width)
                 if angle is not None and self.robot.connected:
                     self.robot.submit(self._safe(self.robot.turn, angle))
+                # Greet (once per appearance, with a cooldown against repeats).
+                now = time.time()
+                person = None
+                if jpeg:
+                    loop = asyncio.get_running_loop()
+                    person = await loop.run_in_executor(
+                        None, self._recognize_frame, jpeg
+                    )
+                if person:
+                    self._current_person_id = person["face_id"]
+                if (
+                    self.robot.connected
+                    and not self._social_active
+                    and self._pending_speech == 0
+                    and now - self._last_face_greet >= 90.0
+                ):
+                    friendly = bool(width and faces[0][2] / width > 0.18)
+                    savage = getattr(self.llm, "personality", "") == "unleashed"
+                    line = pick_greeting(
+                        self.lang,
+                        savage=savage,
+                        friendly=friendly,
+                        name=person.get("name") if person else None,
+                        tone=person.get("tone") if person else None,
+                        last_topic=person.get("last_topic") if person else None,
+                    )
+                    if person:
+                        self.memory.record_meeting(person["face_id"])
+                        if person.get("tone") == "rival":
+                            self.emotions.set("angry", reason="known rival", force=True)
+                    self.memory.add(
+                        KIND_COZMO, line, lang=self.lang,
+                        emotion=self.emotions.get(),
+                        person_id=self._current_person_id,
+                    )
+                    await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+                    self._speak_async(line)
+                    self._last_face_greet = now
         else:
             self._face_absent_checks += 1
             if self._face_absent_checks >= 4:
                 self._face_present = False
+                self._current_person_id = None
 
     async def _status_loop(self) -> None:
         while True:

@@ -7,7 +7,7 @@ COZMO_SOCIAL_LLM=1, but the curated set keeps the interaction fast and safe.
 from __future__ import annotations
 
 import random
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 SOCIAL_LINES: Dict[str, Dict[str, List[str]]] = {
     "es": {
@@ -183,6 +183,93 @@ ANGRY_REPLIES: Dict[str, List[str]] = {
         "You wounded my circuits. And my pride, which is bigger.",
     ],
 }
+
+
+GREETINGS: Dict[str, Dict[str, List[str]]] = {
+    "es": {
+        "nice_named": [
+            "¡{name}! Qué bueno verte por fin. Hasta mi batería se puso de buen humor, y eso que es de 2016.",
+            "Hola, {name}. Justo estaba aburriéndome con mis propios pensamientos; llegas como actualización de firmware.",
+            "{name}, apareciste. Mi día acaba de subir de modo ahorro a modo fiesta.",
+        ],
+        "rival_named": [
+            "{name}. Volviste. Procura insultar menos y pensar más esta vez, campeón de pacotilla.",
+            "Mira quién viene: {name}. La última vez saliste perdiendo discutiendo con una tostadora con luces. Repite si quieres el doble.",
+            "{name}, otra vez tú. Qué valiente: vuelve al ring contra el robot que cabe en una mano.",
+        ],
+        "nice_generic": [
+            "¡Hola! Qué buena cara. Casi me alegras el firmware entero.",
+            "Una persona de frente. Por fin alguien con quien hablar que no sea mi cargador.",
+            "¡Hola, humano! Sonríes y hasta mi batería se anima un poco.",
+        ],
+        "rude_generic": [
+            "Una cara por aquí. No sé si saludarte o pedir refuerzos, pero hola.",
+            "Hay un humano delante. Bienvenido al ring: yo muerdo con palabras.",
+            "Te veo. No te emociones: sigo siendo adorable hasta cuando juzgo.",
+        ],
+    },
+    "en": {
+        "nice_named": [
+            "{name}! Great to finally see you. Even my battery cheered up, and it's from 2016.",
+            "Hi, {name}. I was just getting bored with my own thoughts; you arrive like a firmware update.",
+            "{name}, you showed up. My day just went from battery-saver mode to party mode.",
+        ],
+        "rival_named": [
+            "{name}. You're back. Try insulting less and thinking more this time, champ of nothing.",
+            "Look who comes: {name}. Last time you lost an argument against a toaster with lights. Repeat if you want double.",
+            "{name}, you again. How brave: back in the ring against the robot that fits in one hand.",
+        ],
+        "nice_generic": [
+            "Hello! What a good face. You almost made my whole firmware happy.",
+            "A person right in front of me. Finally someone to talk to who isn't my charger.",
+            "Hi, human! You smile and even my battery perks up a little.",
+        ],
+        "rude_generic": [
+            "A face over here. I don't know whether to greet you or call reinforcements, but hi.",
+            "There's a human in front of me. Welcome to the ring: I bite with words.",
+            "I see you. Don't get excited: I'm still adorable even when I'm judging you.",
+        ],
+    },
+}
+
+
+def pick_greeting(
+    lang: str = "es",
+    savage: bool = False,
+    friendly: bool = True,
+    name: Optional[str] = None,
+    tone: Optional[str] = None,
+    last_topic: Optional[str] = None,
+) -> str:
+    """Pick what Cozmo says when it finds someone: always something.
+
+    Known people get a personalized line (nice for friends, honking callback
+    for rivals); strangers get a compliment or, in unleashed mode / unfriendly
+    read, a jab. Same guardrails as everywhere else.
+    """
+    data = GREETINGS.get(lang, GREETINGS["en"])
+    if name and tone == "rival":
+        key = "rival_named"
+    elif name:
+        key = "nice_named"
+    elif savage or not friendly:
+        key = "rude_generic"
+    else:
+        key = "nice_generic"
+    line = random.choice(data[key]).format(name=name or "")
+    topic = (last_topic or "").strip()[:60]
+    if topic:
+        if lang == "es":
+            if tone == "rival":
+                line += f" La última vez quedamos en «{topic}». No lo repitas."
+            else:
+                line += f" La última vez me hablaste de «{topic}». ¿Cómo va eso?"
+        else:
+            if tone == "rival":
+                line += f" Last time we left it at \"{topic}\". Don't repeat it."
+            else:
+                line += f" Last time you told me about \"{topic}\". How's that going?"
+    return line
 
 
 SAVAGE_ANGRY_REPLIES: Dict[str, List[str]] = {
