@@ -302,10 +302,16 @@ input[type=color] { width: 32px; height: 32px; border: none; background: none; c
 .emotion-display { display: flex; align-items: center; gap: 14px; }
 .emotion-emoji { font-size: 2.6rem; }
 .emotion-name { font-size: 1.05rem; font-weight: 600; text-transform: capitalize; }
-.boredom { width: 120px; height: 6px; background: var(--bg-input); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+.boredom-label { font-size: 0.68rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.6px; margin-top: 4px; }
+.boredom { width: 120px; height: 6px; background: var(--bg-input); border-radius: 3px; margin-top: 3px; overflow: hidden; }
 .boredom-fill { height: 100%; background: var(--accent2); width: 0%; transition: width 0.5s; }
 .emotion-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
-.emotion-btn { font-size: 1.25rem; padding: 6px 9px; }
+.emotion-btn {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  font-size: 1.2rem; padding: 7px 6px; min-width: 52px;
+}
+.emotion-btn small { font-size: 0.62rem; color: var(--text-dim); line-height: 1.1; }
+.emotion-btn.active small { color: #0a1526; font-weight: 700; }
 .emotion-btn.active { border-color: var(--accent2); box-shadow: 0 0 8px rgba(255, 159, 67, 0.4); }
 
 /* ---------- Battery ---------- */

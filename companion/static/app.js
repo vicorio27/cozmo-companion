@@ -32,6 +32,7 @@ const I18N = {
     chat: "Conversación", chat_ph: "Escríbele algo a Cozmo...",
     cmd_ph: "Comando: «cozmo avanza 2», «baila»...",
     emotions: "Emociones", listening: "Escuchando...", pet: "Mascota",
+    boredom_label: "Aburrimiento",
     talk: "🎤 Hablar con Cozmo",
     narrate: "Narrar",
     voice_title: "Voz del PC (TTS)", voice_preset_title: "Tipo de voz",
@@ -79,6 +80,7 @@ const I18N = {
     chat: "Conversation", chat_ph: "Say something to Cozmo...",
     cmd_ph: "Command: \"cozmo forward 2\", \"dance\"...",
     emotions: "Emotions", listening: "Listening...", pet: "Pet",
+    boredom_label: "Boredom",
     talk: "🎤 Talk to Cozmo",
     narrate: "Narrate",
     anim_none: "— no animations —", anim_assets_missing: "pycozmo resources missing",
@@ -108,6 +110,7 @@ function applyI18n() {
   document.querySelectorAll("[data-i18n-opt]").forEach((el) => { el.textContent = t(el.dataset.i18nOpt); });
   $("btn-lang").textContent = lang === "es" ? "EN" : "ES";
   document.documentElement.lang = lang;
+  renderEmotionButtons();
   updateConnUI();
 }
 
@@ -122,6 +125,10 @@ let animRequested = false;
 const EMOTION_EMOJIS = {
   happy: "😊", sad: "😢", curious: "🤔", excited: "🤩",
   tired: "😴", bored: "🙄", scared: "😨", angry: "😠",
+};
+const EMOTION_LABELS = {
+  es: { happy: "Feliz", sad: "Triste", curious: "Curioso", excited: "Emocionado", tired: "Cansado", bored: "Aburrido", scared: "Asustado", angry: "Enfadado" },
+  en: { happy: "Happy", sad: "Sad", curious: "Curious", excited: "Excited", tired: "Tired", bored: "Bored", scared: "Scared", angry: "Angry" },
 };
 const SWATCH_COLORS = ["red", "green", "blue", "yellow", "purple", "orange", "white", "off"];
 const SWATCH_RGB = {
@@ -825,17 +832,32 @@ SWATCH_COLORS.forEach((name) => {
 $("color-picker").addEventListener("change", (e) =>
   send({ action: "lights", color: e.target.value }));
 
-/* Emotions */
-const emoBox = $("emotion-buttons");
-Object.entries(EMOTION_EMOJIS).forEach(([name, emoji]) => {
-  const b = document.createElement("button");
-  b.className = "btn emotion-btn";
-  b.dataset.emotion = name;
-  b.textContent = emoji;
-  b.title = name;
-  b.addEventListener("click", () => send({ action: "emotion", name }));
-  emoBox.appendChild(b);
-});
+/* Emotions (labeled buttons, rebuilt on language change) */
+function renderEmotionButtons() {
+  const emoBox = $("emotion-buttons");
+  emoBox.innerHTML = "";
+  Object.entries(EMOTION_EMOJIS).forEach(([name, emoji]) => {
+    const b = document.createElement("button");
+    b.className = "btn emotion-btn";
+    b.dataset.emotion = name;
+    b.title = (EMOTION_LABELS[lang] || EMOTION_LABELS.en)[name] || name;
+    const face = document.createElement("span");
+    face.className = "emotion-face";
+    face.textContent = emoji;
+    const label = document.createElement("small");
+    label.textContent = (EMOTION_LABELS[lang] || EMOTION_LABELS.en)[name] || name;
+    b.appendChild(face);
+    b.appendChild(label);
+    b.addEventListener("click", () => send({ action: "emotion", name }));
+    emoBox.appendChild(b);
+  });
+  // Re-apply the current active highlight with the rebuilt buttons.
+  if (state.emotion) {
+    document.querySelectorAll(".emotion-btn").forEach((b) =>
+      b.classList.toggle("active", b.dataset.emotion === state.emotion.name));
+  }
+}
+renderEmotionButtons();
 
 /* Personality */
 $("personality").addEventListener("change", (e) =>

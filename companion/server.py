@@ -97,7 +97,7 @@ LOG_STRINGS = {
         "rec_empty": "No hay frames que guardar (¿cámara activada?)",
         # Physical events
         "evt_picked_up": "¡Me has levantado! 🙌",
-        "evt_picked_up_say": "¡Eh, que me mareo!",
+        "evt_picked_up_say": "¡Suéltame, que me mareo!",
         "evt_put_down": "De vuelta en el suelo",
         "evt_put_down_say": "¡Uf, tierra firme!",
         "evt_falling": "¡Me estoy cayendo! 😱",
@@ -171,7 +171,7 @@ LOG_STRINGS = {
         "rec_empty": "No frames to save (is the camera on?)",
         # Physical events
         "evt_picked_up": "You picked me up! 🙌",
-        "evt_picked_up_say": "Whoa, I'm dizzy!",
+        "evt_picked_up_say": "Let go of me, I'm dizzy!",
         "evt_put_down": "Back on the ground",
         "evt_put_down_say": "Ah, solid ground!",
         "evt_falling": "I'm falling! 😱",
@@ -568,6 +568,7 @@ class Hub:
                 await self.log_to_ui(self.t("evt_picked_up"))
                 self._event_say("evt_picked_up_say")
                 r.submit(self._safe(r.move_head, 1.0))
+                r.submit(self._safe(r.play_anim, "anim_dizzy_pickup"))
             else:
                 self.emotions.set("happy", reason="put down")
                 await self.log_to_ui(self.t("evt_put_down"), "ok")
@@ -636,7 +637,7 @@ class Hub:
                 except Exception:  # noqa: BLE001
                     pass
             if answer is True:
-                if self._confirm_stage < 2:
+                if self._confirm_stage < 1:
                     await self._ask_name_confirm(cname, stage=self._confirm_stage + 1)
                     return
                 self._confirm_stage = 0
@@ -984,10 +985,10 @@ class Hub:
         return None
 
     async def _ask_name_confirm(self, name: str, stage: int = 0) -> None:
-        """Repeat the heard name and ask for confirmation (three times).
+        """Repeat the heard name and ask for confirmation (twice only).
 
         Stage 0: "Is your name X?" · 1: "Are you really sure?" ·
-        2: "Last chance: really X?" Only the third yes proceeds.
+        Only the second yes proceeds (three was insufferable).
         """
         self._awaiting_name = False
         self._awaiting_confirm_name = name
@@ -1002,15 +1003,13 @@ class Hub:
             questions = [
                 f"¿Te llamas {name}?",
                 f"¿Seguro, seguro, que te llamas {name}?",
-                f"Última oportunidad: ¿de verdad te llamas {name}?",
             ]
         else:
             questions = [
                 f"Is your name {name}?",
                 f"Are you really, really sure your name is {name}?",
-                f"Last chance: is your name really {name}?",
             ]
-        line = questions[min(stage, 2)]
+        line = questions[min(stage, 1)]
         await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
         self._speak_async(line)
         try:
