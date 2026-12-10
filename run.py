@@ -28,7 +28,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--personality",
         default=None,
-        help="Default personality key (default, ted, unleashed, pirate, sage, roast, anime, depressed, baby)",
+        help="Personality key (default: unleashed — the rude bastard pet; others: default=friendly, ted, pirate, sage, roast, anime, depressed, baby)",
     )
     parser.add_argument("--vosk-model", default=None, help="Path to a Vosk model directory")
     parser.add_argument("--fps", type=float, default=None, help="Camera frames per second (default: 5)")

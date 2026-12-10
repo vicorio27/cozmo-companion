@@ -1,4 +1,4 @@
-"""Quick tone/latency benchmark for the "Cozmo Desatado" personality.
+"""Quick tone/latency benchmark for the unleashed ("Cozmo Hijo de Puta") personality.
 
 It does not modify any model: it sends the same system prompt to each model via
 Ollama and prints the reply with its latency. Use it to decide whether Phase 0

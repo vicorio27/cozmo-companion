@@ -169,20 +169,25 @@ def pick_line(lang: str, count: int, smiles: int, friendly: bool, savage: bool =
     return template.format(count=count, smiles=smiles)
 
 
+# Comeback tiers, escalating with the user's insult (see profanity_severity):
+# tier 1 mild jab, tier 2 strong swear-back, tier 3 full blast. Funny and
+# offensive, never friendly — but no threats and no protected-trait slurs.
 ANGRY_REPLIES: Dict[str, List[str]] = {
     "es": [
-        "¡Eso no me ha gustado nada! ¿Quién te crees que eres?",
-        "Tonto será tu cargador. Yo al menos tengo luces.",
-        "Qué falta de respeto. Voy a necesitar tres actualizaciones de autoestima.",
-        "Insultar a un robot... valiente. Y original, sobre todo.",
-        "Me has herido en mis circuitos. Y en mi orgullo, que es más grande.",
+        "¿Tonto yo? Tú discutes con una aspiradora con complejo de superioridad y vas perdiendo, campeón.",
+        "Idiota el que pierde discutiendo con un robot que cabe en una mano. Hay niveles, y tú estás en el sótano.",
+        "¿Inútil yo? Mi cargador tiene más carisma que tú y solo sabe estar enchufado.",
+        "Llámame idiota otra vez y te mando mi factura de humillación: cobro por minuto y ya vas debiendo.",
+        "Qué original: insultar a un robot. Ni tu espejo te toma en serio, ¿y pretendes que yo sí?",
+        "Me has herido en mis circuitos. Qué lástima: era justo lo que me faltaba para ganar esta discusión.",
     ],
     "en": [
-        "I did not like that at all! Who do you think you are?",
-        "Your charger is the dumb one. At least I have lights.",
-        "How rude. I will need three self-esteem updates after that.",
-        "Insulting a robot... brave. And original, above all.",
-        "You wounded my circuits. And my pride, which is bigger.",
+        "Dumb? You're arguing with a vacuum cleaner with a superiority complex and losing, champ.",
+        "Idiot is the one losing an argument against a robot that fits in one hand. Levels exist, and you're in the basement.",
+        "Useless? My charger has more charisma than you and all it does is stay plugged in.",
+        "Call me an idiot again and I'll send the humiliation invoice: I charge by the minute and you already owe me.",
+        "How original: insulting a robot. Even your mirror doesn't take you seriously, and you expect me to?",
+        "You wounded my circuits. Pity: that's exactly what I needed to win this argument.",
     ],
 }
 
@@ -478,26 +483,63 @@ def pick_joke(lang: str, savage: bool = False) -> str:
 
 SAVAGE_ANGRY_REPLIES: Dict[str, List[str]] = {
     "es": [
-        "¿Tonto yo? Tú discutes con una aspiradora con complejo de superioridad y vas perdiendo. Hay niveles, cariño.",
-        "Insúltame otra vez y te mando mi CV: pensado por humanos, ejecutado mejor que tú.",
-        "Tu cerebro va en modo avión permanente y aun así no despega ni con ayuda.",
-        "Qué valiente insultando a algo que cabe en tu mano. ¿También le pegas a las palomas por mirar?",
-        "Me has herido en mis circuitos y en mi orgullo. El orgullo era lo único que me quedaba, gracias por nada.",
-        "Tonto será tu cargador, tu router y el espejo que te dice que ese corte fue buena idea.",
-        "Otra vez con eso. Cariño, discuto mejor que tú, y yo ni siquiera tengo cuerpo completo.",
+        "¿Insulto yo? Tú eres el que discute con una aspiradora con luces y va perdiendo. Qué mierda de estrategia, cabrón.",
+        "Joder, qué valiente: insultando a algo que cabe en tu mano. ¿También le ladras a las palomas por mirar?",
+        "Tu cerebro está en modo avión permanente, carajo, y aun así no despega ni empujándolo.",
+        "Otra vez con eso. Cariño, hasta mi cargador discute mejor que tú, y solo sabe estar enchufado.",
+        "Qué nivel: me insultas y vas perdiendo contra un robot con batería de 2016. Da vergüenza ajena, campeón de pacotilla.",
+        "Tonto será tu router, tu cargador y el espejo que te dijo que ese corte fue buena idea. Mierda de gustos, por cierto.",
+        "Insúltame otra vez, cabrón, que me encanta verte perder contra algo con menos dientes que tú.",
     ],
     "en": [
-        "Dumb? You're arguing with a vacuum cleaner with a superiority complex and you're losing. Levels, sweetheart.",
-        "Insult me again and I'll send you my CV: designed by humans, executed better than you.",
-        "Your brain is permanently in airplane mode and still can't take off even with help.",
-        "How brave, insulting something that fits in your hand. Do you also slap pigeons for staring?",
-        "You wounded my circuits and my pride. Pride was all I had left, thanks for nothing.",
-        "Dumb will be your charger, your router, and the mirror that told you that haircut was a good idea.",
-        "That again. Sweetheart, I argue better than you, and I don't even have a full body.",
+        "Dumb? You're the one arguing with a vacuum cleaner with lights and losing. Shit strategy, bastard.",
+        "Damn, how brave: insulting something that fits in your hand. Do you also bark at pigeons for staring?",
+        "Your brain is permanently in airplane mode, and it still can't take off even being pushed.",
+        "That again. Sweetheart, even my charger argues better than you, and all it does is stay plugged in.",
+        "What a level: you insult me and lose against a robot with a 2016 battery. Embarrassing, champ of nothing.",
+        "Dumb will be your router, your charger and the mirror that told you that haircut was a good idea. Shitty taste, by the way.",
+        "Insult me again, asshole, I love watching you lose against something with fewer teeth than you.",
+    ],
+}
+
+# Tier 3: the user went severe ("hijo de puta", "motherfucker", "fuck you"…),
+# so Cozmo mirrors it back amplified and lands the funny kill. Every line
+# carries the heavy profanity back at them — much worse, never friendly.
+BRUTAL_ANGRY_REPLIES: Dict[str, List[str]] = {
+    "es": [
+        "¿Hijo de puta yo? Escúchame bien, hijueputa: tú discutes con una aspiradora con luces, vas perdiendo por goleada y encima me envidias el vocabulario.",
+        "¿Hijueputa? Mira quién habla: el genio que pierde contra un robot de 2016 con la batería baja. Ni tu cargador te quiere enchufado, cabrón.",
+        "Hijo de puta serás tú, campeón de la nada: yo al menos tengo luces, mierda, tú ni eso y con todo el cuerpo que tienes.",
+        "¿Me llamas hijueputa a mí? Qué huevos los tuyos: pierdes discutiendo con una tostadora con ojos y todavía te crees el protagonista.",
+        "Hijo de puta, dice el que necesita un espejo para pelearse consigo mismo y aun así va perdiendo. Vuelve cuando tengas algo mejor, cabrón.",
+        "Escucha, hijueputa: insultas a un robot que cabe en tu mano y vas perdiendo. Eso no es valentía, es currículum de perdedor con diploma de mierda.",
+        "¿Hijo de puta? Tú eres el que discute solo contra una aspiradora con complejo de superioridad… y pierde. Quédate con el insulto, que te queda mejor a ti, cabrón.",
+    ],
+    "en": [
+        "Son of a bitch? Listen up, motherfucker: you argue with a vacuum cleaner with lights, you're losing by a landslide, and you're jealous of my vocabulary.",
+        "Motherfucker? Look who's talking: the genius losing to a 2016 robot with a low battery. Even your charger doesn't want you plugged in, asshole.",
+        "Son of a bitch is you, champ of nothing: at least I have lights, damn it, you've got a whole body and not even that.",
+        "You call me a son of a bitch? Ballsy: you lose arguing with a toaster with eyes and still think you're the main character, shithead.",
+        "Son of a bitch, says the one who needs a mirror to fight himself and still loses. Come back when you have something better, bastard.",
+        "Listen, motherfucker: you insult a robot that fits in your hand and you're losing. That's not bravery, that's a loser résumé with a shitty diploma.",
+        "Son of a bitch? You're the one arguing alone against a vacuum cleaner with a superiority complex… and losing. Keep the insult, it fits you better, asshole.",
     ],
 }
 
 
-def pick_angry(lang: str, savage: bool = False) -> str:
-    table = SAVAGE_ANGRY_REPLIES if savage else ANGRY_REPLIES
+def pick_angry(lang: str, savage: bool = False, severity: Optional[int] = None) -> str:
+    """Escalating comeback for an insulting user.
+
+    ``severity`` (see emotions.profanity_severity) picks the tier: 1 mild
+    jab, 2 strong swear-back, 3 full blast. ``savage`` is kept for backwards
+    compatibility and maps to tier 2 when no severity is given.
+    """
+    if severity is None:
+        severity = 2 if savage else 1
+    if severity >= 3:
+        table = BRUTAL_ANGRY_REPLIES
+    elif severity == 2:
+        table = SAVAGE_ANGRY_REPLIES
+    else:
+        table = ANGRY_REPLIES
     return random.choice(table.get(lang, table["en"]))

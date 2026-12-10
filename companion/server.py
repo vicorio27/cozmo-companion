@@ -34,7 +34,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .commands import COLORS, Command, is_camera_request, parse
 from .config import Config
-from .emotions import EmotionState, emotion_list
+from .emotions import EmotionState, emotion_list, profanity_severity
 from .face import expression_list
 from .faces import FaceRegistry, slugify_face_id
 from .llm import OllamaClient
@@ -731,10 +731,11 @@ class Hub:
         self.memory.add(
             KIND_USER, text, lang=self.lang, emotion=self.emotions.get(), person_id=person_id
         )
-        # Insults get an immediate, reliable indignant comeback instead of a
-        # slow LLM round-trip.
+        # Insults/swears get an immediate, reliable comeback that escalates
+        # past the user's own profanity — regardless of personality, never a
+        # friendly soft reply and never a slow LLM round-trip.
         if pre_emotion == "angry":
-            reply = pick_angry(self.lang, savage=getattr(self.llm, "personality", "") == "unleashed")
+            reply = pick_angry(self.lang, severity=profanity_severity(text) or 1)
             self.emotions.set("angry", reason="user insult")
             self.memory.add(
                 KIND_COZMO, reply, lang=self.lang, emotion="angry", person_id=person_id
@@ -783,11 +784,7 @@ class Hub:
                 or tag_emotion == "angry"
                 or self.emotions.get() == "angry"
             ):
-                reply = (
-                    "¡Eso no me ha gustado nada! ¿Quién te crees que eres?"
-                    if self.lang == "es"
-                    else "I did not like that at all! Who do you think you are?"
-                )
+                reply = pick_angry(self.lang, severity=profanity_severity(text) or 1)
             else:
                 reply = (
                     "Me he quedado sin palabras... qué incómodo."

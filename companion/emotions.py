@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 import threading
 import time
+import unicodedata
 from typing import Callable, Dict, List, Optional
 
 # Word tokenizer that keeps accented letters and drops punctuation/digits.
@@ -95,11 +96,13 @@ EMOTIONS: Dict[str, dict] = {
         "modifier": {
             "es": (
                 "Estás indignado y enfadado por lo que te acaban de decir. "
-                "Responde con firmeza, sarcasmo o indignación, sin insultos."
+                "Devuelve el insulto mucho peor, como mascota grosera y graciosa: "
+                "groserías cómicas y sarcasmo afilado, sin rasgos protegidos ni amenazas."
             ),
             "en": (
                 "You are indignant and angry about what you were just told. "
-                "Respond firmly, with sarcasm or outrage, but do not insult."
+                "Return the insult much worse, like a rude funny pet: "
+                "comic profanity and sharp sarcasm, never protected traits or threats."
             ),
         },
         "boredom_rate": -1,
@@ -116,15 +119,84 @@ NEGATIVE_WORDS = {
     "bad", "stupid", "dumb", "hate", "ugly", "stop", "shut",
     "malo", "tonto", "feo", "odio", "para", "basta", "cállate", "callate",
 }
-ANGRY_WORDS = {
-    "idiot", "idiots", "stupid", "dumb", "fool", "foolish", "hate", "awful",
-    "terrible", "disgusting", "rude", "unfair", "insult",
-    "idiota", "idiotas", "estupido", "estupidos", "estúpido", "estúpidos",
-    "tonto", "tonta", "tontos", "tontas", "imbecil", "imbeciles", "imbécil",
-    "imbéciles", "inutil", "inutiles", "inútil", "inútiles", "odio", "asco",
-    "indignante", "injusto", "grosero", "maleducado", "insulto", "basta",
-    "cállate", "callate",
+def _normalize(text: str) -> str:
+    """Lowercase, accent-free text with punctuation collapsed to spaces.
+
+    Voice transcription (Vosk) is messy about accents and punctuation, so
+    profanity detection runs on this canonical form.
+    """
+    decomposed = unicodedata.normalize("NFD", text or "")
+    plain = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    return re.sub(r"[^a-z0-9]+", " ", plain.lower()).strip()
+
+
+# Insult / profanity severity tiers (normalized forms, ES+EN). Cozmo replies
+# angrily at tier >= 1 and escalates the comeback with the tier: a mild
+# "tonto" gets a jab, a "hijo de puta" / "motherfucker" gets the full blast.
+MILD_INSULT_WORDS = {
+    "idiot", "idiots", "stupid", "dumb", "fool", "foolish", "moron", "imbecile",
+    "useless", "worthless", "pathetic", "loser", "hate", "awful", "terrible",
+    "disgusting", "rude", "unfair", "insult", "shut",
+    "idiota", "idiotas", "estupido", "estupidos", "tonto", "tonta", "tontos",
+    "tontas", "imbecil", "imbeciles", "inutil", "inutiles", "inservible",
+    "patetico", "perdedor", "fracasado", "mentiroso", "payaso", "payasos",
+    "odio", "asco", "indignante", "injusto", "grosero", "maleducado",
+    "insulto", "insultos", "basta", "callate",
 }
+STRONG_SWEAR_WORDS = {
+    "shit", "shits", "shitty", "bullshit", "fuck", "fucks", "fucking", "fucker",
+    "damn", "goddamn", "bastard", "bastards", "asshole", "assholes", "bitch",
+    "mierda", "mierdas", "carajo", "carajos", "joder", "jodete", "jodido",
+    "hostia", "ostia", "cojones", "cabron", "cabrones", "bastardo",
+    "bastardos", "mamon", "hijuepucha", "perra",
+}
+SEVERE_TOKENS = {
+    "hijueputa", "hijodeputa", "puta", "putas",
+    "motherfucker", "motherfuckers",
+}
+SEVERE_PHRASES = [
+    "hijo de puta", "hija de puta", "hijo de perra", "hija de perra",
+    "hijo de la chingada", "chinga tu madre", "vete a la mierda",
+    "vete al carajo", "a la mierda", "me cago en ti",
+    "son of a bitch", "fuck you", "fuck off", "mother fucker",
+    "go fuck yourself", "shut the fuck up",
+]
+MILD_PHRASES = ["shut up", "cierra la boca"]
+
+# Backwards-compatible name: the mild-insult tier.
+ANGRY_WORDS = set(MILD_INSULT_WORDS)
+
+
+def profanity_severity(text: str) -> int:
+    """0 = clean, 1 = mild insult, 2 = strong swear, 3 = severe targeted."""
+    if not text:
+        return 0
+    norm = _normalize(text)
+    if not norm:
+        return 0
+    padded = f" {norm} "
+    if any(f" {phrase} " in padded for phrase in SEVERE_PHRASES):
+        return 3
+    tokens = set(norm.split())
+    if tokens & SEVERE_TOKENS:
+        return 3
+    for tok in tokens:
+        # Concatenated / mis-transcribed forms: hijueputa, hijoputa, "hijuepta"…
+        if "puta" in tok or (tok.startswith("hij") and ("put" in tok or "pta" in tok)):
+            return 3
+    # "coño" with the ñ kept apart from plain "cono" (traffic cone).
+    if re.search(r"\bcoño\b", text.lower()):
+        return 2
+    if tokens & STRONG_SWEAR_WORDS:
+        return 2
+    for tok in tokens:
+        if "mierd" in tok or "fuck" in tok or "shit" in tok:
+            return 2
+    if tokens & MILD_INSULT_WORDS:
+        return 1
+    if any(f" {phrase} " in padded for phrase in MILD_PHRASES):
+        return 1
+    return 0
 EXCITED_WORDS = {
     "wow", "amazing", "cool", "party", "dance", "fun", "yay",
     "baila", "bailar", "fiesta", "guau", "guay", "vamos", "jugar",
@@ -220,11 +292,12 @@ class EmotionState:
 
     def detect_from_text(self, text: str) -> bool:
         """Guess an emotion from user text and apply it. Returns True if applied."""
+        # Insults/profanity win over every other cue: Cozmo gets indignant.
+        if profanity_severity(text) >= 1:
+            return self.set("angry", reason="indignant")
         tokens = set(_TOKEN_RE.findall(text.lower()))
         if tokens & SCARY_WORDS:
             return self.set("scared", reason="startled")
-        if tokens & ANGRY_WORDS:
-            return self.set("angry", reason="indignant")
         if tokens & EXCITED_WORDS:
             return self.set("excited", reason="user excited")
         if tokens & NEGATIVE_WORDS:

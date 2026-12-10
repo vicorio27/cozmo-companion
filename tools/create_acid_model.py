@@ -1,7 +1,7 @@
 """Phase 0: build an "acid" Ollama model without touching any weights.
 
 The app normally overrides the model's SYSTEM prompt with the selected
-personality, so the reliable path is the "Cozmo Desatado" personality in the
+personality, so the reliable path is the unleashed ("Cozmo Hijo de Puta") personality in the
 web panel. This script additionally registers a standalone model (default
 ``qwen-acido``) so you can test the same prompt with ``ollama run`` or with any
 other client that does not send its own system message.
@@ -70,7 +70,7 @@ def main() -> int:
         print(f"ollama create failed with exit code {e.returncode}", file=sys.stderr)
         return e.returncode or 1
 
-    print(f"\nReady. Select '{args.name}' in the AI selector and 'Cozmo Desatado' in the personality selector.")
+    print(f"\nReady. Select '{args.name}' in the AI selector and the unleashed personality ('Cozmo Hijo de Puta') in the personality selector.")
     print(f"Standalone test: ollama run {args.name} \"Cuéntame un chiste\"")
     return 0
 
