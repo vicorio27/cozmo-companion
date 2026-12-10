@@ -572,8 +572,8 @@ class Hub:
         # Conversational enrollment: Cozmo just asked a stranger's name.
         if self._awaiting_name and time.time() - self._awaiting_name_ts < 300:
             name = self._parse_name_answer(text)
+            self._awaiting_name = False
             if name:
-                self._awaiting_name = False
                 if self.stt and self.stt.listening and not self.wake_mode:
                     try:
                         self.stt.stop_listening()
@@ -582,11 +582,13 @@ class Hub:
                 await self.log_to_ui(f"🎓 Encantado, {name}. Aprendiendo tu cara con poses…", "ok")
                 asyncio.create_task(self._learn_face(name, guided=True))
                 return
-            if len(text.split()) > 6:
-                self._awaiting_name = False  # a real sentence: treat as chat below
-            else:
-                await self.log_to_ui("🎓 No te entendí el nombre; repítelo, por favor.", "warn")
-                return
+            # Not a name (e.g. an insult or a question): asking is cancelled
+            # and the message flows to the normal chat below.
+            if self.stt and self.stt.listening and not self.wake_mode:
+                try:
+                    self.stt.stop_listening()
+                except Exception:  # noqa: BLE001
+                    pass
         self.emotions.interact()
         self.emotions.detect_from_text(text)
         pre_emotion = self.emotions.get()
@@ -730,17 +732,29 @@ class Hub:
         """Extract a name from 'Me llamo X' / 'Soy X' / 'My name is X' / bare 'X'."""
         import re as _re
 
+        stopwords = {
+            "un", "una", "el", "la", "los", "las", "robot", "tonto", "tonta",
+            "eres", "hola", "gracias", "no", "si", "bueno", "vale", "que",
+            "como", "estas", "estás", "bien", "mal", "cozmo", "cosmo", "ok",
+        }
         cleaned = (text or "").strip().strip("¿¡.!? ")
         match = _re.search(
-            r"(?:me\s+llamo|mi\s+nombre\s+es|ll[aá]mame|soy|my\s+name\s+is|call\s+me|i\s+am|i'm)\s+"
+            r"\b(?:me\s+llamo|mi\s+nombre\s+es|ll[aá]mame|soy|my\s+name\s+is|call\s+me|i\s+am|i'm)\s+"
             r"([A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+(?:\s+[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+)?)",
             cleaned,
             flags=_re.IGNORECASE,
         )
         if match:
-            return match.group(1).strip().title()
+            name = match.group(1).strip().title()
+            if not any(w.lower() in stopwords for w in name.split()):
+                return name
+            return ""
         words = [w for w in cleaned.split() if w.lower() not in ("cozmo", "cosmo", "robot", "ok")]
-        if 1 <= len(words) <= 3 and all(w.isalpha() for w in words):
+        if (
+            1 <= len(words) <= 2
+            and all(w.isalpha() for w in words)
+            and not any(w.lower() in stopwords for w in words)
+        ):
             return " ".join(words).title()
         return ""
 
@@ -862,7 +876,7 @@ class Hub:
                     ),
                 ]
                 savage_pose = getattr(self.llm, "personality", "") == "unleashed"
-                for instr_es, instr_en, head in poses:
+                for pose_idx, (instr_es, instr_en, head) in enumerate(poses):
                     instr = instr_es if self.lang == "es" else instr_en
                     if savage_pose:
                         instr += (
@@ -873,7 +887,41 @@ class Hub:
                     self._speak_async(instr)
                     await self._wait_speech_done(timeout=15)
                     await asyncio.sleep(0.5)  # give them time to pose
-                    await move_head_capture(head, 2)
+                    # Adaptive capture: keep trying nearby head heights until
+                    # this pose yields 2 frames with a usable face.
+                    good = 0
+                    for try_head in dict.fromkeys([head, 0.65, 0.8]):
+                        if good >= 2:
+                            break
+                        try:
+                            await loop.run_in_executor(
+                                None,
+                                lambda h=try_head: r.submit(r.move_head, h).result(timeout=10),
+                            )
+                        except Exception:  # noqa: BLE001
+                            pass
+                        await asyncio.sleep(0.35)
+                        for _ in range(2):
+                            if good >= 2:
+                                break
+                            mark = r.latest_frame_ts()
+                            data = await loop.run_in_executor(
+                                None,
+                                lambda m=mark: r.latest_jpeg_since(m, timeout=3.0, quality=70),
+                            )
+                            if not data:
+                                continue
+                            crop, _box = await loop.run_in_executor(
+                                registry.extract_face, data
+                            )
+                            if crop is not None:
+                                frames.append(data)
+                                good += 1
+                            await asyncio.sleep(0.2)
+                    log.info(
+                        "Guided pose %d/%d: %d usable frames (total %d)",
+                        pose_idx + 1, len(poses), good, len(frames),
+                    )
             else:
                 for head in (0.65, 0.8, 0.75, 0.7):
                     await move_head_capture(head, 3)
