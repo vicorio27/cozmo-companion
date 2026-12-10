@@ -645,18 +645,26 @@ function startDrive(left, right, el) {
 function stopDrive() {
   if (driveInterval) {
     clearInterval(driveInterval);
-    if (driveInterval._el) driveInterval._el.classList.remove("active");
     driveInterval = null;
     send({ action: "stop" });
   }
+  // Always clear every pressed visual, even if state got desynced.
+  document.querySelectorAll(".dpad-btn.active").forEach((b) => b.classList.remove("active"));
 }
 
 document.querySelectorAll(".dpad-btn[data-drive]").forEach((btn) => {
   const [_, left, right] = btn.dataset.drive.split(",").map(Number);
-  btn.addEventListener("pointerdown", (e) => { e.preventDefault(); startDrive(left, right, btn); });
-  btn.addEventListener("pointerup", stopDrive);
-  btn.addEventListener("pointerleave", stopDrive);
+  btn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    try { btn.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
+    startDrive(left, right, btn);
+  });
+  btn.addEventListener("pointerup", () => { stopDrive(); btn.blur(); });
+  btn.addEventListener("pointercancel", () => { stopDrive(); btn.blur(); });
+  btn.addEventListener("pointerleave", (e) => { if (e.buttons === 0) stopDrive(); });
 });
+window.addEventListener("pointerup", stopDrive);
+window.addEventListener("blur", stopDrive);
 
 document.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
