@@ -326,6 +326,9 @@ class Hub:
             self.face_registry = None
         self._current_person_id: Optional[str] = None
         self._last_face_greet = 0.0
+        self._awaiting_name = False
+        self._awaiting_name_ts = 0.0
+        self._recent_greetings: List[str] = []
 
         self._llm_ok = False
         self._llm_checked = 0.0
@@ -514,12 +517,12 @@ class Hub:
             if value:
                 self.emotions.set("excited", reason="picked up")
                 await self.log_to_ui(self.t("evt_picked_up"))
-                r.submit(self._safe(r.say, self.t("evt_picked_up_say")))
+                self._speak_async(self.t("evt_picked_up_say"))
                 r.submit(self._safe(r.move_head, 1.0))
             else:
                 self.emotions.set("happy", reason="put down")
                 await self.log_to_ui(self.t("evt_put_down"), "ok")
-                r.submit(self._safe(r.say, self.t("evt_put_down_say")))
+                self._speak_async(self.t("evt_put_down_say"))
                 r.submit(self._safe(r.move_head, 0.5))
             return
 
@@ -528,11 +531,11 @@ class Hub:
                 # Keep Cozmo awake and responsive while docked: no head/lift
                 # drop and no lights-off, just a friendly charging note.
                 await self.log_to_ui(self.t("evt_charging_start"), "ok")
-                r.submit(self._safe(r.say, self.t("evt_charging_say")))
+                self._speak_async(self.t("evt_charging_say"))
             else:
                 self.emotions.set("happy", reason="charged")
                 await self.log_to_ui(self.t("evt_charged"), "ok")
-                r.submit(self._safe(r.say, self.t("evt_charged_say")))
+                self._speak_async(self.t("evt_charged_say"))
             return
 
         if name == "carrying_block":
@@ -546,7 +549,7 @@ class Hub:
             if orientation in ("ON_FACE", "ON_BACK", "ON_LEFT_SIDE", "ON_RIGHT_SIDE"):
                 self.emotions.set("scared", reason="orientation")
                 await self.log_to_ui(self.t("evt_upside_down"), "warn")
-                r.submit(self._safe(r.say, self.t("evt_upside_down_say")))
+                self._speak_async(self.t("evt_upside_down_say"))
             return
 
         if name == "petted":
@@ -555,7 +558,7 @@ class Hub:
             await self.log_to_ui(self.t("evt_petted"), "ok")
             self.memory.add(KIND_EVENT, "petted", lang=self.lang)
             r.submit(self._safe(r.react_petted))
-            r.submit(self._safe(r.say, self.t("evt_petted_say")))
+            self._speak_async(self.t("evt_petted_say"))
             return
 
     # ------------------------------------------------------------------
@@ -566,6 +569,24 @@ class Hub:
         text = (text or "").strip()
         if not text:
             return
+        # Conversational enrollment: Cozmo just asked a stranger's name.
+        if self._awaiting_name and time.time() - self._awaiting_name_ts < 300:
+            name = self._parse_name_answer(text)
+            if name:
+                self._awaiting_name = False
+                if self.stt and self.stt.listening and not self.wake_mode:
+                    try:
+                        self.stt.stop_listening()
+                    except Exception:  # noqa: BLE001
+                        pass
+                await self.log_to_ui(f"🎓 Encantado, {name}. Aprendiendo tu cara con poses…", "ok")
+                asyncio.create_task(self._learn_face(name, guided=True))
+                return
+            if len(text.split()) > 6:
+                self._awaiting_name = False  # a real sentence: treat as chat below
+            else:
+                await self.log_to_ui("🎓 No te entendí el nombre; repítelo, por favor.", "warn")
+                return
         self.emotions.interact()
         self.emotions.detect_from_text(text)
         pre_emotion = self.emotions.get()
@@ -649,6 +670,80 @@ class Hub:
         if speak and self.robot.connected:
             self._speak_async(reply)
 
+    def _greeting_line(self, **kwargs) -> str:
+        """Pick a greeting, avoiding repeats of the last few (never always the same)."""
+        line = pick_greeting(self.lang, **kwargs)
+        for _ in range(6):
+            if line not in self._recent_greetings:
+                break
+            line = pick_greeting(self.lang, **kwargs)
+        self._recent_greetings.append(line)
+        self._recent_greetings = self._recent_greetings[-4:]
+        return line
+
+    def _ask_name(self) -> None:
+        """Arm name capture after greeting a stranger, then listen for the answer."""
+        registry = getattr(self, "face_registry", None)
+        if not registry or not getattr(registry, "available", False):
+            return
+        self._awaiting_name = True
+        self._awaiting_name_ts = time.time()
+        try:
+            asyncio.create_task(self._listen_for_name())
+        except RuntimeError:
+            pass  # no running loop (e.g. unit tests); typed/voice chat still works
+
+    def _with_name_question(self, line: str) -> str:
+        """Append 'What's your name?' for a stranger and arm name capture."""
+        registry = getattr(self, "face_registry", None)
+        if not registry or not getattr(registry, "available", False):
+            return line
+        line += " ¿Cómo te llamas?" if self.lang == "es" else " What's your name?"
+        self._ask_name()
+        return line
+
+    async def _listen_for_name(self) -> None:
+        """Enable push-to-talk once Cozmo finished speaking (no barge-in cut)."""
+        if self.wake_mode or not self.stt:
+            return  # wake mode already listens continuously
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            if self._pending_speech == 0 and not self.robot.is_speaking:
+                break
+            await asyncio.sleep(0.4)
+        if self.stt and not self.stt.listening and not self.wake_mode:
+            try:
+                self.stt.start_listening()
+                await self.log_to_ui("🎤 Te escucho: dime tu nombre", "info")
+            except Exception as e:  # noqa: BLE001
+                log.warning("Could not start listening for name: %s", e)
+
+    async def _wait_speech_done(self, timeout: float = 15.0) -> None:
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self._pending_speech == 0 and not self.robot.is_speaking:
+                return
+            await asyncio.sleep(0.3)
+
+    @staticmethod
+    def _parse_name_answer(text: str) -> str:
+        """Extract a name from 'Me llamo X' / 'Soy X' / 'My name is X' / bare 'X'."""
+        import re as _re
+
+        cleaned = (text or "").strip().strip("¿¡.!? ")
+        match = _re.search(
+            r"(?:me\s+llamo|mi\s+nombre\s+es|ll[aá]mame|soy|my\s+name\s+is|call\s+me|i\s+am|i'm)\s+"
+            r"([A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+(?:\s+[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+)?)",
+            cleaned,
+            flags=_re.IGNORECASE,
+        )
+        if match:
+            return match.group(1).strip().title()
+        words = [w for w in cleaned.split() if w.lower() not in ("cozmo", "cosmo", "robot", "ok")]
+        if 1 <= len(words) <= 3 and all(w.isalpha() for w in words):
+            return " ".join(words).title()
+        return ""
+
     def _recognize_frame(self, jpeg: Optional[bytes]) -> Optional[dict]:
         """Return the known-person record for a frame, or None (sync; executor-safe)."""
         registry = getattr(self, "face_registry", None)
@@ -679,8 +774,14 @@ class Hub:
         person["confidence"] = distance
         return person
 
-    async def _learn_face(self, display_name: str) -> None:
-        """Capture frames and enroll the person in front of the camera."""
+    async def _learn_face(self, display_name: str, guided: bool = False) -> None:
+        """Capture frames and enroll the person in front of the camera.
+
+        ``guided=True`` (conversational flow): Cozmo speaks pose instructions
+        one by one — neutral, smile, serious, face left/right, hat/glasses if
+        available, closer — capturing variants so recognition survives another
+        outfit or occasion.
+        """
         if not self._require_robot():
             return
         registry = getattr(self, "face_registry", None)
@@ -703,7 +804,8 @@ class Hub:
                 await loop.run_in_executor(None, r.set_camera, True)
             await asyncio.sleep(0.6)
             await self.log_to_ui(f"🎓 Aprendiendo la cara de {name}… no te muevas", "info")
-            for head in (0.65, 0.8, 0.75, 0.7):
+
+            async def move_head_capture(head: float, count: int) -> None:
                 try:
                     await loop.run_in_executor(
                         None, lambda h=head: r.submit(r.move_head, h).result(timeout=10)
@@ -711,7 +813,7 @@ class Hub:
                 except Exception:  # noqa: BLE001
                     pass
                 await asyncio.sleep(0.35)
-                for _ in range(3):
+                for _ in range(count):
                     mark = r.latest_frame_ts()
                     data = await loop.run_in_executor(
                         None,
@@ -720,10 +822,63 @@ class Hub:
                     if data:
                         frames.append(data)
                     await asyncio.sleep(0.2)
+
+            if guided:
+                poses = [
+                    (
+                        "Mírame de frente, cara normal… y no parpadees como si te fuera a robar el WiFi. Ya te capturo.",
+                        "Look straight at me, normal face… and don't blink like I'm about to steal your WiFi. Capturing you now.",
+                        0.8,
+                    ),
+                    (
+                        "Ahora sonríe bien grande, como si acabaras de ganar la lotería… o al menos como si no me odiaras.",
+                        "Now smile really big, like you just won the lottery… or at least like you don't hate me.",
+                        0.8,
+                    ),
+                    (
+                        "Ahora cara seria, como si te debiera dinero… que conste que no te debo nada, campeón.",
+                        "Now serious face, like I owe you money… for the record, I owe you nothing, champ.",
+                        0.75,
+                    ),
+                    (
+                        "Gira tu cara un poquito a tu izquierda… eso, ahí, modelo de cargador.",
+                        "Turn your face a little to your left… there, professional charger model.",
+                        0.7,
+                    ),
+                    (
+                        "Ahora un poquito a tu derecha, que no quiero verme siempre el mismo lado aburrido.",
+                        "Now a little to your right, I don't want to see the same boring side forever.",
+                        0.7,
+                    ),
+                    (
+                        "Si tienes sombrero, gorra o gafas de sol, póntelos ahora: quiero reconocerte también en modo espía. Si no tienes, presume ese peinado.",
+                        "If you have a hat, cap or sunglasses, put them on now: I want to recognize you in spy mode too. If not, show off that haircut.",
+                        0.75,
+                    ),
+                    (
+                        "Y acércate un poco más… sí, ahí, justo para la foto de pasaporte robótico.",
+                        "And come a little closer… yes, right there, perfect for the robot passport photo.",
+                        0.85,
+                    ),
+                ]
+                savage_pose = getattr(self.llm, "personality", "") == "unleashed"
+                for instr_es, instr_en, head in poses:
+                    instr = instr_es if self.lang == "es" else instr_en
+                    if savage_pose:
+                        instr += (
+                            " Vamos, campeón de pacotilla, sin excusas."
+                            if self.lang == "es"
+                            else " Come on, champ, no excuses."
+                        )
+                    self._speak_async(instr)
+                    await self._wait_speech_done(timeout=15)
+                    await asyncio.sleep(0.5)  # give them time to pose
+                    await move_head_capture(head, 2)
+            else:
+                for head in (0.65, 0.8, 0.75, 0.7):
+                    await move_head_capture(head, 3)
                     if len(frames) >= 9:
                         break
-                if len(frames) >= 9:
-                    break
             try:
                 added = await asyncio.wait_for(
                     loop.run_in_executor(registry.enroll, face_id, name, frames),
@@ -757,6 +912,12 @@ class Hub:
                     else f"Memorized, {name}. Now I'll recognize you even from behind, champ."
                 )
             )
+            if guided:
+                line = (
+                    f"Listo, {name}: guardé varias caras tuyas — sonriendo, serio y con poses. Hasta con sombrero te reconozco, campeón."
+                    if self.lang == "es"
+                    else f"Done, {name}: I saved several versions of you — smiling, serious, posed. I'll recognize you even with a hat, champ."
+                )
             await self.log_to_ui(f"🎓 Cara aprendida: {name} ({added} muestras)", "ok")
             self.memory.add(
                 KIND_COZMO, line, lang=self.lang,
@@ -944,8 +1105,7 @@ class Hub:
                 )
             if person:
                 self._current_person_id = person["face_id"]
-                line = pick_greeting(
-                    self.lang,
+                line = self._greeting_line(
                     savage=savage,
                     friendly=friendly,
                     name=person.get("name"),
@@ -958,9 +1118,10 @@ class Hub:
                     "ok",
                 )
             elif count:
-                line = pick_greeting(
-                    self.lang, savage=savage, friendly=friendly
+                line = self._greeting_line(
+                    savage=savage, friendly=friendly
                 )
+                line = self._with_name_question(line)
             elif on_charger:
                 if savage:
                     line = (
@@ -1180,7 +1341,7 @@ class Hub:
         elif cmd.action == "social":
             asyncio.create_task(self.social_scan())
         elif cmd.action == "learn_face":
-            asyncio.create_task(self._learn_face(cmd.text or ""))
+            asyncio.create_task(self._learn_face(cmd.text or "", guided=True))
         elif cmd.action == "leave_charger":
             telemetry = r.telemetry()
             if telemetry.get("on_charger"):
@@ -1619,14 +1780,15 @@ class Hub:
                 ):
                     friendly = bool(width and faces[0][2] / width > 0.18)
                     savage = getattr(self.llm, "personality", "") == "unleashed"
-                    line = pick_greeting(
-                        self.lang,
+                    line = self._greeting_line(
                         savage=savage,
                         friendly=friendly,
                         name=person.get("name") if person else None,
                         tone=person.get("tone") if person else None,
                         last_topic=person.get("last_topic") if person else None,
                     )
+                    if not person:
+                        line = self._with_name_question(line)
                     if person:
                         self.memory.record_meeting(person["face_id"])
                         if person.get("tone") == "rival":

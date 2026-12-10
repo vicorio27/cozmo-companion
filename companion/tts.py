@@ -37,7 +37,7 @@ log = logging.getLogger("companion.tts")
 CACHE_DIR = PROJECT_ROOT / "data" / "tts"
 SAMPLE_RATE = 22050
 # Bump when the audio processing changes so stale cached WAVs are regenerated.
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 CREATE_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 _TTS_WARNED = False
 
@@ -364,7 +364,7 @@ def _clean_audio(samples: array) -> array:
         samples = array(
             "h", (max(-32768, min(32767, int(x - mean))) for x in samples)
         )
-    threshold = 300
+    threshold = 60
     first = 0
     while first < len(samples) and abs(samples[first]) <= threshold:
         first += 1
@@ -372,9 +372,11 @@ def _clean_audio(samples: array) -> array:
     while last > first and abs(samples[last]) <= threshold:
         last -= 1
     if first < last:
-        margin = int(0.03 * SAMPLE_RATE)
+        # Keep a generous margin: quiet onsets ("¡Uf,", "¡Eh,") sit well
+        # below the old 300 threshold and were getting trimmed away.
+        margin = int(0.15 * SAMPLE_RATE)
         samples = samples[max(0, first - margin): min(len(samples), last + margin)]
-    fade = min(int(0.01 * SAMPLE_RATE), len(samples) // 2)
+    fade = min(int(0.005 * SAMPLE_RATE), len(samples) // 2)
     for i in range(fade):
         samples[i] = int(samples[i] * i / fade)
         samples[-1 - i] = int(samples[-1 - i] * i / fade)

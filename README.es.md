@@ -218,10 +218,10 @@ python tools/acid_benchmark.py --models qwen3.5:0.8B lfm2-1.2b qwen3.5:4b
 ## 🎓 Memoria facial (por persona)
 
 1. Ponte frente a Cozmo, con la cara iluminada de frente (a contraluz el Haar/LBPH sufre).
-2. Pulsa 🎓 en la tarjeta de cámara y escribe tu nombre — o di/escribe *«aprende mi cara como Alejo»*.
-3. Cozmo captura varios frames, los guarda en local en `data/faces/` y confirma por voz.
-4. A partir de ahí, el escaneo y la vista de caras en vivo te saludan **por tu nombre** y continúan desde el último tono: a los amigos, cumplido + *«la última vez me hablaste de X… ¿cómo va eso?»*; a los rivales (insultos), respuesta mordaz de continuación. Cada charla contigo actualiza el tono/tema guardado en SQLite.
-5. Olvida a una persona con 🗑️ junto a su nombre, o bórralo todo con **Borrar memoria** (también borra las muestras). El registro siempre es explícito; nada se sube a ningún servidor.
+2. Di *«Cozmo, mira a la gente»* (o activa las caras en vivo 👤): si no te conoce, te saluda y te pregunta *«¿Cómo te llamas?»*, y escucha.
+3. Responde con tu nombre (*«Me llamo Alejo»*). Cozmo entonces **te guía con poses divertidas** — cara normal, sonrisa grande, cara seria, giros leves a izquierda/derecha, sombrero/gorra/gafas si tienes, y una toma más cerca — guardando varias variantes para reconocerte otro día con otra ropa.
+4. A partir de ahí, el escaneo y la vista de caras en vivo te saludan **por tu nombre**, variando la frase cada vez (nunca la misma dos veces seguidas) y continúan desde el último tono: a los amigos, cumplido + *«la última vez me hablaste de X… ¿cómo va eso?»*; a los rivales (insultos), respuesta mordaz de continuación. Cada charla contigo actualiza el tono/tema guardado en SQLite.
+5. Olvida a una persona con 🗑️ junto a su nombre, o bórralo todo con **Borrar memoria** (también borra las muestras). El registro siempre es explícito; nada se sube a ningún servidor. El botón 🎓 sigue haciendo una captura frontal rápida sin el tour de poses.
 
 Requiere `opencv-contrib` (módulo LBPH `cv2.face`). Sin él, los controles 🎓 quedan ocultos y todo lo demás sigue funcionando.
 

@@ -221,10 +221,10 @@ python tools/acid_benchmark.py --models qwen3.5:0.8B lfm2-1.2b qwen3.5:4b
 ## 🎓 Face memory (per-person)
 
 1. Stand in front of Cozmo, face lit from the front (backlight makes Haar/LBPH struggle).
-2. Press 🎓 in the camera card and type your name — or say/type *"aprende mi cara como Alejo"*.
-3. Cozmo captures several frames, stores them locally in `data/faces/`, and confirms by voice.
-4. From then on, scans and the live face view greet you **by name** and continue from the last tone: friends get a compliment + *"last time you told me about X — how's that going?"*; rivals (insults) get a savage callback. Each chat with you updates the stored tone/topic in SQLite.
-5. Forget someone with 🗑️ next to their name, or wipe everything with **Clear memory** (also deletes face samples). Enrollment is always explicit; nothing is uploaded.
+2. Say *"Cozmo, mira a la gente"* (or enable 👤 live faces): for a stranger Cozmo greets you, asks *"What's your name?"* and listens.
+3. Answer with your name (*"My name is Alex"*). Cozmo then **guides you through funny poses** — neutral face, big smile, serious face, slight left/right turns, hat/cap/glasses if you have them, and a closer shot — capturing several variants so it can still recognize you in another outfit or on another day.
+4. From then on, scans and the live face view greet you **by name**, varying the line each time (never the same twice in a row) and continuing from the last tone: friends get a compliment + *"last time you told me about X — how's that going?"*; rivals (insults) get a savage callback. Each chat with you updates the stored tone/topic in SQLite.
+5. Forget someone with 🗑️ next to their name, or wipe everything with **Clear memory** (also deletes face samples). Enrollment is always explicit; nothing is uploaded. The 🎓 button still does a quick frontal capture without the pose tour.
 
 Requires `opencv-contrib` (the `cv2.face` LBPH module). Without it, the 🎓 controls stay hidden and everything else keeps working.
 
