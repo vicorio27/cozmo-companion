@@ -113,6 +113,16 @@ python run.py
 > **🌐 Web panel URL: [`http://127.0.0.1:8000/`](http://127.0.0.1:8000/)**
 > `run.py` opens it automatically in your browser (skip with `--no-browser`). Change it with `--port 9000` → `http://127.0.0.1:9000/`, or `--host 0.0.0.0` to reach it from your phone/another device at `http://<this-PC-IP>:8000/`. Env vars `COZMO_HOST` / `COZMO_PORT` do the same. If the page does not load, check that nothing else is using port 8000 (`netstat -ano | findstr :8000` on Windows).
 
+### 🖱️ Easiest: one-click installer
+
+No terminal knowledge needed. Download the project ZIP from GitHub (**Code → Download ZIP**), unzip it, and double-click:
+
+- **Windows:** `install-windows.bat`
+- **macOS:** `install-macos.sh` (first time: right-click → *Open*)
+- **Linux:** `./install-linux.sh`
+
+It creates a `.venv`, installs `requirements.txt`, downloads the animations and the Vosk voice model, installs **Ollama + the `phi3` AI model** (the installer may ask for admin rights), creates a `start-cozmo` launcher, and opens the panel. It needs internet and a few GB of downloads; re-running it later repairs/updates everything. Options: `python install.py --help` (`--skip-ai`, `--skip-animations`, `--skip-voice`, `--lang en`, `--port`). The manual steps below remain for control/troubleshooting.
+
 ## 🧑‍🏫 Beginner manual: first installation, step by step
 
 > Never used a terminal or installed anything before? Start here and follow the steps **in order**. After each numbered command, check the “You should see…” line before continuing. Total time: about 10–20 minutes, mostly downloads. The quick [Install & run](#-install--run) block above is the same thing in short form.

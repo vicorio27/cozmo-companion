@@ -9,6 +9,13 @@ venv/
 .venv/
 env/
 
+# Lanzadores generados por install.py y certificados TLS locales
+/start-cozmo.bat
+/start-cozmo.command
+/start-cozmo.sh
+cert.pem
+key.pem
+
 # Datos en runtime
 photos/
 recordings/
