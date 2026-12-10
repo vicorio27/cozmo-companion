@@ -113,9 +113,9 @@ python run.py
 
 ## 🖥️ Web panel tour
 
-![Cozmo Companion web panel](docs/images/panel.png)
+![Cozmo Companion web panel](docs/images/panel-en.png)
 
-![Setup wizard](docs/images/wizard.png)
+![Setup wizard](docs/images/wizard-en.png)
 
 **First visit opens a setup wizard** 🧙 (like a banking app): pick the **interface language** (🇪🇸/🇬🇧 — saved per browser and applied to Cozmo too), choose how you talk to Cozmo (push-to-talk or hands-free + pause), **listen to each PC voice** before picking it, choose the AI model (note: `pip install -r requirements.txt` does **not** download LLM models — Ollama is separate), try a dummy chat with Cozmo, make your **first connection**, optionally test cube play, and finish with a **highlighted tour** of every card/button. Skippable anytime; replay it from ⚙️ settings in the Conversation card (or add `?setup=1` to the URL). Stored per-browser (`localStorage`).
 
@@ -129,7 +129,7 @@ Step by step:
 6. **While Cozmo speaks, the mic is ignored** — except laughter: it never interrupts, and right after he finishes he laughs back and dances. A detected smile in the room also earns a happy dance.
 7. **Photo gallery** — every picture Cozmo captures (📸 photos, social scans) appears at the bottom in **Cozmo's photos**; click any thumbnail to open it full-size, ⟳ reloads the gallery.
 
-![Photo gallery](docs/images/gallery.png)
+![Photo gallery](docs/images/gallery-en.png)
 
 **Connecting to the robot:**
 1. Wake Cozmo (place it on the charger or raise/lower its lift until the screen lights up).
@@ -325,7 +325,7 @@ cozmo-companion/
 
 ## 🚨 Error states (with picture)
 
-![Robot offline](docs/images/offline.png)
+![Robot offline](docs/images/offline-en.png)
 
 - **Red "Offline" pill + "Connect" button** (above): the robot is not connected yet. Join the PC to Cozmo's WiFi (`Cozmo_XXXXXX`, hidden SSID — the robot shows the PSK by moving its lift), make sure Cozmo is awake on its charger with enough battery, then click **Connect**.
 - **Controls greyed out**: same cause — movement/camera buttons only enable after a successful connection (see the tour screenshot).

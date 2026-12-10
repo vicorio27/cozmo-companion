@@ -21,6 +21,7 @@ const I18N = {
     talk_hint_free: "🆓 Modo libre: Cozmo escucha solo tras su pausa. Habla cuando suene el pitido.",
     talk_hint_wake: "🗣️ Wake-word activo: di «Cozmo» y habla",
     wizard_restart: "🧙 Repetir asistente de configuración",
+    wizard_kicker: "🧙 Asistente de configuración",
     cam_empty: "Sin imagen: conecta el robot y pulsa Activar",
     photo_title: "Tomar foto", record_title: "Grabar video", faces_title: "Detección de caras en vivo",
     chat_welcome: "¡Hola! Escríbeme algo, pulsa 🎤 Hablar o pide «busca caras».",
@@ -74,6 +75,7 @@ const I18N = {
     talk_hint_free: "🆓 Hands-free: Cozmo listens on his own after his pause. Speak at the beep.",
     talk_hint_wake: "🗣️ Wake-word on: say \"Cozmo\" and talk",
     wizard_restart: "🧙 Replay setup wizard",
+    wizard_kicker: "🧙 Setup wizard",
     cam_empty: "No image yet: connect the robot and press Enable",
     photo_title: "Take a photo", record_title: "Record video", faces_title: "Live face detection",
     chat_welcome: "Hi! Type to me, press 🎤 Talk or ask me to \"find faces\".",
@@ -1427,7 +1429,8 @@ $("wz-lang-select").addEventListener("change", (e) => setWizardLanguage(e.target
 applyI18n();
 loadPhotos();
 connectWS();
-if (new URLSearchParams(location.search).has("setup") || !localStorage.getItem("cozmo_setup_done")) {
+const wzParams = new URLSearchParams(location.search);
+if (!wzParams.has("nowizard") && (wzParams.has("setup") || !localStorage.getItem("cozmo_setup_done"))) {
   setTimeout(() => openWizard(0), 700);
 }
 $("btn-setup-restart").addEventListener("click", () => {
