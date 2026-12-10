@@ -274,6 +274,7 @@ class Hub:
         self._no_clients_since = None
         self._low_battery_mode = False
         self._social_active = False
+        self._cube_active = False
         self._pending_speech = 0
         self._last_battery_log = 0.0
         self._battery_history: deque = deque(maxlen=120)
@@ -454,6 +455,7 @@ class Hub:
                 round(age, 1) if (age := self.robot.heartbeat_age()) is not None else None
             ),
             "heartbeat_count": self.robot.heartbeat_count,
+            "cube": self.robot.cube_info(),
             "robot_available": self.robot.available,
             "battery": self.robot.battery_voltage(),
             "battery_pct": self.robot.battery_percent(),
@@ -1262,6 +1264,83 @@ class Hub:
             self._speak_async(line)
         await self.broadcast(self.status())
 
+    async def _cube_action(self, kind: str) -> None:
+        """Run one cube-play mode on the robot thread and narrate the result."""
+        if self._cube_active or self._social_active:
+            await self.log_to_ui("🧱 Ya estoy jugando con un cubo, espera…", "warn")
+            return
+        if not self._require_robot():
+            return
+        es = self.lang == "es"
+        starts = {
+            "search": ("Buscando el cubo… mírame buscar, campeón." if es else "Looking for the cube… watch me search, champ."),
+            "approach": ("Voy hacia el cubo, con cuidado." if es else "Heading to the cube, carefully."),
+            "push": ("A empujar ese cubo." if es else "Time to push that cube."),
+            "pickup": ("Intentando recoger el cubo…" if es else "Trying to pick up the cube…"),
+            "play": ("¡A jugar con el cubo!" if es else "Let's play with the cube!"),
+        }
+        self._cube_active = True
+        self.emotions.set("curious", reason="cube play")
+        try:
+            self._speak_async(starts.get(kind, starts["play"]))
+            loop = asyncio.get_running_loop()
+            r = self.robot
+            if kind == "search":
+                result = await loop.run_in_executor(None, r.find_cube)
+                found = result is not None
+                line = (
+                    "¡Ahí está el cubo! Te veo, cubito brillante." if es else "There it is, the cube! I see you, shiny cube."
+                ) if found else (
+                    "No veo ningún cubo. Pon uno delante de mí, humano." if es else "I don't see any cube. Put one in front of me, human."
+                )
+            elif kind == "approach":
+                result = await loop.run_in_executor(None, r.approach_cube)
+                found = result is not None
+                line = (
+                    "Cerquita del cubo. Casi lo abrazo." if es else "Right next to the cube. Almost hugging it."
+                ) if found else (
+                    "No encuentro el cubo por ningún lado." if es else "I can't find the cube anywhere."
+                )
+            elif kind == "push":
+                ok = await loop.run_in_executor(None, r.push_cube)
+                found = bool(ok)
+                line = (
+                    "¡Empujado! El cubo se movió y yo me siento poderoso."
+                    if es else "Pushed it! The cube moved and I feel powerful."
+                ) if ok else (
+                    "No pude empujarlo: no veo ningún cubo." if es else "Couldn't push it: I see no cube."
+                )
+            elif kind == "pickup":
+                carrying = await loop.run_in_executor(None, r.try_pickup_cube)
+                found = bool(carrying)
+                line = (
+                    "¡Lo tengo! Cubo en pinzas, soy un titán." if es else "Got it! Cube in my lift, I'm a titan."
+                ) if carrying else (
+                    "Casi lo agarro… el cubo se escurrió como gelatina." if es else "Almost had it… the cube slipped away like jelly."
+                )
+            else:  # play
+                outcome = await loop.run_in_executor(None, r.play_with_cube)
+                found = outcome != "not_found"
+                if outcome == "carrying":
+                    line = "¡Jugando y con el cubo en alto! Esto sí es diversión." if es else "Playing with the cube held high! Now this is fun."
+                elif outcome == "played":
+                    line = "¡A jugar! Empujé el cubo y celebré como un campeón." if es else "Playtime! I pushed the cube and celebrated like a champ."
+                else:
+                    line = "Quería jugar, pero no hay ningún cubo a la vista." if es else "I wanted to play, but there's no cube in sight."
+            self.emotions.set("happy" if found else "sad", reason="cube play", force=True)
+            await self.log_to_ui(f"🧱 {line}", "ok" if found else "warn")
+            self.memory.add(
+                KIND_COZMO, line, lang=self.lang, emotion=self.emotions.get()
+            )
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+            self._speak_async(line)
+        except Exception as e:  # noqa: BLE001
+            log.exception("Cube action failed: %s", e)
+            await self.log_to_ui(f"🧱 Error con el cubo: {e}", "error")
+        finally:
+            self._cube_active = False
+            await self.broadcast(self.status())
+
     async def social_scan(self) -> None:
         """Look around, detect faces/smiles, then greet or roast the room."""
         if not self._require_robot():
@@ -1917,6 +1996,8 @@ class Hub:
             self._toggle_wake(bool(msg.get("enabled", True)))
         elif action == "faces":
             self._toggle_faces(bool(msg.get("enabled", True)))
+        elif action in ("cube_search", "cube_approach", "cube_push", "cube_pickup", "cube_play"):
+            asyncio.create_task(self._cube_action(action.split("_", 1)[1]))
         elif action == "learn_face":
             asyncio.create_task(
                 self._learn_face(str(msg.get("name", "")).strip())

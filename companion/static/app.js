@@ -51,6 +51,9 @@ const I18N = {
     learn_face_title: "Aprender mi cara (memoria por persona)",
     forget_face_title: "Olvidar la cara seleccionada",
     photos_title: "Fotos de Cozmo",
+    cubes_title: "🧱 Cubos", cube_search: "Buscar cubo", cube_approach: "Acercarse",
+    cube_push: "Empujar", cube_pickup: "Levantar", cube_play: "¡A jugar con el cubo!",
+    cube_state_unknown: "Sin cubo visto", cube_state_seen: "Cubo visto hace", cube_state_carrying: "🧱 ¡En pinzas!",
     photos_refresh: "Recargar galería",
     photos_empty: "Sin fotos todavía. Pulsa 📸 y aparecerán aquí.",
   },
@@ -98,6 +101,9 @@ const I18N = {
     learn_face_title: "Learn my face (per-person memory)",
     forget_face_title: "Forget the selected face",
     photos_title: "Cozmo's photos",
+    cubes_title: "🧱 Cubes", cube_search: "Find cube", cube_approach: "Approach",
+    cube_push: "Push", cube_pickup: "Pick up", cube_play: "Play with the cube!",
+    cube_state_unknown: "No cube seen", cube_state_seen: "Cube seen", cube_state_carrying: "🧱 In its lift!",
     photos_refresh: "Reload gallery",
     photos_empty: "No photos yet. Press 📸 and they'll appear here.",
   },
@@ -314,6 +320,18 @@ function onStatus(s) {
   $("btn-record").classList.toggle("recording", !!s.recording);
   $("btn-faces").style.display = s.faces_available ? "" : "none";
   $("btn-faces").classList.toggle("active", !!s.faces_enabled);
+
+  // Cube state (seen recently / in its lift)
+  const cube = s.cube || {};
+  const cubeEl = $("cube-state");
+  if (cubeEl) {
+    cubeEl.classList.toggle("charging", !!cube.carrying);
+    cubeEl.textContent = cube.carrying
+      ? t("cube_state_carrying")
+      : cube.seen
+        ? `${t("cube_state_seen")} · ${cube.age_s ?? "?"}s`
+        : t("cube_state_unknown");
+  }
 
   // Per-person face memory (learn/forget known faces)
   const showKnown = !!s.face_recognition_available;
@@ -589,6 +607,7 @@ function updateConnUI() {
 
 function enableControls(on) {
   ["btn-camera", "btn-photo", "btn-record", "btn-faces", "btn-learn-face", "btn-dance", "btn-look", "btn-stop",
+   "btn-cube-search", "btn-cube-approach", "btn-cube-push", "btn-cube-pickup", "btn-cube-play",
    "slider-lift", "slider-head", "color-picker"].forEach((id) => { $(id).disabled = !on; });
   $("btn-forget-face").disabled = !on || !$("known-face-select").value;
   document.querySelectorAll(".dpad-btn").forEach((b) => { b.disabled = !on; });
@@ -795,6 +814,11 @@ $("btn-forget-face").addEventListener("click", () => {
 });
 $("btn-wake").addEventListener("click", () => send({ action: "wake", enabled: !state.wake_mode }));
 $("btn-dance").addEventListener("click", () => send({ action: "dance" }));
+$("btn-cube-search").addEventListener("click", () => send({ action: "cube_search" }));
+$("btn-cube-approach").addEventListener("click", () => send({ action: "cube_approach" }));
+$("btn-cube-push").addEventListener("click", () => send({ action: "cube_push" }));
+$("btn-cube-pickup").addEventListener("click", () => send({ action: "cube_pickup" }));
+$("btn-cube-play").addEventListener("click", () => send({ action: "cube_play" }));
 $("btn-look").addEventListener("click", () => send({ action: "look" }));
 $("btn-stop").addEventListener("click", () => send({ action: "stop" }));
 

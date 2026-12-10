@@ -171,6 +171,12 @@ class PetMode:
                 options.append((f"dice «{phrase}»", say_phrase))
 
         options = [(d, fn) for d, fn in options if fn is not None]
+        # Free mode bonus: if a cube was seen recently, go play with it.
+        try:
+            if self._robot.cube_fresh():
+                options.append(("juega con el cubo 🧱", self._robot.play_with_cube))
+        except Exception:  # noqa: BLE001
+            pass
         if not options:
             return None
 

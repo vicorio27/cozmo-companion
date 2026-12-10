@@ -183,6 +183,49 @@ class FaceDetector:
         return boxes, smiles, size
 
 
+def detect_cube_jpeg(jpeg_bytes: bytes) -> Optional[dict]:
+    """Best-effort glowing-cube detector for Cozmo's cube-play modes.
+
+    The lit cube faces emit bright patches; look for a bright quadrilateral
+    blob of plausible size. Returns {cx, cy (0..1), area_ratio, box} for the
+    largest candidate, or None. Callers verify on a second frame.
+    """
+    if not HAS_CV2 or not jpeg_bytes:
+        return None
+    frame = cv2.imdecode(np.frombuffer(jpeg_bytes, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
+    if frame is None:
+        return None
+    height, width = frame.shape[:2]
+    frame_area = float(width * height)
+    blurred = cv2.GaussianBlur(frame, (5, 5), 0)
+    _ret, bright = cv2.threshold(blurred, 185, 255, cv2.THRESH_BINARY)
+    contours, _hier = cv2.findContours(bright, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    best = None
+    for cnt in contours:
+        area = cv2.contourArea(cnt)
+        ratio = area / frame_area
+        if not (0.006 <= ratio <= 0.30):
+            continue
+        peri = cv2.arcLength(cnt, True)
+        approx = cv2.approxPolyDP(cnt, 0.02 * peri, True)
+        hull_area = cv2.contourArea(cv2.convexHull(cnt))
+        solidity = area / hull_area if hull_area > 0 else 0.0
+        if len(approx) != 4 and solidity < 0.75:
+            continue
+        x, y, w, h = cv2.boundingRect(cnt)
+        if h == 0 or not (0.5 <= w / h <= 2.0):
+            continue
+        cand = {
+            "cx": (x + w / 2) / width,
+            "cy": (y + h / 2) / height,
+            "area_ratio": ratio,
+            "box": (int(x), int(y), int(w), int(h)),
+        }
+        if best is None or ratio > best["area_ratio"]:
+            best = cand
+    return best
+
+
 def turn_angle_for_face(face: FaceBox, frame_width: int, max_angle: float = 35.0) -> Optional[float]:
     """Compute a small turn to center the largest face.
 

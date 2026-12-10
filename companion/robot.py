@@ -142,6 +142,10 @@ class Robot:
         self._last_heartbeat_ts = 0.0
         self._heartbeat_count = 0
 
+        # Last visually detected cube (pycozmo exposes no cube pose).
+        self._cube_seen_ts = 0.0
+        self._cube_cand: Optional[dict] = None
+
         # Latest camera frame, cached from EvtNewRawCameraImage (PIL Image).
         self._latest_frame = None
         self._latest_frame_ts = 0.0
@@ -774,6 +778,180 @@ class Robot:
         for angle in (35, -70, 35, -30):
             self.turn(float(angle))
             time.sleep(0.2)
+
+    # -- Cube play -----------------------------------------------------
+    # pycozmo reports cube *identity* (ObjectAvailable) but no pose, so the
+    # cube is located visually: bright lit faces in the camera feed.
+
+    def cube_info(self) -> dict:
+        age = None if self._cube_seen_ts <= 0 else time.time() - self._cube_seen_ts
+        carrying = False
+        try:
+            carrying = bool(self.telemetry().get("carrying_block"))
+        except Exception:  # noqa: BLE001
+            pass
+        cand = self._cube_cand or {}
+        return {
+            "seen": bool(age is not None and age <= 30 and cand),
+            "age_s": round(age, 1) if age is not None else None,
+            "area_ratio": cand.get("area_ratio"),
+            "cx": cand.get("cx"),
+            "carrying": carrying,
+        }
+
+    def cube_fresh(self, max_age: float = 30.0) -> bool:
+        return bool(
+            self._cube_seen_ts > 0 and (time.time() - self._cube_seen_ts) <= max_age
+        )
+
+    def _cube_candidate(self, jpeg: Optional[bytes] = None) -> Optional[dict]:
+        if jpeg is None:
+            jpeg = self.latest_jpeg(70)
+        if not jpeg:
+            return None
+        try:
+            from .perception import detect_cube_jpeg
+
+            return detect_cube_jpeg(jpeg)
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _cube_fresh_frame(self) -> Optional[bytes]:
+        mark = self.latest_frame_ts()
+        return self.latest_jpeg_since(mark, timeout=3.0, quality=70)
+
+    def find_cube(self, timeout: float = 35.0) -> Optional[dict]:
+        """Turn-scan with the camera until a cube is visually verified."""
+        if not self.connected:
+            return None
+        was_camera = self._camera_enabled
+        deadline = time.time() + timeout
+        try:
+            if not was_camera:
+                self.set_camera(True)
+                time.sleep(0.6)
+            try:
+                self.move_head(0.45)
+            except Exception:  # noqa: BLE001
+                pass
+            time.sleep(0.3)
+            for step in range(13):
+                if step > 0:
+                    if time.time() > deadline:
+                        break
+                    self.turn(30.0)
+                    time.sleep(0.4)
+                tel = self.telemetry()
+                if tel.get("cliff") or tel.get("picked_up"):
+                    return None
+                for _attempt in range(2):
+                    cand = self._cube_candidate(self._cube_fresh_frame())
+                    if not cand:
+                        continue
+                    # Verify on a second fresh frame before believing it.
+                    cand2 = self._cube_candidate(self._cube_fresh_frame())
+                    if not cand2:
+                        continue
+                    with self._lock:
+                        self._cube_seen_ts = time.time()
+                        self._cube_cand = cand2
+                    offset = (cand2["cx"] - 0.5) * 2  # -1..1
+                    if abs(offset) > 0.2:
+                        try:
+                            self.turn(max(-30.0, min(30.0, -offset * 30.0)))
+                        except Exception:  # noqa: BLE001
+                            pass
+                    return cand2
+            return None
+        finally:
+            if not was_camera:
+                try:
+                    self.set_camera(False)
+                except Exception:  # noqa: BLE001
+                    pass
+
+    def approach_cube(self) -> Optional[dict]:
+        """Drive gently toward the cube until it fills a good part of view."""
+        cand = self._cube_cand if self.cube_fresh() else self.find_cube()
+        if not cand:
+            return None
+        for _ in range(4):
+            tel = self.telemetry()
+            if tel.get("cliff") or tel.get("picked_up"):
+                break
+            offset = (cand["cx"] - 0.5) * 2
+            if abs(offset) > 0.25:
+                self.turn(max(-25.0, min(25.0, -offset * 25.0)))
+                time.sleep(0.3)
+            if cand.get("area_ratio", 0) > 0.16:
+                break
+            self.drive(70.0, 70.0, 0.7)
+            time.sleep(0.4)
+            nxt = self._cube_candidate(self._cube_fresh_frame())
+            if nxt:
+                cand = nxt
+                with self._lock:
+                    self._cube_seen_ts = time.time()
+                    self._cube_cand = cand
+        return cand
+
+    def push_cube(self) -> bool:
+        """Nudge the cube forward with a short gentle drive."""
+        cand = self.approach_cube()
+        if not cand:
+            return False
+        try:
+            self.move_lift(0.12)
+        except Exception:  # noqa: BLE001
+            pass
+        self.drive(55.0, 55.0, 0.9)
+        time.sleep(0.3)
+        try:
+            self.move_lift(0.5)
+        except Exception:  # noqa: BLE001
+            pass
+        return True
+
+    def try_pickup_cube(self) -> bool:
+        """Best-effort pickup: forks down, ease in, lift; report carrying."""
+        cand = self.approach_cube()
+        if not cand:
+            return False
+        try:
+            self.move_lift(0.0)
+            time.sleep(0.3)
+            self.drive(45.0, 45.0, 0.8)
+            time.sleep(0.3)
+            self.move_lift(0.9)
+            time.sleep(0.5)
+        except Exception:  # noqa: BLE001
+            return False
+        return bool(self.telemetry().get("carrying_block"))
+
+    def play_with_cube(self) -> str:
+        """Combo play: find -> approach -> push/pickup -> celebrate animation."""
+        cand = self.find_cube()
+        if not cand:
+            return "not_found"
+        self.approach_cube()
+        carrying = bool(self.telemetry().get("carrying_block"))
+        if not carrying:
+            if self.try_pickup_cube():
+                carrying = True
+            else:
+                self.push_cube()
+        for anim in ("anim_energy_cubereact_02", "anim_launch_reacttocube", "anim_energy_cubeshake_lv2"):
+            try:
+                if self.play_anim(anim):
+                    break
+            except Exception:  # noqa: BLE001
+                continue
+        else:
+            try:
+                self.dance()
+            except Exception:  # noqa: BLE001
+                pass
+        return "carrying" if carrying else "played"
 
     def react_petted(self) -> None:
         """Happy wiggle when someone pets the backpack sensor."""
