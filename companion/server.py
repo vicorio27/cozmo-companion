@@ -40,7 +40,7 @@ from .memory import KIND_COMMAND, KIND_COZMO, KIND_EVENT, KIND_USER, Memory
 from .perception import FaceDetector, faces_available, turn_angle_for_face
 from .pet_mode import PetMode
 from .recorder import VideoRecorder
-from .robot import Robot
+from .robot import HEARTBEAT_TIMEOUT_SECS, Robot
 from .social import pick_angry, pick_greeting, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock
 from .stt import VoskListener, stt_available
 from .tts import list_voices, preset_list, tts_available
@@ -347,6 +347,8 @@ class Hub:
         self.stt_conv: Optional[VoskListener] = None
         self._conv_task = None
         self._conv_skip_pause = False
+        self._hb_warned = False
+        self._hb_disconnecting = False
         self._last_event_say_ts = 0.0
         self._recent_greetings: List[str] = []
 
@@ -447,6 +449,11 @@ class Hub:
         return {
             "type": "status",
             "connected": self.robot.connected,
+            "robot_link_ok": self.robot.link_ok,
+            "heartbeat_age_s": (
+                round(age, 1) if (age := self.robot.heartbeat_age()) is not None else None
+            ),
+            "heartbeat_count": self.robot.heartbeat_count,
             "robot_available": self.robot.available,
             "battery": self.robot.battery_voltage(),
             "battery_pct": self.robot.battery_percent(),
@@ -2331,6 +2338,31 @@ class Hub:
                 ):
                     self._laugh_pending = False
                     await self._laugh_reaction()
+                # Robot heartbeat watchdog: no packet for a while = the WiFi
+                # link is really dead, even if the socket still looks open.
+                hb_age = self.robot.heartbeat_age()
+                if self.robot.link_ok:
+                    self._hb_warned = False
+                    self._hb_disconnecting = False
+                elif self.robot.connected and hb_age is not None:
+                    if hb_age > HEARTBEAT_TIMEOUT_SECS and not self._hb_warned:
+                        self._hb_warned = True
+                        await self.log_to_ui(
+                            f"💔 Sin latido del robot hace {hb_age:.0f} s: revisa la WiFi/batería de Cozmo"
+                            if self.lang == "es"
+                            else f"💔 No robot heartbeat for {hb_age:.0f} s: check Cozmo's WiFi/battery",
+                            "warn",
+                        )
+                    if hb_age > HEARTBEAT_TIMEOUT_SECS * 2 and not self._hb_disconnecting:
+                        self._hb_disconnecting = True
+                        log.warning("Robot heartbeat lost (%.0f s): force disconnect", hb_age)
+                        await self.log_to_ui(
+                            "💔 Robot desconectado (sin latido). Acércalo a la WiFi y pulsa Conectar"
+                            if self.lang == "es"
+                            else "💔 Robot disconnected (no heartbeat). Bring it near WiFi and press Connect",
+                            "error",
+                        )
+                        self.robot.disconnect()
                 await self._maybe_warn_low_battery()
                 await self._maybe_auto_disconnect()
                 await self.broadcast(self.status())

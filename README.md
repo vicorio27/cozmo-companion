@@ -116,7 +116,7 @@ python run.py
 
 Step by step:
 
-1. **Connect** — join Cozmo's WiFi on the PC, then click **Connect** (top right). The pill turns green and the battery pill shows voltage/percentage.
+1. **Connect** — join Cozmo's WiFi on the PC, then click **Connect** (top right). The pill turns green and the battery pill shows voltage/percentage. The strip under the camera mirrors the **robot heartbeat**: green only while fresh robot packets keep arriving; if it turns red with *"No heartbeat for Ns"*, the WiFi link is really dead even if the socket looks open — bring Cozmo closer, charge it, and press Connect again.
 2. **Camera** (top left) — enable the live view, 📸 photo (you'll hear a camera click), ⏺️ record, 👤 live face detection. 🎓 learns your face; the dropdown next to it lists known faces and 🗑️ forgets the selected one.
 3. **Movement** — D-pad or WASD/arrows, real lift/head sliders, animation picker (993 clips), eye expressions, backpack lights, dance/look, 🐾 **Pet** (free mode: Cozmo acts on his own when you're idle), and the Narrate toggle.
 4. **Conversation** — type and hit ➤, or press 🎤 **Talk**: a pleasant chime means "your turn, speak now". The **Talk mode** selector next to it switches between *Push-to-talk* and *Hands-free* (Libre), with an ⏱ pause selector (0.5–5 s) for how long Cozmo waits after speaking before listening again. The command box accepts typed commands (*"cozmo, busca caras"*, *"baila"*, even *"googlea la capital de Francia"* — Cozmo mocks the request, then answers). Personality (top right) and AI model (bottom, **IA**) are independent selectors: any model × any personality.

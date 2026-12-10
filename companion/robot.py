@@ -44,6 +44,11 @@ ANIM_TIMEOUT = 6.0
 # Battery saving: stop the 30 fps animation/audio stream when idle.
 ANIM_IDLE_SECS = float(os.environ.get("COZMO_ANIM_IDLE_SECS", "3") or 0)
 
+# Robot heartbeat: RobotState packets (and camera frames) refresh the pulse.
+# No packet for this long means the WiFi link is really dead, even if the
+# socket still believes it is connected. Double it to force a clean disconnect.
+HEARTBEAT_TIMEOUT_SECS = float(os.environ.get("COZMO_HEARTBEAT_SECS", "8") or 8)
+
 # Camera resolution: qqvga (160x120) saves battery/bandwidth, qvga is 320x240.
 CAMERA_RESOLUTION = os.environ.get("COZMO_CAMERA_RESOLUTION", "qvga").strip().lower()
 
@@ -133,6 +138,10 @@ class Robot:
         self._last_touch_raw: Optional[int] = None
         self._last_touch_ts = 0.0
 
+        # Heartbeat: refreshed by every RobotState packet / camera frame.
+        self._last_heartbeat_ts = 0.0
+        self._heartbeat_count = 0
+
         # Latest camera frame, cached from EvtNewRawCameraImage (PIL Image).
         self._latest_frame = None
         self._latest_frame_ts = 0.0
@@ -178,6 +187,25 @@ class Robot:
     def connected(self) -> bool:
         with self._lock:
             return self._connected
+
+    @property
+    def heartbeat_count(self) -> int:
+        with self._lock:
+            return self._heartbeat_count
+
+    def heartbeat_age(self) -> Optional[float]:
+        """Seconds since the last robot packet (None if never heard from it)."""
+        with self._lock:
+            ts = self._last_heartbeat_ts
+        return None if ts <= 0 else time.time() - ts
+
+    @property
+    def link_ok(self) -> bool:
+        """True only if connected AND the heartbeat is fresh (real WiFi link)."""
+        with self._lock:
+            connected = self._connected
+            ts = self._last_heartbeat_ts
+        return bool(connected and ts > 0 and (time.time() - ts) <= HEARTBEAT_TIMEOUT_SECS)
 
     @property
     def camera_enabled(self) -> bool:
@@ -247,6 +275,7 @@ class Robot:
             with self._lock:
                 self._client = client
                 self._connected = True
+                self._last_heartbeat_ts = time.time()  # grace period from now
             try:
                 self._register_handlers(client)
             except Exception as e:  # noqa: BLE001 - older pycozmo event names
@@ -295,6 +324,8 @@ class Robot:
         with self._lock:
             self._latest_frame = image
             self._latest_frame_ts = time.time()
+            self._last_heartbeat_ts = self._latest_frame_ts
+            self._heartbeat_count += 1
 
     def _emit(self, name: str, value: object) -> None:
         cb = self.on_event
@@ -311,6 +342,8 @@ class Robot:
             lift_raw = float(getattr(pkt, "lift_height_mm", 0.0) or 0.0)
             with self._lock:
                 self._lift_raw = lift_raw
+                self._last_heartbeat_ts = time.time()
+                self._heartbeat_count += 1
         except Exception:  # noqa: BLE001
             pass
 
@@ -368,6 +401,8 @@ class Robot:
             self._anims_loaded = False
             self._anim_names = []
             self._last_touch_raw = None
+            self._last_heartbeat_ts = 0.0
+            self._heartbeat_count = 0
             self._latest_frame = None
             self._lift_raw = None
             self._anim_active = False

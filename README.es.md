@@ -113,7 +113,7 @@ python run.py
 
 Paso a paso:
 
-1. **Conectar** — une el PC a la WiFi de Cozmo y pulsa **Conectar** (arriba a la derecha). La píldora se pone verde y la de batería muestra voltaje/porcentaje.
+1. **Conectar** — une el PC a la WiFi de Cozmo y pulsa **Conectar** (arriba a la derecha). La píldora se pone verde y la de batería muestra voltaje/porcentaje. La franja bajo la cámara refleja el **latido del robot**: verde solo mientras lleguen paquetes frescos; si se pone roja con *«Sin latido hace Ns»*, el enlace WiFi está realmente muerto aunque el socket parezca abierto — acerca a Cozmo, cárgalo y pulsa Conectar otra vez.
 2. **Cámara** (arriba a la izquierda) — activa la vista en vivo, 📸 foto (oirás un click de cámara), ⏺️ grabar, 👤 detección de caras en vivo. 🎓 aprende tu cara; el desplegable de al lado lista las caras conocidas y 🗑️ olvida la seleccionada.
 3. **Movimiento** — D-pad o WASD/flechas, sliders reales de brazo/cabeza, selector de animaciones (993 clips), expresiones de ojos, luces traseras, bailar/explorar, 🐾 **Mascota** (modo libre: Cozmo actúa solo cuando estás inactivo) y el interruptor Narrar.
 4. **Conversación** — escribe y pulsa ➤, o pulsa 🎤 **Hablar**: una campanita agradable significa «tu turno, habla ahora». El selector **Modo de conversación** permite elegir *Por botón* o *Libre* (manos libres), con selector de pausa ⏱ (0.5–5 s) para el tiempo que Cozmo espera tras hablar antes de escuchar otra vez. La caja de comandos acepta órdenes escritas (*«cozmo, busca caras»*, *«baila»*, incluso *«googlea la capital de Francia»* — Cozmo se burla de la petición y luego responde). Personalidad (arriba a la derecha) y modelo IA (abajo, **IA**) son selectores independientes: cualquier modelo × cualquier personalidad.

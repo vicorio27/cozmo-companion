@@ -8,6 +8,7 @@ const I18N = {
   es: {
     offline: "Desconectado", connected: "Conectado", connecting: "Conectando...",
     robot_connected: "Robot conectado", robot_offline: "Sin robot", robot_connecting: "Conectando…",
+    robot_no_heartbeat: "Sin latido hace",
     onboard_steps: "1) Conecta el PC a la WiFi de Cozmo · 2) Pulsa «Conectar» arriba · 3) ¡A jugar! 🎉",
     cam_empty: "Sin imagen: conecta el robot y pulsa Activar",
     photo_title: "Tomar foto", record_title: "Grabar video", faces_title: "Detección de caras en vivo",
@@ -44,6 +45,7 @@ const I18N = {
   en: {
     offline: "Offline", connected: "Connected", connecting: "Connecting...",
     robot_connected: "Robot connected", robot_offline: "No robot", robot_connecting: "Connecting…",
+    robot_no_heartbeat: "No heartbeat for",
     onboard_steps: "1) Join this PC to Cozmo's WiFi · 2) Press \"Connect\" above · 3) Have fun! 🎉",
     cam_empty: "No image yet: connect the robot and press Enable",
     photo_title: "Take a photo", record_title: "Record video", faces_title: "Live face detection",
@@ -157,10 +159,13 @@ function onStatus(s) {
   const wasConnected = state.connected;
   const wasAnimLoaded = !!state.animations_loaded;
   state = { ...state, ...s };
+  // Effective connection = socket open AND fresh robot heartbeat.
+  const robotOn = s.robot_link_ok !== undefined ? !!s.robot_link_ok : !!s.connected;
+  state.robot_on = robotOn;
   if (s.lang && s.lang !== lang) { lang = s.lang; applyI18n(); }
 
   $("version").textContent = "v" + (s.version || "?");
-  setConnState(s.connected);
+  setConnState(robotOn);
   if (s.battery) {
     const pct = (s.battery_pct !== null && s.battery_pct !== undefined)
       ? ` · ${s.battery_pct}%` : "";
@@ -171,7 +176,9 @@ function onStatus(s) {
   $("battery-pill").classList.toggle(
     "low", !!s.low_battery || (s.battery_pct != null && s.battery_pct < 20)
   );
-  if (state.connected) setRobotState("on");  // refresh battery % in the strip
+  if (state.robot_on) setRobotState("on");
+  else if (s.connected && s.heartbeat_age_s != null)
+    setRobotState("off", `${Math.round(s.heartbeat_age_s)}s`);
   renderBattery(s);
 
   // AI model (Ollama)
@@ -303,7 +310,7 @@ function onStatus(s) {
   cameraOn = !!s.camera;
   $("btn-camera").textContent = cameraOn ? t("cam_off") : t("cam_on");
 
-  enableControls(s.connected);
+  enableControls(robotOn);
   if (s.connected !== wasConnected) updateConnUI();
 
   // One-time friendly welcome in an empty chat.
@@ -520,7 +527,7 @@ function setConnState(connected) {
   enableControls(connected);
 }
 
-function setRobotState(kind) {
+function setRobotState(kind, suffix = "") {
   const el = $("robot-state");
   if (!el) return;
   el.className = "robot-state " + kind;
@@ -528,6 +535,7 @@ function setRobotState(kind) {
     kind === "on" ? t("robot_connected")
     : kind === "busy" ? t("robot_connecting")
     : t("robot_offline");
+  if (kind === "off" && suffix) text = `${t("robot_no_heartbeat")} ${suffix}`;
   if (kind === "on" && state.battery_pct !== null && state.battery_pct !== undefined) {
     text += ` · 🔋 ${state.battery_pct}%`;
   }
