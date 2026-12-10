@@ -110,6 +110,8 @@ function applyI18n() {
   document.querySelectorAll("[data-i18n-ph]").forEach((el) => { el.placeholder = t(el.dataset.i18nPh); });
   document.querySelectorAll("[data-i18n-title]").forEach((el) => { el.title = t(el.dataset.i18nTitle); });
   document.querySelectorAll("[data-i18n-opt]").forEach((el) => { el.textContent = t(el.dataset.i18nOpt); });
+  document.querySelectorAll("[data-welcome]").forEach((el) => { el.textContent = t("chat_welcome"); });
+  updateTalkHint();
   $("btn-lang").textContent = lang === "es" ? "EN" : "ES";
   document.documentElement.lang = lang;
   renderEmotionButtons();
@@ -341,10 +343,12 @@ function onStatus(s) {
   enableControls(robotOn);
   if (s.connected !== wasConnected) updateConnUI();
 
-  // One-time friendly welcome in an empty chat.
+  // One-time friendly welcome in an empty chat (re-translated on lang switch).
   if (!window._welcomed && !$("chat-messages").children.length) {
     window._welcomed = true;
     addChat("cozmo", t("chat_welcome"));
+    const welcomeEl = $("chat-messages").lastElementChild;
+    if (welcomeEl) welcomeEl.dataset.welcome = "1";
   }
 }
 
