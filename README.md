@@ -118,6 +118,7 @@ python run.py
 No terminal knowledge needed. Download the project ZIP from GitHub (**Code → Download ZIP**), unzip it, and double-click:
 
 - **Windows:** double-click **`CozmoCompanionSetup.exe`** (unsigned build: SmartScreen may warn the first time → *More info → Run anyway*; its source is auditable in `installer/CozmoSetup.cs`). Alternatives: `install-windows.ps1` (right-click → *Run with PowerShell*) or plain-text `install-windows.bat`; both only locate Python and call `install.py`.
+  - ⬇️ **Direct download:** [CozmoCompanionSetup.exe](https://github.com/vicorio27/cozmo-companion/releases/latest/download/CozmoCompanionSetup.exe) · [install-windows.ps1](https://github.com/vicorio27/cozmo-companion/releases/latest/download/install-windows.ps1) · [All releases](https://github.com/vicorio27/cozmo-companion/releases)
 - **macOS:** `install-macos.sh` (first time: right-click → *Open*)
 - **Linux:** `./install-linux.sh`
 
