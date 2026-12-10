@@ -697,6 +697,7 @@ class Hub:
         loop = asyncio.get_running_loop()
         was_camera = r.camera_enabled
         frames: List[bytes] = []
+        added = 0
         try:
             if not was_camera:
                 await loop.run_in_executor(None, r.set_camera, True)
@@ -723,7 +724,17 @@ class Hub:
                         break
                 if len(frames) >= 9:
                     break
-            added = await loop.run_in_executor(registry.enroll, face_id, name, frames)
+            try:
+                added = await asyncio.wait_for(
+                    loop.run_in_executor(registry.enroll, face_id, name, frames),
+                    timeout=60,
+                )
+            except asyncio.TimeoutError:
+                log.warning("Face enrollment timed out after 60 s")
+                added = 0
+        except Exception as e:  # noqa: BLE001 - enrollment must always answer
+            log.exception("Face enrollment failed: %s", e)
+            added = 0
         finally:
             if not was_camera:
                 try:

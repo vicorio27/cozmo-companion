@@ -145,7 +145,11 @@ class FaceRegistry:
             return None, None
         gray = cv2.equalizeHist(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY))
         try:
-            boxes, _size = self._detector.detect_jpeg(jpeg_bytes)
+            # Thorough multi-variant detection: enrollment/recognition must
+            # find faces in the same dim/backlit frames the scan sees.
+            boxes, _smiles, _size = self._detector.detect_jpeg_with_smiles(jpeg_bytes)
+            if not boxes:
+                boxes, _size = self._detector.detect_jpeg(jpeg_bytes)
         except Exception:  # noqa: BLE001
             return None, None
         if not boxes:

@@ -104,7 +104,8 @@ pycozmo_resources.py download   # animaciones (recomendado)
 python run.py
 ```
 
-Se abre en `http://127.0.0.1:8000`.
+> **🌐 URL del panel web: [`http://127.0.0.1:8000/`](http://127.0.0.1:8000/)**
+> `run.py` la abre automáticamente en el navegador (omítelo con `--no-browser`). Cámbiala con `--port 9000` → `http://127.0.0.1:9000/`, o con `--host 0.0.0.0` para abrirla desde el móvil/otro equipo en `http://<IP-de-este-PC>:8000/`. Las variables `COZMO_HOST` / `COZMO_PORT` hacen lo mismo. Si la página no carga, revisa que nadie más use el puerto 8000 (`netstat -ano | findstr :8000` en Windows).
 
 **Para conectar con el robot:**
 1. Despierta a Cozmo (ponlo en el cargador o sube/baja su brazo hasta que se ilumine la pantalla).
