@@ -110,6 +110,159 @@ python run.py
 > **🌐 URL del panel web: [`http://127.0.0.1:8000/`](http://127.0.0.1:8000/)**
 > `run.py` la abre automáticamente en el navegador (omítelo con `--no-browser`). Cámbiala con `--port 9000` → `http://127.0.0.1:9000/`, o con `--host 0.0.0.0` para abrirla desde el móvil/otro equipo en `http://<IP-de-este-PC>:8000/`. Las variables `COZMO_HOST` / `COZMO_PORT` hacen lo mismo. Si la página no carga, revisa que nadie más use el puerto 8000 (`netstat -ano | findstr :8000` en Windows).
 
+## 🧑‍🏫 Manual para principiantes: primera instalación paso a paso
+
+> ¿Nunca abriste una terminal ni instalaste nada? Empieza aquí y sigue los pasos **en orden**. Después de cada comando, verifica la línea «Deberías ver…» antes de continuar. Tiempo total: unos 10–20 minutos, casi todo en descargas. El bloque rápido de [Instalación y ejecución](#-instalación-y-ejecución) de arriba es lo mismo en forma breve.
+
+### Antes de empezar — lista de chequeo
+
+- 🤖 Un robot Cozmo, enchufado a su cargador para empezar (más sus cubos luminosos si quieres jugar con ellos).
+- 💻 Un PC con Windows, macOS o Linux e internet (solo hace falta para las descargas de los pasos 1–6).
+- 🎤 Un micrófono (opcional, para hablarle a Cozmo) y altavoces (oíras su voz).
+- 🧹 Una mesa despejada con Cozmo **lejos de los bordes** para la primera prueba de movimiento.
+- 🆘 Ten localizado el botón rojo **■ Parar** del panel: detiene las ruedas al instante.
+
+### Paso 1 — Instala Python
+
+1. Descarga Python **3.10 o superior** desde [python.org](https://www.python.org/downloads/) e instálalo.
+2. **Windows:** durante la instalación marca **«Add python.exe to PATH»** antes de pulsar *Install*.
+3. Abre una terminal (PowerShell en Windows: menú Inicio → escribe `PowerShell`; Terminal en macOS/Linux) y verifica:
+
+   ```bash
+   python --version
+   pip --version
+   ```
+
+   **Deberías ver** algo como `Python 3.12.x`. Si dice «no se reconoce», reinstala Python marcando la casilla de PATH.
+
+### Paso 2 — Descarga este proyecto
+
+Opción A — con Git (si ya lo tienes):
+
+```bash
+git clone https://github.com/vicorio27/cozmo-companion.git
+cd cozmo-companion
+```
+
+Opción B — ZIP manual (sin Git):
+
+1. En GitHub pulsa el botón verde **Code** → **Download ZIP**.
+2. Descomprímelo donde quieras (p. ej. el Escritorio) y abre una terminal **dentro de esa carpeta**.
+   - En Windows Explorer: escribe `powershell` en la barra de direcciones de la carpeta y pulsa Enter.
+   - En macOS Finder: clic derecho en la carpeta → *Abrir en Terminal* (Servicios) o abre Terminal y entra con `cd`.
+
+**Verificación:** en la terminal, `dir` (Windows) o `ls` (macOS/Linux) debería listar `run.py` y `requirements.txt`.
+
+### Paso 3 — Instala las dependencias de Python
+
+En esa misma carpeta de la terminal:
+
+```bash
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+Tómate un café ☕ — descarga pycozmo (el controlador de Cozmo), el servidor web, OpenCV, Vosk/PyAudio y más. **Deberías ver** una línea final `Successfully installed ...`. Si algo falla, copia las *últimas* líneas de error y mira [Troubleshooting](#-troubleshooting) (lo más común: Python menor que 3.10 o la casilla PATH sin marcar en el paso 1).
+
+### Paso 4 — (Recomendado) Descarga las 993 animaciones
+
+```bash
+pycozmo_resources.py download
+```
+
+Instala los clips de animación de Cozmo (varios cientos de MB, una sola vez). La app funciona sin ellos —las animaciones simplemente se omiten—, así que puedes saltar este paso si tu conexión es lenta.
+
+### Paso 5 — (Opcional) Respuestas de IA con Ollama
+
+El paso 3 **no** instala ningún modelo de IA. Para que Cozmo converse:
+
+1. Instala [Ollama](https://ollama.com) para tu sistema.
+2. En una terminal, descarga un modelo y verifícalo:
+
+   ```bash
+   ollama pull phi3
+   ollama list
+   ```
+
+   **Deberías ver** `phi3` en la lista (≈2.2 GB, necesita internet). La alternativa rápida LFM2-1.2B (≈700 MB, respuestas de 4–5 s) está en [⚡ Modelo local más rápido](#-modelo-local-más-rápido-recomendado).
+
+> Haz todas las descargas **antes** de conectar el PC a la WiFi de Cozmo (paso 9): la red de Cozmo no tiene internet.
+
+### Paso 6 — (Opcional) Modelo de voz a texto (Vosk)
+
+Solo hace falta si quieres *hablarle* a Cozmo con el micrófono del PC/teléfono. La app autodetecta una carpeta de modelo dentro de `models/` en el proyecto:
+
+1. Descarga el modelo pequeño en español desde la [página oficial de modelos Vosk](https://alphacephei.com/vosk/models/) (`vosk-model-small-es-0.42.zip`), o el de inglés para configuración en inglés.
+2. Pon el ZIP (o su carpeta extraída) dentro de `models/`. Atajo en Windows desde la carpeta del proyecto:
+
+   ```powershell
+   New-Item -ItemType Directory -Force models | Out-Null
+   Invoke-WebRequest https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip -OutFile models\vosk-model-small-es-0.42.zip
+   Expand-Archive models\vosk-model-small-es-0.42.zip -DestinationPath models -Force
+   ```
+
+3. **Deberías ver** después `models\vosk-model-small-es-0.42\am\...`. El banner de arranque del paso 7 muestra la ruta detectada (o «no encontrado», que está bien si no usarás voz).
+
+### Paso 7 — Arranca el panel web
+
+```bash
+python run.py
+```
+
+**Deberías ver** un banner con la URL del panel, y tu navegador la abre automáticamente:
+
+- URL por defecto: **http://127.0.0.1:8000/**
+- **Deja esta terminal abierta** mientras usas a Cozmo; pulsa `Ctrl+C` ahí para detener el servidor.
+- Si la página no carga o el puerto 8000 está ocupado (común con Docker en esta máquina), arranca en otro puerto libre y abre esa URL, p. ej. `python run.py --port 8011` → http://127.0.0.1:8011/.
+- La primera vez, Windows puede pedir permitir a Python a través del firewall: permite **redes privadas**.
+
+### Paso 8 — Completa el asistente 🧙
+
+La primera visita abre un asistente paso a paso (idioma, cómo hablarle, voz con preview, modelo IA, primera conexión, cubos y un tour guiado por cada botón). Puedes saltarlo cuando quieras y repetirlo después desde ⚙️ Ajustes o añadiendo `?setup=1` a la URL. Detalle: [Tour del panel web](#-tour-del-panel-web).
+
+### Paso 9 — Conecta el PC a la WiFi de Cozmo
+
+1. Despierta a Cozmo: ponlo en su cargador y/o sube/baja su brazo hasta que se ilumine su pantalla.
+2. En el PC, únete a la red WiFi llamada `Cozmo_XXXXXX` (cada robot tiene su sufijo). Puede estar **oculta**:
+   - Windows: *Configuración → Red e Internet → Wi-Fi → Administrar redes conocidas → Agregar una red*, escribe el nombre exacto, seguridad **WPA2-Personal** e introduce la contraseña.
+   - macOS: menú Wi-Fi → *Otras redes…*, escribe el nombre y la contraseña.
+3. La contraseña (PSK) la muestra **el propio robot**: observa los movimientos del brazo y decodifica el patrón de puntos.
+4. Comprobación opcional en una terminal: `ping 172.31.1.1` debería responder. (Tu PC dirá «sin internet» ahora — es normal; el panel no necesita recargar.)
+
+### Paso 10 — Conecta en el panel y verifica el latido
+
+1. En el panel web (arriba a la derecha), pulsa **Conectar**.
+2. **Deberías ver:** la píldora se pone **verde («Robot conectado»)**, la franja bajo la cámara se pone verde con el porcentaje de batería, aparece el voltaje y las etiquetas de telemetría (cabeza/brazo/cargando) se actualizan.
+3. Si queda en rojo con *«Sin latido hace Ns»*, el enlace WiFi está realmente caído — mira [Estados de error](#-estados-de-error-con-foto) (robot dormido, SSID/contraseña incorrectos, distancia o problemas de puerto).
+
+### Paso 11 — Primera prueba segura de 2 minutos
+
+Con Cozmo en la mesa, lejos del borde, prueba en orden:
+
+1. **Muévete un poco:** mantén **▲** en la tarjeta de Movimiento (o pulsa `W`) ~1 segundo, luego **■**.
+2. **Cámara:** pulsa **Activar** y luego 📸 — la foto aparece en **Fotos de Cozmo** abajo (clic en una miniatura para ampliarla).
+3. **Chat escrito:** envía `Hola` — con Ollama en marcha (paso 5) Cozmo responde en voz alta por su altavoz.
+4. **Voz (si hiciste el paso 6):** pulsa 🎤 **Hablar**, espera la campanita y di: *«Cozmo, baila»* — debería bailar. En un teléfono, el mismo botón usa su micrófono (nota 📱 en [Características](#-características)).
+5. **Cubos (opcional):** pon un cubo encendido frente a él (30–80 cm) y pulsa **Buscar cubo** y luego **¡A jugar!** en la tarjeta de Cubos.
+6. **Algo divertido:** hazlo reír (*«ja ja ja»* justo después de que hable) — se reirá contigo y bailará.
+
+### Paso 12 — Rutina diaria (desde el segundo día)
+
+1. Enchufa/despierta a Cozmo. 2. `python run.py` (terminal abierta). 3. Une el PC a `Cozmo_XXXXXX`. 4. Abre la URL que imprimió la terminal y pulsa **Conectar** (verde). 5. ¡A jugar! Al terminar: **Desconectar**, `Ctrl+C` en la terminal y vuelve a conectar el PC a tu WiFi/internet normal.
+
+### Si te atascas — primeras comprobaciones
+
+| Síntoma | Primera solución |
+|---|---|
+| `python` no se reconoce | Reinstala Python marcando «Add to PATH» (paso 1); reabre la terminal |
+| `:8000` muestra 404 / otra app | Puerto ocupado (suele ser Docker): `python run.py --port 8011` y abre esa URL ([detalle](#-estados-de-error-con-foto)) |
+| «sin animaciones» en el selector | Ejecuta `pycozmo_resources.py download` una vez (paso 4) |
+| Sin respuestas de Cozmo / «Ollama no responde» en el LOG | Arranca Ollama y `ollama pull phi3` (paso 5) |
+| El botón Hablar no escucha nada | Revisa la carpeta del modelo Vosk + el banner (paso 6), el dispositivo de micrófono correcto y HTTPS para el micrófono del teléfono ([Características](#-características)) |
+| Rojo «Sin latido» | Robot dormido/descargado, WiFi/contraseña incorrectos, demasiado lejos — repite los pasos 9–10 ([detalle](#-estados-de-error-con-foto)) |
+
+Más síntomas y soluciones: [Troubleshooting](#-troubleshooting).
+
 ## 🖥️ Tour del panel web
 
 ![Panel web de Cozmo Companion](docs/images/panel.png)
