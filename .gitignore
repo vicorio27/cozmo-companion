@@ -9,6 +9,9 @@ venv/
 .venv/
 env/
 
+# Salida de builds del instalador Inno Setup
+/installer/Output/
+
 # Lanzadores generados por install.py y certificados TLS locales
 /start-cozmo.bat
 /start-cozmo.command
