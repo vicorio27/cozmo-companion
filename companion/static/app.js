@@ -31,6 +31,7 @@ const I18N = {
     lift: "Brazo", head: "Cabeza", dance: "Bailar", look: "Explorar", lights: "Luces",
     chat: "Conversación", chat_ph: "Escríbele algo a Cozmo...",
     cmd_ph: "Comando: «cozmo avanza 2», «baila»...",
+    cmd_help_title: "📋 Comandos que puedes decir — toca uno para usarlo:",
     emotions: "Emociones", listening: "Escuchando...", pet: "Mascota",
     boredom_label: "Aburrimiento",
     talk: "🎤 Hablar con Cozmo",
@@ -79,6 +80,7 @@ const I18N = {
     lift: "Lift", head: "Head", dance: "Dance", look: "Look around", lights: "Lights",
     chat: "Conversation", chat_ph: "Say something to Cozmo...",
     cmd_ph: "Command: \"cozmo forward 2\", \"dance\"...",
+    cmd_help_title: "📋 Commands you can say — tap one to use it:",
     emotions: "Emotions", listening: "Listening...", pet: "Pet",
     boredom_label: "Boredom",
     talk: "🎤 Talk to Cozmo",
@@ -111,6 +113,7 @@ function applyI18n() {
   $("btn-lang").textContent = lang === "es" ? "EN" : "ES";
   document.documentElement.lang = lang;
   renderEmotionButtons();
+  renderCommandChips();
   updateConnUI();
 }
 
@@ -891,6 +894,70 @@ function sendCommand() {
 }
 $("btn-cmd-send").addEventListener("click", sendCommand);
 $("cmd-input").addEventListener("keydown", (e) => { if (e.key === "Enter") sendCommand(); });
+
+/* Command palette: tap a chip to fill the command box (editable before sending) */
+const CMD_GROUPS = [
+  {
+    group: { es: "Movimiento", en: "Movement" },
+    items: [
+      { label: { es: "🚀 Avanza 2", en: "🚀 Forward 2" }, cmd: { es: "cozmo avanza 2", en: "cozmo forward 2" } },
+      { label: { es: "⬅️ Gira izquierda", en: "⬅️ Turn left" }, cmd: { es: "cozmo izquierda 90", en: "cozmo left 90" } },
+      { label: { es: "➡️ Gira derecha", en: "➡️ Turn right" }, cmd: { es: "cozmo derecha 90", en: "cozmo right 90" } },
+      { label: { es: "🕺 Baila", en: "🕺 Dance" }, cmd: { es: "cozmo baila", en: "cozmo dance" } },
+      { label: { es: "👀 Explora", en: "👀 Look around" }, cmd: { es: "cozmo explora", en: "cozmo explore" } },
+    ],
+  },
+  {
+    group: { es: "Caras y fotos", en: "Faces & photos" },
+    items: [
+      { label: { es: "👤 Busca caras", en: "👤 Find faces" }, cmd: { es: "cozmo busca caras", en: "cozmo find people" } },
+      { label: { es: "🎓 Aprende mi cara", en: "🎓 Learn my face" }, cmd: { es: "aprende mi cara como Alejandro", en: "learn my face as Alejandro" } },
+      { label: { es: "📸 Foto", en: "📸 Photo" }, cmd: { es: "cozmo foto", en: "cozmo photo" } },
+    ],
+  },
+  {
+    group: { es: "Cuerpo y luces", en: "Body & lights" },
+    items: [
+      { label: { es: "💪 Sube el brazo", en: "💪 Raise lift" }, cmd: { es: "cozmo sube brazo", en: "cozmo lift up" } },
+      { label: { es: "🗿 Baja la cabeza", en: "🗿 Head down" }, cmd: { es: "cozmo baja cabeza", en: "cozmo head down" } },
+      { label: { es: "🚦 Luces rojas", en: "🚦 Red lights" }, cmd: { es: "cozmo luces rojas", en: "cozmo red lights" } },
+    ],
+  },
+  {
+    group: { es: "Social y estado", en: "Social & status" },
+    items: [
+      { label: { es: "👋 Saluda", en: "👋 Greet" }, cmd: { es: "cozmo saluda", en: "cozmo greet people" } },
+      { label: { es: "🔌 Sal del cargador", en: "🔌 Leave charger" }, cmd: { es: "cozmo sal del cargador", en: "cozmo leave the charger" } },
+      { label: { es: "💬 ¿Cómo estás?", en: "💬 How are you?" }, cmd: { es: "cozmo cómo estás", en: "cozmo how are you" } },
+      { label: { es: "🔍 Googlea algo", en: "🔍 Google something" }, cmd: { es: "googlea la capital de Francia", en: "google the capital of France" } },
+    ],
+  },
+];
+
+function renderCommandChips() {
+  const box = $("cmd-chips");
+  if (!box) return;
+  box.innerHTML = "";
+  for (const group of CMD_GROUPS) {
+    const label = document.createElement("div");
+    label.className = "cmd-group";
+    label.textContent = group.group[lang] || group.group.en;
+    box.appendChild(label);
+    for (const item of group.items) {
+      const chip = document.createElement("button");
+      chip.className = "cmd-chip";
+      chip.textContent = item.label[lang] || item.label.en;
+      chip.addEventListener("click", () => {
+        const input = $("cmd-input");
+        input.value = item.cmd[lang] || item.cmd.en;
+        input.focus();
+        input.select();
+      });
+      box.appendChild(chip);
+    }
+  }
+}
+renderCommandChips();
 
 /* Mic + Talk button (with a pleasant chime so you know it's your turn) */
 function playTalkChime() {

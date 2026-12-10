@@ -171,7 +171,7 @@ def parse(text: str) -> Optional[Command]:
     learn_triggers = KEYWORDS["learn_face"]
     if any(trigger in text for trigger in learn_triggers):
         match = re.search(
-            r"(?:como|llamado|llamada|named|called)\s+([a-záéíóúñü]+(?:\s+[a-záéíóúñü]+)?)\s*$",
+            r"\b(?:como|llamado|llamada|named|called|as)\s+([a-záéíóúñü]+(?:\s+[a-záéíóúñü]+)?)\s*$",
             text,
         )
         name = match.group(1).title() if match else ""

@@ -173,6 +173,20 @@ body {
 .adv-settings summary { cursor: pointer; font-size: 0.85rem; color: var(--text-dim); font-weight: 600; }
 .adv-settings summary:hover { color: var(--text); }
 .adv-body { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.cmd-help { display: flex; flex-direction: column; gap: 7px; }
+.cmd-help-title { font-size: 0.8rem; color: var(--text-dim); font-weight: 600; }
+.cmd-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cmd-group {
+  width: 100%; font-size: 0.68rem; color: var(--text-dim);
+  text-transform: uppercase; letter-spacing: 0.6px; margin-top: 4px;
+}
+.cmd-chip {
+  border: 1px solid var(--border); background: var(--bg-input); color: var(--text);
+  border-radius: 999px; padding: 5px 12px; font-size: 0.82rem; cursor: pointer;
+  transition: border-color 0.12s, transform 0.12s, background 0.12s;
+}
+.cmd-chip:hover { border-color: var(--accent); transform: translateY(-1px); background: rgba(77, 163, 255, 0.12); }
+.cmd-chip:active { transform: scale(0.96); }
 @media (min-width: 1441px) { .onboard { margin-left: auto; margin-right: auto; } }
 @media (max-width: 700px) {
   .topbar { flex-wrap: wrap; gap: 8px; }
