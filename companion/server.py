@@ -242,6 +242,18 @@ LOW_BATTERY_INTERVAL = 180.0  # seconds between spoken warnings
 # Battery saving: turn the camera off when nobody is watching it.
 CAMERA_NO_VIEWER_SECS = 8.0
 
+# Free-mode (pet) camera watch is duty-cycled: short bursts instead of an
+# always-on stream. Cozmo has no proximity sensor, so bursts are also woken
+# by events (petting, being picked up, a voice on the PC mic).
+try:
+    WATCH_INTERVAL_SECS = max(5.0, min(120.0, float(os.environ.get("COZMO_WATCH_INTERVAL_SECS", "20"))))
+except ValueError:
+    WATCH_INTERVAL_SECS = 20.0
+try:
+    WATCH_BURST_SECS = max(2.0, min(15.0, float(os.environ.get("COZMO_WATCH_BURST_SECS", "4"))))
+except ValueError:
+    WATCH_BURST_SECS = 4.0
+
 # Battery saving: disconnect after this many minutes with no browser clients.
 # 0 disables it. Pet mode, recording and wake-word listening keep it alive.
 IDLE_DISCONNECT_MIN = float(os.environ.get("COZMO_IDLE_DISCONNECT_MIN", "10") or 0)
@@ -349,6 +361,7 @@ class Hub:
         self._confirm_stage = 0
         self._last_laugh_ts = 0.0
         self._laugh_pending = False
+        self._pet_watch_until = 0.0
         # Conversational mode: "button" (push-to-talk) or "free" (hands-free
         # turn-taking; the mic reopens conv_pause seconds after speech ends).
         try:
@@ -483,6 +496,8 @@ class Hub:
             ),
             "conv_mode": self.conv_mode,
             "conv_pause": self.conv_pause,
+            "watch_interval_s": WATCH_INTERVAL_SECS,
+            "watch_burst_s": WATCH_BURST_SECS,
             "llm_ok": self._llm_ok,
             "llm_model": self.llm.model,
             "battery_history": list(self._battery_history),
@@ -578,6 +593,7 @@ class Hub:
 
         if name == "picked_up":
             if value:
+                self._wake_pet_watch()
                 self.emotions.set("curious", reason="picked up")
                 await self.log_to_ui(self.t("evt_picked_up"))
                 self._event_say("evt_picked_up_say")
@@ -621,6 +637,7 @@ class Hub:
             return
 
         if name == "petted":
+            self._wake_pet_watch()
             self.emotions.interact()
             self.emotions.set("happy", reason="petted")
             await self.log_to_ui(self.t("evt_petted"), "ok")
@@ -1681,6 +1698,7 @@ class Hub:
                 log.info("Ignoring echo of Cozmo's speech (%.2f): %s", ratio, text[:80])
                 return
         # Shared laughter: if the human laughs, Cozmo laughs and dances too.
+        self._wake_pet_watch()  # a voice on the PC mic also means "look"
         if self._LAUGH_RE.search(text.lower()):
             await self._laugh_reaction()
             return
@@ -2291,9 +2309,15 @@ class Hub:
         filename = f"cozmo_{int(time.time())}"
         return self.recorder.stop(self.config.recordings_dir / filename)
 
+    def _wake_pet_watch(self, seconds: float = 15.0) -> None:
+        """Event trigger: keep the free-mode camera burst alive a bit longer."""
+        if self.pet.running:
+            self._pet_watch_until = max(self._pet_watch_until, time.time() + seconds)
+
     def _toggle_pet(self, enabled: bool) -> None:
         if enabled:
             self.pet.start()
+            self._wake_pet_watch(15.0)
             self.broadcast_ts({"type": "log", "level": "ok", "message": self.t("pet_on")})
         else:
             self.pet.stop()
@@ -2333,15 +2357,32 @@ class Hub:
         interval = 1.0 / max(self.config.camera_fps, 1.0)
         face_future = None
         no_viewers_since = None
+        burst_until = 0.0
+        next_burst = 0.0
         while True:
             try:
                 if not self.robot.connected:
                     no_viewers_since = None
                 elif self.robot.camera_enabled or self.pet.running:
-                    # Free mode watches for people: keep the camera alive and
-                    # run face detection even without the 👤 toggle.
-                    if self.pet.running and not self.robot.camera_enabled and not self._social_active:
-                        self.robot.submit(self._safe(self.robot.set_camera, True))
+                    # Free-mode watch is duty-cycled: short camera bursts
+                    # (WATCH_BURST every WATCH_INTERVAL) plus event wakeups
+                    # (petting/pickup/voice set _pet_watch_until), instead of
+                    # streaming frames forever (~2x idle drain measured).
+                    if self.pet.running and not self._social_active:
+                        now_t = time.time()
+                        if now_t < self._pet_watch_until:
+                            burst_until = max(burst_until, self._pet_watch_until)
+                        if not self.robot.camera_enabled and now_t >= next_burst:
+                            burst_until = max(burst_until, now_t + WATCH_BURST_SECS)
+                            self.robot.submit(self._safe(self.robot.set_camera, True))
+                        elif (
+                            self.robot.camera_enabled and burst_until and now_t >= burst_until
+                            and not self.clients and not self.faces_enabled
+                            and not self.recorder.recording
+                        ):
+                            self.robot.submit(self._safe(self.robot.set_camera, False))
+                            burst_until = 0.0
+                            next_burst = now_t + WATCH_INTERVAL_SECS
                     face_detector = (
                         self._face_detector if self.faces_enabled
                         else (self._social_detector or self._face_detector)

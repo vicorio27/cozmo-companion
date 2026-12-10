@@ -251,6 +251,7 @@ Requiere `opencv-contrib` (módulo LBPH `cv2.face`). Sin él, los controles 🎓
 Cozmo usa una celda LiPo pequeña. La app reduce el consumo innecesario automáticamente:
 
 - **Cámara auto-off**: si nadie tiene abierto el panel web durante 8 s (y no hay grabación ni detección de caras), la cámara se apaga.
+- **La vigilancia por cámara del modo libre va por ráfagas**: Cozmo no tiene sensor de proximidad, así que en modo mascota/libre la cámara solo despierta en ráfagas cortas (por defecto **4 s cada 20 s**, `COZMO_WATCH_BURST_SECS` / `COZMO_WATCH_INTERVAL_SECS`) y al instante si alguien lo acaricia, lo levanta o le habla (micrófono del PC) — así nota a las personas sin transmitir video todo el tiempo (la cámara encendida medida gasta ~2× el reposo; las ráfagas usan esa fracción del tiempo).
 - **Stream de animaciones en reposo**: pycozmo envía paquetes de pantalla/audio a 30 fps indefinidamente. Tras 3 s sin voz ni animaciones, el stream se desactiva; se reactiva solo cuando hace falta.
 - **Generador de cara procedural desactivado**: no lo necesitamos; evita CPU y refresco extra de pantalla.
 - **Desconexión automática**: sin clientes web, sin modo mascota, sin grabación y sin wake-word durante **10 min**, se cierra la conexión para que el robot duerma (`COZMO_IDLE_DISCONNECT_MIN`).

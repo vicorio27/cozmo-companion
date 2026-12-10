@@ -254,6 +254,7 @@ Requires `opencv-contrib` (the `cv2.face` LBPH module). Without it, the 🎓 con
 Cozmo uses a small LiPo cell. The app reduces unnecessary drain automatically:
 
 - **Camera auto-off**: if nobody has the web panel open for 8 s (and no recording or face detection is active), the camera is turned off.
+- **Free-mode camera watch is duty-cycled**: Cozmo has no proximity sensor, so in pet/free mode the camera only wakes in short bursts (default **4 s every 20 s**, `COZMO_WATCH_BURST_SECS` / `COZMO_WATCH_INTERVAL_SECS`) and immediately when someone pets him, picks him up, or speaks (PC mic) — noticing people without streaming video forever (measured camera-on drain is ~2× idle; bursts run at roughly that fraction of the time).
 - **Animation stream idle-off**: pycozmo normally sends display/audio packets at 30 fps forever. After 3 s without speech or animations, the stream is disabled; it re-enables automatically on demand.
 - **Procedural face generator disabled**: we do not need the synthetic face; this avoids extra CPU/display traffic.
 - **Auto-disconnect**: with no browser clients, no pet mode, no recording and no wake-word for **10 min**, the connection is closed so the robot can sleep (`COZMO_IDLE_DISCONNECT_MIN`).
