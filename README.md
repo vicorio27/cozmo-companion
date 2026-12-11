@@ -56,6 +56,7 @@ Tested against a physical Cozmo (firmware **DEV 2458**, serial 211834892):
 - **AI model selector 🧠** — switch between the models installed in Ollama (phi3, LFM2-1.2B, qwen…) from the panel, without restarting the server. The choice is remembered in the browser.
 - **Video recording ⏺️** — MP4 with OpenCV or animated GIF fallback.
 - **Face detection 👤** — OpenCV Haar cascades; Cozmo gets excited, announces you and turns to look at you.
+- **Object detection 🔎** — on-demand **YOLOv8 via OpenCV DNN** (ONNX, no torch) over the latest camera frame: the panel boxes recognized objects (people, chairs, bottles…) with name + confidence and Cozmo says what he sees out loud. Optional ~13 MB model at `models/yolov8n.onnx` (the installer can download it; `--skip-objects` to skip; `COZMO_YOLO_MODEL` overrides the path).
 - **Wake word 🗣️** — continuous offline Vosk listening: say **"Cozmo"** followed by a command, or just "Cozmo" to get a *"Yes?"*.
 - **Photos** — capture from Cozmo's camera; saved to `photos/` and downloaded in the browser.
 - **Bilingual UI** — Spanish/English with one click.
@@ -79,7 +80,7 @@ Browser ←—WebSocket—→ FastAPI (Hub, asyncio)
 | `companion/llm.py` | Ollama `/api/chat` client with real history + personalities |
 | `companion/memory.py` | SQLite interactions + chat history for the LLM |
 | `companion/pet_mode.py` | Autonomous mood-driven behavior thread |
-| `companion/perception.py` | Haar-cascade face detection + turn-to-center angle |
+| `companion/perception.py` | Haar-cascade face detection + turn-to-center angle; on-demand YOLOv8 object detection (`cv2.dnn`, ONNX) |
 | `companion/faces.py` | Local LBPH face registry: enroll/recognize/forget people (`data/faces/`) |
 | `companion/recorder.py` | Video recording: MP4 with OpenCV, animated GIF with Pillow |
 | `companion/stt.py` | Vosk thread: push-to-talk and continuous wake-word modes |
@@ -123,7 +124,7 @@ No terminal knowledge needed. Download the project ZIP from GitHub (**Code → D
 - **macOS:** `install-macos.sh` (first time: right-click → *Open*)
 - **Linux:** `./install-linux.sh`
 
-It creates a `.venv`, installs `requirements.txt`, downloads the animations and the Vosk voice model, installs **Ollama + the `phi3` AI model** (the installer may ask for admin rights), creates a `start-cozmo` launcher, and opens the panel. It needs internet and a few GB of downloads; re-running it later repairs/updates everything. Options: `python install.py --help` (`--skip-ai`, `--skip-animations`, `--skip-voice`, `--lang en`, `--port`). The manual steps below remain for control/troubleshooting.
+It creates a `.venv`, installs `requirements.txt`, downloads the animations and the Vosk voice model, installs **Ollama + the `phi3` AI model** (the installer may ask for admin rights), creates a `start-cozmo` launcher, and opens the panel. It needs internet and a few GB of downloads; re-running it later repairs/updates everything. Options: `python install.py --help` (`--skip-ai`, `--skip-animations`, `--skip-voice`, `--skip-objects`, `--lang en`, `--port`). The manual steps below remain for control/troubleshooting.
 
 ## 🧑‍🏫 Beginner manual: first installation, step by step
 
@@ -327,6 +328,7 @@ Environment variables:
 | `COZMO_OLLAMA_URL` / `COZMO_OLLAMA_MODEL` | `http://localhost:11434` / `phi3` | LLM |
 | `COZMO_PERSONALITY` | `unleashed` | Default personality: the rude funny bastard pet (`default` = Friendly) |
 | `COZMO_VOSK_MODEL` | auto-discovery | STT model |
+| `COZMO_YOLO_MODEL` | `models/yolov8n.onnx` if present | YOLOv8 ONNX path for 🔎 object detection |
 | `COZMO_VOLUME` | `60000` | Cozmo speaker volume (0–65535) |
 | `COZMO_NARRATE` | `1` | Speak actions (`0` disables) |
 | `COZMO_TTS_VOICE` | auto by language | Exact TTS voice name |
@@ -548,7 +550,7 @@ cozmo-companion/
 - [ ] LightCube battery / accelerometer readings (the accel stream is enabled over BLE, but pycozmo exposes no cube battery and the app does not surface accel values yet)
 - [ ] `go_to_pose` ("go home") and position map
 - [ ] Animation audio playback (pycozmo currently ignores `AnimRobotAudio`)
-- [ ] Generic object detection (YOLO/DNN)
+- [x] ~~Generic object detection (YOLO/DNN)~~ — on-demand YOLOv8 ONNX through OpenCV DNN (`companion/perception.py` `ObjectDetector`, 🔎 button in the camera card); model downloaded by the installer, never bundled
 - [x] ~~Named face recognition~~ — local LBPH (`companion/faces.py`, `cv2.face` from the opencv-contrib build in `requirements.txt`); explicit enrollment only, samples in `data/faces/`, nothing leaves the PC
 - [x] ~~Event triggers~~ — `COZMO_WEBHOOK_URL` POSTs life events (face seen, insult, cube found, Quick Tap score, low battery) and the panel diary keeps the same log in-app
 

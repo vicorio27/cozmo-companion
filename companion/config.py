@@ -35,6 +35,20 @@ def find_vosk_model() -> Optional[Path]:
     return None
 
 
+def find_yolo_model() -> Optional[Path]:
+    """Return the YOLOv8 ONNX model path if present, else None.
+
+    Priority: ``COZMO_YOLO_MODEL`` env override, then ``models/yolov8n.onnx``
+    in the project (the installer can download it there; models are optional).
+    """
+    env = os.environ.get("COZMO_YOLO_MODEL")
+    if env:
+        p = Path(env)
+        return p if p.is_file() else None
+    candidate = PROJECT_ROOT / "models" / "yolov8n.onnx"
+    return candidate if candidate.is_file() else None
+
+
 @dataclass
 class Config:
     """Runtime configuration."""
@@ -52,6 +66,7 @@ class Config:
     )
 
     vosk_model: Optional[Path] = field(default_factory=find_vosk_model)
+    yolo_model: Optional[Path] = field(default_factory=find_yolo_model)
 
     photos_dir: Path = field(default_factory=lambda: PROJECT_ROOT / "photos")
     recordings_dir: Path = field(default_factory=lambda: PROJECT_ROOT / "recordings")

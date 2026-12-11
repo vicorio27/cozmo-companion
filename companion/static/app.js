@@ -30,6 +30,7 @@ const I18N = {
     wizard_kicker: "🧙 Asistente de configuración",
     cam_empty: "Sin imagen: conecta el robot y pulsa Activar",
     photo_title: "Tomar foto", record_title: "Grabar video", faces_title: "Detección de caras en vivo",
+    objects_title: "Detectar objetos (YOLO)", objects_none: "🔎 Sin objetos detectados",
     chat_welcome: "¡Hola! Escríbeme algo, pulsa 🎤 Hablar o pide «busca caras».",
     conv_label: "Conversar", conv_button: "🎤 Por botón", conv_free: "🆓 Libre", insult_dict_btn: "🤬 Palabras que reconoce",
     conv_title: "Modo de conversación", conv_pause_title: "Pausa tras hablar Cozmo (modo libre)",
@@ -94,6 +95,7 @@ const I18N = {
     wizard_kicker: "🧙 Setup wizard",
     cam_empty: "No image yet: connect the robot and press Enable",
     photo_title: "Take a photo", record_title: "Record video", faces_title: "Live face detection",
+    objects_title: "Detect objects (YOLO)", objects_none: "🔎 No objects detected",
     chat_welcome: "Hi! Type to me, press 🎤 Talk or ask me to \"find faces\".",
     conv_label: "Talk mode", conv_button: "🎤 Push-to-talk", conv_free: "🆓 Hands-free", insult_dict_btn: "🤬 Words he recognizes",
     conv_title: "Conversation mode", conv_pause_title: "Pause after Cozmo speaks (free mode)",
@@ -162,6 +164,7 @@ const HELP_TEXTS = {
     photo: "Toma una foto con la cámara de Cozmo y la guarda en la galería de abajo.",
     record: "Graba video con la cámara. Pulsa otra vez para parar y guardar la grabación.",
     faces_live: "Activa la detección de caras en vivo sobre la imagen: recuadra a las personas que ve y detecta sonrisas.",
+    detect_objects: "Analiza el último frame de la cámara con YOLO (OpenCV, sin IA pesada extra): recuadra los objetos que reconoce (personas, sillas, botellas…) con su nombre y confianza, y Cozmo dice en voz alta lo que ve. Activa la cámara primero. La detección tarda un instante en el PC y no mueve al robot.",
     learn_face: "Abre el registro guiado de tu cara: Cozmo te pide poses (sonrisa, giros…) para reconocerte otro día por tu nombre.",
     known_faces: "Personas que Cozmo ya conoce. Elige una para gestionarla (por ejemplo olvidarla con la papelera).",
     forget_face: "Borra la cara seleccionada y todo su recuerdo (nombre, tono y temas). No se puede deshacer.",
@@ -214,6 +217,7 @@ const HELP_TEXTS = {
     photo: "Takes a picture with Cozmo's camera and saves it to the gallery below.",
     record: "Records video from the camera. Click again to stop and save the recording.",
     faces_live: "Turns on live face detection over the image: boxes the people he sees and detects smiles.",
+    detect_objects: "Runs YOLO (OpenCV DNN) once over the latest camera frame: boxes the objects it recognizes (people, chairs, bottles…) with name and confidence, and Cozmo says out loud what he sees. Enable the camera first. Detection takes a moment on the PC and never moves the robot.",
     learn_face: "Starts guided face enrollment: Cozmo asks for poses (smile, turns…) so he can recognize you by name another day.",
     known_faces: "People Cozmo already knows. Pick one to manage it (for example forget it with the trash button).",
     forget_face: "Deletes the selected face and everything remembered about that person (name, tone, topics). Cannot be undone.",
@@ -443,6 +447,7 @@ function handleMessage(msg) {
   switch (msg.type) {
     case "status": onStatus(msg); break;
     case "camera": onCameraFrame(msg); break;
+    case "objects": onObjects(msg); break;
     case "log": log(msg.message, msg.level); break;
     case "error": log(msg.message, "error"); break;
     case "chat": addChat(msg.role, msg.text, msg.via); appendWizardChat(msg); break;
@@ -598,6 +603,7 @@ function onStatus(s) {
   $("btn-record").classList.toggle("recording", !!s.recording);
   $("btn-faces").style.display = s.faces_available ? "" : "none";
   $("btn-faces").classList.toggle("active", !!s.faces_enabled);
+  $("btn-objects").style.display = s.objects_available ? "" : "none";
 
   // Cube state (seen recently / in its lift)
   const cube = s.cube || {};
@@ -888,7 +894,7 @@ function updateConnUI() {
 }
 
 function enableControls(on) {
-  ["btn-camera", "btn-photo", "btn-record", "btn-faces", "btn-learn-face", "btn-dance", "btn-look", "btn-stop",
+  ["btn-camera", "btn-photo", "btn-record", "btn-faces", "btn-objects", "btn-learn-face", "btn-dance", "btn-look", "btn-stop",
    "btn-cube-search", "btn-cube-approach", "btn-cube-push", "btn-cube-pickup", "btn-cube-play", "btn-cube-game",
    "slider-lift", "slider-head", "color-picker"].forEach((id) => { $(id).disabled = !on; });
   $("btn-forget-face").disabled = !on || !$("known-face-select").value;
@@ -902,6 +908,58 @@ function onCameraFrame(msg) {
   img.src = "data:image/jpeg;base64," + msg.image;
   img.style.display = "block";
   $("cam-placeholder").style.display = "none";
+}
+
+let objectsClearTimer = null;
+
+function onObjects(msg) {
+  const dets = msg.detections || [];
+  const line = $("objects-line");
+  line.style.display = "";
+  line.textContent = msg.summary || (dets.length
+    ? "🔎 " + dets.map((d) => `${d.name} ${Math.round(d.confidence * 100)}%`).join(" · ")
+    : t("objects_none"));
+  drawObjectBoxes(msg);
+}
+
+function drawObjectBoxes(msg) {
+  const canvas = $("cam-overlay");
+  const box = canvas ? canvas.parentElement : null;
+  if (!canvas || !box) return;
+  const W = box.clientWidth, H = box.clientHeight;
+  if (!W || !H) return;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  canvas.style.display = "block";
+  const [fw, fh] = msg.image_size || [0, 0];
+  if (!fw || !fh) return;
+  // The <img> uses object-fit: contain, so map frame coords into the
+  // centered content rect inside the box.
+  const scale = Math.min(W / fw, H / fh);
+  const ox = (W - fw * scale) / 2, oy = (H - fh * scale) / 2;
+  ctx.lineWidth = 2;
+  ctx.font = "12px system-ui, sans-serif";
+  for (const d of msg.detections || []) {
+    const [x, y, w, h] = d.box;
+    const X = ox + x * scale, Y = oy + y * scale;
+    ctx.strokeStyle = "#37d67a";
+    ctx.strokeRect(X, Y, w * scale, h * scale);
+    const label = `${d.name} ${Math.round(d.confidence * 100)}%`;
+    const tagY = Math.max(0, Y - 18);
+    ctx.fillStyle = "rgba(20, 120, 60, 0.85)";
+    ctx.fillRect(X, tagY, ctx.measureText(label).width + 8, 18);
+    ctx.fillStyle = "#fff";
+    ctx.fillText(label, X + 4, tagY + 13);
+  }
+  clearTimeout(objectsClearTimer);
+  objectsClearTimer = setTimeout(() => {
+    ctx.clearRect(0, 0, W, H);
+    canvas.style.display = "none";
+  }, 10000);
 }
 
 function onPhoto(msg) {
@@ -1121,12 +1179,18 @@ $("btn-lang").addEventListener("click", () => {
 
 $("btn-camera").addEventListener("click", () => {
   send({ action: "camera", enabled: !cameraOn });
-  if (cameraOn) { $("cam").style.display = "none"; $("cam-placeholder").style.display = ""; }
+  if (cameraOn) {
+    $("cam").style.display = "none"; $("cam-placeholder").style.display = "";
+    clearTimeout(objectsClearTimer);
+    $("cam-overlay").style.display = "none";
+    $("objects-line").style.display = "none";
+  }
 });
 
 $("btn-photo").addEventListener("click", () => send({ action: "photo" }));
 $("btn-record").addEventListener("click", () => send({ action: "record", enabled: !state.recording }));
 $("btn-faces").addEventListener("click", () => send({ action: "faces", enabled: !state.faces_enabled }));
+$("btn-objects").addEventListener("click", () => send({ action: "detect_objects" }));
 $("btn-learn-face").addEventListener("click", () => {
   const name = prompt(lang === "es" ? "¿Cómo te llamas? (para aprender tu cara)" : "What's your name? (to learn your face)");
   if (name && name.trim()) send({ action: "learn_face", name: name.trim() });

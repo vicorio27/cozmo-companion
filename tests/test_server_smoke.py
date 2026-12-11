@@ -60,6 +60,13 @@ class TestServerSmoke(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json(), {"photos": []})
 
+    def test_ws_initial_status_has_objects_fields(self):
+        with self.client.websocket_connect("/ws") as ws:
+            msg = ws.receive_json()
+        self.assertIn("objects_available", msg)
+        self.assertIn("yolo_model", msg)
+        self.assertIsInstance(msg["objects_available"], bool)
+
     def test_diary_empty(self):
         resp = self.client.get("/api/diary")
         self.assertEqual(resp.status_code, 200)

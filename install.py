@@ -163,6 +163,38 @@ def ensure_voice_model() -> None:
         say(f"⚠️ No pude descargar el modelo de voz ({e}). Puedes hacerlo luego manualmente (ver README).", f"⚠️ Could not download the voice model ({e}). You can do it manually later (see README).")
 
 
+YOLO_MODEL_URL = "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8n.onnx"
+YOLO_MODEL_NAME = "yolov8n.onnx"
+
+
+def ensure_object_model() -> None:
+    """Optional YOLOv8 ONNX model (~13 MB) for on-demand object detection.
+
+    Downloaded (not bundled, Ultralytics weights are AGPL-3.0) into models/;
+    the app simply hides the 🔎 button when it is absent.
+    """
+    if ARGS.skip_objects:
+        say("⏭️ Modelo YOLO de objetos omitido (--skip-objects).", "⏭️ YOLO object model skipped (--skip-objects).")
+        return
+    models_dir = ROOT / "models"
+    dest = models_dir / YOLO_MODEL_NAME
+    if dest.is_file():
+        say(f"✔️ Modelo YOLO ya presente: {dest}", f"✔️ YOLO model already present: {dest}")
+        return
+    if not ask_yes("¿Descargar el modelo YOLOv8 de objetos (~13 MB)?", "Download the YOLOv8 object model (~13 MB)?"):
+        return
+    if ARGS.dry_run:
+        say(f"  [dry-run] descargar {YOLO_MODEL_URL} -> {dest}", f"  [dry-run] download {YOLO_MODEL_URL} -> {dest}")
+        return
+    try:
+        models_dir.mkdir(parents=True, exist_ok=True)
+        say(f"🔎 Descargando modelo YOLOv8 ({YOLO_MODEL_NAME})…", f"🔎 Downloading YOLOv8 model ({YOLO_MODEL_NAME})…")
+        urllib.request.urlretrieve(YOLO_MODEL_URL, dest)
+        say(f"✔️ Modelo YOLO instalado: {dest}", f"✔️ YOLO model installed: {dest}")
+    except Exception as e:  # noqa: BLE001
+        say(f"⚠️ No pude descargar el modelo YOLO ({e}). Puedes hacerlo luego manualmente (ver README).", f"⚠️ Could not download the YOLO model ({e}). You can do it manually later (see README).")
+
+
 def find_ollama() -> Optional[str]:
     found = shutil.which("ollama")
     if found:
@@ -314,8 +346,9 @@ def print_plan() -> None:
     print("  3. pycozmo_resources.py download (animations)")
     name, url = VOSK_MODELS.get(LANG, VOSK_MODELS["es"])
     print(f"  4. Vosk model {name}: {url}")
-    print(f"  5. Ollama + modelo {ARGS.model} (si no se omite)")
-    print("  6. lanzador start-cozmo.* y arranque" if LANG == "es" else "  6. start-cozmo.* launcher and launch")
+    print(f"  5. YOLOv8 modelo de objetos: {YOLO_MODEL_URL} (si no se omite)" if LANG == "es" else f"  5. YOLOv8 object model: {YOLO_MODEL_URL} (unless skipped)")
+    print(f"  6. Ollama + modelo {ARGS.model} (si no se omite)" if LANG == "es" else f"  6. Ollama + model {ARGS.model} (unless skipped)")
+    print("  7. lanzador start-cozmo.* y arranque" if LANG == "es" else "  7. start-cozmo.* launcher and launch")
 
 
 def main(argv=None) -> int:
@@ -334,6 +367,7 @@ def main(argv=None) -> int:
     parser.add_argument("--port", type=int, default=None, help="Panel port for first launch")
     parser.add_argument("--skip-animations", action="store_true")
     parser.add_argument("--skip-voice", action="store_true")
+    parser.add_argument("--skip-objects", action="store_true", help="Skip downloading the YOLO object-detection model")
     parser.add_argument("--skip-ai", action="store_true", help="Skip Ollama installation")
     parser.add_argument("--skip-model", action="store_true", help="Skip downloading the AI model")
     parser.add_argument("--no-launch", action="store_true", help="Do not start the app at the end")
@@ -380,6 +414,7 @@ def main(argv=None) -> int:
 
     install_animations(venv_py)
     ensure_voice_model()
+    ensure_object_model()
     setup_ai()
     write_launcher()
 

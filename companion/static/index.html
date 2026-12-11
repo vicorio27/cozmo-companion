@@ -47,6 +47,7 @@
         <button class="btn btn-small" id="btn-photo" disabled data-i18n-title="photo_title" title="Tomar foto" data-help="photo">📸</button>
         <button class="btn btn-small" id="btn-record" disabled data-i18n-title="record_title" title="Grabar video" data-help="record">⏺️</button>
         <button class="btn btn-small" id="btn-faces" disabled data-i18n-title="faces_title" title="Detección de caras" style="display:none" data-help="faces_live">👤</button>
+        <button class="btn btn-small" id="btn-objects" disabled data-i18n-title="objects_title" title="Detectar objetos (YOLO)" style="display:none" data-help="detect_objects">🔎</button>
         <button class="btn btn-small" id="btn-learn-face" disabled data-i18n-title="learn_face_title" title="Aprender mi cara" style="display:none" data-help="learn_face">🎓</button>
         <select id="known-face-select" class="select" style="display:none;max-width:110px" title="Caras conocidas" data-help="known_faces"></select>
         <button class="btn btn-small btn-ghost" id="btn-forget-face" disabled data-i18n-title="forget_face_title" title="Olvidar cara seleccionada" style="display:none" data-help="forget_face">🗑️</button>
@@ -54,8 +55,10 @@
     </div>
     <div class="camera-box">
       <img id="cam" alt="Cozmo camera" style="display:none">
+      <canvas id="cam-overlay"></canvas>
       <div class="cam-placeholder" id="cam-placeholder">📷<div class="cam-empty" data-i18n="cam_empty">Sin imagen: conecta el robot y pulsa Activar</div></div>
     </div>
+    <div class="hint" id="objects-line" style="display:none"></div>
     <div class="robot-state off" id="robot-state">
       <span class="robot-dot"></span><span id="robot-state-text">Sin robot</span>
     </div>

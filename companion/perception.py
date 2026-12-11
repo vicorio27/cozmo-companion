@@ -7,6 +7,7 @@ so no model download is required.
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import List, Optional, Tuple
 
 log = logging.getLogger("companion.perception")
@@ -185,6 +186,171 @@ class FaceDetector:
                 if len(found):
                     smiles += 1
         return boxes, smiles, size
+
+
+# ---------------------------------------------------------------------------
+# Generic object detection: YOLOv8 ONNX through OpenCV DNN (no torch needed)
+# ---------------------------------------------------------------------------
+
+COCO_NAMES = [
+    "person", "bicycle", "car", "motorcycle", "airplane", "bus", "train",
+    "truck", "boat", "traffic light", "fire hydrant", "stop sign",
+    "parking meter", "bench", "bird", "cat", "dog", "horse", "sheep", "cow",
+    "elephant", "bear", "zebra", "giraffe", "backpack", "umbrella", "handbag",
+    "tie", "suitcase", "frisbee", "skis", "snowboard", "sports ball", "kite",
+    "baseball bat", "baseball glove", "skateboard", "surfboard",
+    "tennis racket", "bottle", "wine glass", "cup", "fork", "knife", "spoon",
+    "bowl", "banana", "apple", "sandwich", "orange", "broccoli", "carrot",
+    "hot dog", "pizza", "donut", "cake", "chair", "couch", "potted plant",
+    "bed", "dining table", "toilet", "tv", "laptop", "mouse", "remote",
+    "keyboard", "cell phone", "microwave", "oven", "toaster", "sink",
+    "refrigerator", "book", "clock", "vase", "scissors", "teddy bear",
+    "hair drier", "toothbrush",
+]
+
+YOLO_INPUT_SIZE = 640
+
+
+def objects_available(model_path=None) -> bool:
+    """True if OpenCV DNN is present and a YOLO model file exists."""
+    if not HAS_CV2 or not hasattr(cv2, "dnn") or model_path is None:
+        return False
+    try:
+        return Path(model_path).is_file()
+    except (TypeError, ValueError):
+        return False
+
+
+def letterbox(image, size: int = YOLO_INPUT_SIZE, pad_value: int = 114):
+    """Resize ``image`` into a centered ``size``x``size`` canvas (YOLO style).
+
+    Returns (canvas, scale, pad_x, pad_y) where scale/pads map model-input
+    coordinates back to the original frame: orig = (input - pad) / scale.
+    """
+    height, width = image.shape[:2]
+    scale = min(size / width, size / height)
+    new_w, new_h = int(round(width * scale)), int(round(height * scale))
+    resized = cv2.resize(image, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
+    pad_x, pad_y = (size - new_w) // 2, (size - new_h) // 2
+    if image.ndim == 3:
+        canvas = np.full((size, size, image.shape[2]), pad_value, dtype=np.uint8)
+    else:
+        canvas = np.full((size, size), pad_value, dtype=np.uint8)
+    canvas[pad_y:pad_y + new_h, pad_x:pad_x + new_w] = resized
+    return canvas, scale, pad_x, pad_y
+
+
+def decode_predictions(output, frame_size, scale, pad_x, pad_y,
+                       conf_threshold: float = 0.25, nms_threshold: float = 0.45):
+    """Decode raw Ultralytics YOLOv8 ONNX output into detections.
+
+    Accepts channels-first ``(84, N)`` or rows-first ``(N, 84)`` arrays
+    (with or without a leading batch dim). Each row is
+    ``[cx, cy, w, h, score_class0 ... score_class79]`` in letterboxed input
+    pixels. Exports that carry a separate objectness column (85 wide) are
+    tolerated: objectness multiplies the class scores.
+
+    Returns dicts ``{name, class_id, confidence, box: [x, y, w, h]}`` in
+    original frame coordinates, sorted by confidence descending.
+    """
+    if np is None:
+        return []
+    arr = np.asarray(output, dtype=np.float32)
+    if arr.ndim == 3:
+        arr = arr[0]
+    if arr.ndim == 1:
+        arr = arr.reshape(1, -1)
+    if arr.ndim != 2 or arr.size == 0:
+        return []
+    if arr.shape[0] in (84, 85) and arr.shape[1] not in (84, 85):
+        arr = arr.T
+    width, height = frame_size
+    boxes, class_ids, confidences = [], [], []
+    for row in arr:
+        if row.shape[0] >= 85:
+            objectness = float(row[4])
+            scores = row[5:85] * objectness
+        elif row.shape[0] >= 84:
+            scores = row[4:84]
+        else:
+            continue
+        class_id = int(np.argmax(scores))
+        confidence = float(scores[class_id])
+        if confidence < conf_threshold:
+            continue
+        cx, cy, w, h = (float(v) for v in row[:4])
+        x0 = (cx - w / 2 - pad_x) / scale
+        y0 = (cy - h / 2 - pad_y) / scale
+        x1 = (cx + w / 2 - pad_x) / scale
+        y1 = (cy + h / 2 - pad_y) / scale
+        x0, y0 = max(0.0, x0), max(0.0, y0)
+        x1, y1 = min(float(width), x1), min(float(height), y1)
+        if x1 <= x0 or y1 <= y0:
+            continue
+        boxes.append([x0, y0, x1 - x0, y1 - y0])
+        class_ids.append(class_id)
+        confidences.append(confidence)
+    if not boxes or not hasattr(cv2, "dnn"):
+        return []
+    indices = cv2.dnn.NMSBoxes(boxes, confidences, conf_threshold, nms_threshold)
+    if indices is None or len(indices) == 0:
+        return []
+    detections = []
+    for idx in np.asarray(indices).flatten():
+        i = int(idx)
+        x, y, w, h = boxes[i]
+        detections.append({
+            "name": COCO_NAMES[class_ids[i]],
+            "class_id": class_ids[i],
+            "confidence": round(confidences[i], 4),
+            "box": [int(round(x)), int(round(y)), int(round(w)), int(round(h))],
+        })
+    return sorted(detections, key=lambda d: d["confidence"], reverse=True)
+
+
+class ObjectDetector:
+    """On-demand generic object detection on a Cozmo camera frame (YOLOv8)."""
+
+    def __init__(self, model_path, input_size: int = YOLO_INPUT_SIZE) -> None:
+        if not HAS_CV2 or not hasattr(cv2, "dnn"):
+            raise RuntimeError(
+                "opencv dnn no disponible (instala opencv-contrib-python-headless<5)"
+            )
+        path = Path(model_path) if model_path else None
+        if path is None or not path.is_file():
+            raise RuntimeError(f"Modelo YOLO no encontrado: {model_path}")
+        self.model_path = path
+        self.input_size = int(input_size)
+        self._net = cv2.dnn.readNetFromONNX(str(path))
+        self._net.setPreferableBackend(cv2.dnn.DNN_BACKEND_OPENCV)
+        self._net.setPreferableTarget(cv2.dnn.DNN_TARGET_CPU)
+
+    def detect_jpeg(self, jpeg_bytes: bytes, conf_threshold: float = 0.25,
+                    nms_threshold: float = 0.45):
+        """Detect known objects in a JPEG frame.
+
+        Returns (detections, (frame_width, frame_height)); detections are
+        ``{name, class_id, confidence, box: [x, y, w, h]}`` sorted by
+        confidence, boxes in original frame pixels.
+        """
+        if not jpeg_bytes:
+            return [], (0, 0)
+        frame = cv2.imdecode(np.frombuffer(jpeg_bytes, dtype=np.uint8), cv2.IMREAD_COLOR)
+        if frame is None:
+            return [], (0, 0)
+        height, width = frame.shape[:2]
+        letterboxed, scale, pad_x, pad_y = letterbox(frame, self.input_size)
+        blob = cv2.dnn.blobFromImage(
+            letterboxed, 1.0 / 255.0, (self.input_size, self.input_size),
+            swapRB=True, crop=False,
+        )
+        self._net.setInput(blob)
+        output = self._net.forward()
+        detections = decode_predictions(
+            output, (width, height), scale, pad_x, pad_y,
+            conf_threshold=conf_threshold, nms_threshold=nms_threshold,
+        )
+        return detections, (width, height)
 
 
 def detect_cube_jpeg(jpeg_bytes: bytes) -> Optional[dict]:

@@ -47,7 +47,7 @@ from .face import expression_list
 from .faces import FaceRegistry, slugify_face_id
 from .llm import OllamaClient
 from .memory import KIND_COMMAND, KIND_COZMO, KIND_EVENT, KIND_USER, Memory
-from .perception import FaceDetector, faces_available, turn_angle_for_face
+from .perception import FaceDetector, ObjectDetector, faces_available, objects_available, turn_angle_for_face
 from .pet_mode import PetMode
 from .recorder import VideoRecorder
 from .robot import HEARTBEAT_TIMEOUT_SECS, Robot
@@ -353,6 +353,12 @@ class Hub:
             except RuntimeError:
                 self._social_detector = self._face_detector
 
+        # Generic object detection (YOLOv8 ONNX via OpenCV DNN, on demand;
+        # the model file is optional and the net is loaded lazily).
+        self._yolo_model_path = config.yolo_model
+        self._objects_available = objects_available(config.yolo_model)
+        self._object_detector: Optional[ObjectDetector] = None
+
         # Per-person face memory (local LBPH enrollment/recognition).
         try:
             self.face_registry = FaceRegistry(
@@ -528,6 +534,8 @@ class Hub:
             "face_recognition_available": bool(
                 self.face_registry and self.face_registry.available
             ),
+            "objects_available": self._objects_available,
+            "yolo_model": self._yolo_model_path.name if self._yolo_model_path else None,
             "known_faces": self.memory.people(),
             "current_person": self._current_person_id,
             "wake_mode": self.wake_mode,
@@ -2248,6 +2256,8 @@ class Hub:
             self._toggle_wake(bool(msg.get("enabled", True)))
         elif action == "faces":
             self._toggle_faces(bool(msg.get("enabled", True)))
+        elif action == "detect_objects":
+            asyncio.create_task(self._detect_objects())
         elif action == "cube_game":
             asyncio.create_task(self._cube_game_quicktap())
         elif action in ("cube_search", "cube_approach", "cube_push", "cube_pickup", "cube_play"):
@@ -2512,6 +2522,61 @@ class Hub:
             "message": self.t("wake_on") if enabled else self.t("wake_off"),
         })
         self.broadcast_ts(self.status())
+
+    async def _detect_objects(self) -> None:
+        """Run YOLO once over the latest camera frame and report what it sees."""
+        es = self.lang == "es"
+        if not self._objects_available or self._yolo_model_path is None:
+            await self.log_to_ui(
+                "🔎 Modelo YOLO no encontrado (models/yolov8n.onnx): ejecuta el instalador o descárgalo (ver README)."
+                if es else
+                "🔎 YOLO model not found (models/yolov8n.onnx): run the installer or download it (see README).",
+                "warn",
+            )
+            return
+        jpeg = self.robot.latest_jpeg(self.config.camera_quality)
+        if not jpeg:
+            await self.log_to_ui(
+                "🔎 Sin frame de cámara: pulsa «Activar» primero."
+                if es else "🔎 No camera frame yet: press Enable first.",
+                "warn",
+            )
+            return
+        try:
+            if self._object_detector is None:
+                self._object_detector = ObjectDetector(self._yolo_model_path)
+            loop = asyncio.get_running_loop()
+            detections, size = await loop.run_in_executor(
+                None, self._object_detector.detect_jpeg, jpeg
+            )
+        except Exception as e:  # noqa: BLE001
+            log.warning("Object detection failed: %s", e)
+            await self.log_to_ui(
+                f"🔎 Error detectando objetos: {e}" if es else f"🔎 Object detection error: {e}",
+                "error",
+            )
+            return
+        seen = []
+        for det in detections:
+            if det["name"] not in seen:
+                seen.append(det["name"])
+        if seen:
+            line = ("🔎 Veo: " if es else "🔎 I see: ") + ", ".join(seen[:4])
+        else:
+            line = (
+                "🔎 No veo objetos conocidos en este frame."
+                if es else "🔎 I don't see any known objects in this frame."
+            )
+        await self.broadcast({
+            "type": "objects",
+            "detections": detections,
+            "image_size": list(size),
+            "summary": line,
+        })
+        await self.log_to_ui(line, "ok" if seen else "info")
+        if seen:
+            self._speak_async(line)
+            self._emit_webhook("objects_seen", objects=",".join(seen[:4]))
 
     def _toggle_faces(self, enabled: bool) -> None:
         if enabled and not self._faces_available:
