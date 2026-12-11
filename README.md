@@ -34,6 +34,7 @@ Tested against a physical Cozmo (firmware **DEV 2458**, serial 211834892):
 
 - **Real-time web panel** — pure WebSocket, no reloads or polling: live camera, status, battery, telemetry and log.
 - **Full robot control** — hold-to-move D-pad + keyboard (WASD/arrows), lift and head **absolute position** sliders, RGB backpack lights, **animation picker with all 993 clips**, TTS, photos.
+- **Go to pose 🧭** — firmware path following to a pose (X/Y in mm + optional heading) from pycozmo's streamed pose: 📍 marks the current pose as "home", 🏠 returns to it, with a live x/y/angle telemetry chip. Safety: max 800 mm per hop, cancelled on cliff/pick-up. Verified live: 300 mm out and back with 3 mm / 1 mm pose error.
 - **Reacts to the physical world 🤖** — pick-up/drop reactions, **edge detection that stops and backs up**, charger detection (sleeps while charging, wakes when removed), upside-down complaints, cube carrying.
 - **Petting 🐾** — the backpack touch sensor (hardware v1.5+) detects strokes: pink lights, a wiggle and a happy phrase.
 - **Live telemetry** — head angle, lift height, battery, charging, in-the-air, cube and orientation shown as chips in the UI.
@@ -74,7 +75,7 @@ Browser ←—WebSocket—→ FastAPI (Hub, asyncio)
 
 | Module | Responsibility |
 |---|---|
-| `companion/robot.py` | Thread-safe pycozmo wrapper: serialized actions, real head/lift positions, lights, telemetry, event bridge, battery saver |
+| `companion/robot.py` | Thread-safe pycozmo wrapper: serialized actions, real head/lift positions, lights, telemetry (incl. streamed pose), event bridge, battery saver, `go_to_pose` navigation |
 | `companion/server.py` | FastAPI + WebSocket hub; camera (5 fps) and status (2 s) loops; physical-event reactions; narration |
 | `companion/emotions.py` | Emotional state with `on_change` callback; ES/EN LLM prompt modifiers |
 | `companion/llm.py` | Ollama `/api/chat` client with real history + personalities |
@@ -529,7 +530,8 @@ cozmo-companion/
 - **No TTS** in pycozmo (only `play_audio`); Cozmo Companion provides offline TTS.
 - **`AnimFaceAnimation` triggers are not implemented** (TODO in pycozmo), so many named firmware face expressions cannot be replayed.
 - **Lift unit quirk**: firmware 2458 reports the lift *angle in radians* under the `lift_height_mm` field. The wrapper auto-detects and converts to 0–100 %.
-- **No navigation to the charger**, but charger presence and charging state **are** detected.
+- **No navigation to the charger**, but charger presence and charging state **are** detected. Pose coordinates use the frame origin set at connect/put-down — they reset when Cozmo is picked up and put down, so marked "home" poses are session-relative.
+- **Animation audio is dropped by pycozmo** (`anim.py` has a `# TODO` for `AnimRobotAudio` keyframes), so played clips are silent apart from the motor/head motion sounds.
 - The backpack touch sensor only exists on hardware v1.5+ and its calibration is experimental.
 - Base Haar face detection has no names; `companion/faces.py` adds local LBPH named recognition (`cv2.face`, from the opencv-contrib package in `requirements.txt`) with explicit enrollment only.
 
@@ -548,7 +550,8 @@ cozmo-companion/
 - [x] ~~Procedural OLED faces driven by emotion~~ — 14 expressions drawn with PIL in `companion/face.py`; an emotion change repaints lights + eyes instantly (`server._on_emotion_change`)
 - [x] ~~Interactive LightCube lights + tap~~ — BLE connect, `set_cube_lights` and tap events (`robot.connect_cube` / `wait_cube_tap`, Quick Tap game)
 - [ ] LightCube battery / accelerometer readings (the accel stream is enabled over BLE, but pycozmo exposes no cube battery and the app does not surface accel values yet)
-- [ ] `go_to_pose` ("go home") and position map
+- [x] ~~`go_to_pose` ("go home")~~ — firmware path segments via pycozmo (`Robot.go_to_pose`, 800 mm safety cap per hop), 📍 mark pose / 🏠 return in the Movement card, live pose chip (x/y/°)
+- [ ] Visual position map / trail plot (pose telemetry is streamed; no map is drawn yet)
 - [ ] Animation audio playback (pycozmo currently ignores `AnimRobotAudio`)
 - [x] ~~Generic object detection (YOLO/DNN)~~ — on-demand YOLOv8 ONNX through OpenCV DNN (`companion/perception.py` `ObjectDetector`, 🔎 button in the camera card); model downloaded by the installer, never bundled
 - [x] ~~Named face recognition~~ — local LBPH (`companion/faces.py`, `cv2.face` from the opencv-contrib build in `requirements.txt`); explicit enrollment only, samples in `data/faces/`, nothing leaves the PC

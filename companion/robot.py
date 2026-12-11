@@ -25,15 +25,25 @@ log = logging.getLogger("companion.robot")
 
 try:
     import pycozmo
+    from pycozmo import util as _cozmo_util
 
     HAS_PYCOZMO = True
 except ImportError:
     pycozmo = None  # type: ignore
+    _cozmo_util = None  # type: ignore
     HAS_PYCOZMO = False
 
 # Calibrated in Cozmo Voice Commands: at wheel speed 100 Cozmo turns ~130 deg/s.
 TURN_DEG_PER_SEC = 130.0
 MAX_DRIVE_DURATION = 3.0
+# Safety cap for firmware go_to_pose: never command a pose further than this
+# from the current one (table-edge protection; the panel can chain hops).
+GOTO_MAX_DISTANCE_MM = 800.0
+
+
+def wrap_degrees(angle_deg: float) -> float:
+    """Normalize an angle in degrees to [-180, 180)."""
+    return (float(angle_deg) + 180.0) % 360.0 - 180.0
 SPEAK_SECS_PER_CHAR = 0.08
 
 # Cozmo's speaker volume (0..65535). SAPI TTS tends to be quiet at the default.
@@ -636,6 +646,92 @@ class Robot:
         left = speed if degrees > 0 else -speed
         self.drive(left, -left, duration)
         time.sleep(duration + 0.05)
+
+    @staticmethod
+    def _pose_snapshot(client) -> dict:
+        """Current pycozmo pose (mm/degrees) as plain dict, {} if unknown."""
+        try:
+            pose = getattr(client, "pose", None)
+            if pose is None:
+                return {}
+            return {
+                "x": round(float(pose.position.x), 1),
+                "y": round(float(pose.position.y), 1),
+                "angle_deg": round(float(pose.rotation.angle_z.degrees), 1),
+                "origin_id": int(getattr(pose, "origin_id", 0) or 0),
+                "frame_id": int(getattr(client, "pose_frame_id", 0) or 0),
+            }
+        except Exception:  # noqa: BLE001
+            return {}
+
+    def go_to_pose(self, x_mm: float, y_mm: float, angle_deg: Optional[float] = None) -> bool:
+        """Drive to an absolute pose (mm, world frame) via firmware path seg.
+
+        pycozmo's ``go_to_pose`` appends a straight-line segment plus a final
+        point turn and executes the path at 100 mm/s. The target must be
+        within ``GOTO_MAX_DISTANCE_MM`` of the current pose (table-edge
+        safety); pass ``angle_deg=None`` to keep the current heading.
+        Blocks (robot thread) until pycozmo reports the path started.
+        """
+        if _cozmo_util is None:
+            raise RuntimeError("pycozmo no disponible")
+        client = self._get_client()
+        current = self._fresh_pose(client)
+        if not current or not current.get("fresh"):
+            raise RuntimeError(
+                "Sin pose fresca del robot todavía (espera a los primeros paquetes RobotState)"
+            )
+        tx, ty = float(x_mm), float(y_mm)
+        distance = ((tx - current["x"]) ** 2 + (ty - current["y"]) ** 2) ** 0.5
+        if distance > GOTO_MAX_DISTANCE_MM:
+            raise ValueError(
+                f"Destino a {distance:.0f} mm: supera el máximo de "
+                f"{GOTO_MAX_DISTANCE_MM:.0f} mm por seguridad"
+            )
+        final_angle = current["angle_deg"] if angle_deg is None else wrap_degrees(float(angle_deg))
+        target = _cozmo_util.Pose(
+            tx, ty, 0.0, angle_z=_cozmo_util.Angle(degrees=final_angle)
+        )
+        client.go_to_pose(target)
+        return True
+
+    def _current_pose(self, client) -> dict:
+        """Pose snapshot enriched with heartbeat-based freshness.
+
+        ``client.pose_frame_id`` stays 0 on firmware 2458 (verified live), so
+        freshness must come from our own heartbeat (RobotState packets and
+        camera frames via poll_heartbeat), never from that counter.
+        """
+        pose = self._pose_snapshot(client)
+        if pose:
+            age = self.heartbeat_age()
+            pose["fresh"] = bool(age is not None and age <= HEARTBEAT_TIMEOUT_SECS)
+        return pose
+
+    def _fresh_pose(self, client) -> dict:
+        """Current pose, probing the link once if the heartbeat went stale
+        (animation stream idle-off can freeze pose updates while idle)."""
+        pose = self._current_pose(client)
+        if pose and pose.get("fresh"):
+            return pose
+        try:
+            self.probe_link()
+        except Exception:  # noqa: BLE001
+            pass
+        self.poll_heartbeat()
+        return self._current_pose(client)
+
+    def go_relative(self, dx_mm: float, dy_mm: float, angle_deg: Optional[float] = None) -> bool:
+        """Drive by a world-frame delta from the current pose (see go_to_pose)."""
+        client = self._get_client()
+        current = self._fresh_pose(client)
+        if not current or not current.get("fresh"):
+            raise RuntimeError(
+                "Sin pose fresca del robot todavía (espera a los primeros paquetes RobotState)"
+            )
+        return self.go_to_pose(
+            current["x"] + float(dx_mm), current["y"] + float(dy_mm), angle_deg=angle_deg
+        )
 
     def move_lift(self, value: float) -> None:
         """Move lift to an absolute position, 0.0 (down) to 1.0 (up)."""
@@ -1409,6 +1505,7 @@ class Robot:
             orientation_name = getattr(orientation, "name", "") if orientation else ""
             lift_ratio, lift_mm = self._lift_position()
             return {
+                "pose": self._current_pose(client),
                 "head_deg": round(client.head_angle.degrees, 1),
                 "lift": round(lift_ratio, 2),
                 "lift_mm": lift_mm,

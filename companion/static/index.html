@@ -86,6 +86,15 @@
       </label>
     </div>
     <div class="telemetry" id="telemetry"></div>
+    <div class="pose-row" data-help="pose_goto">
+      <span data-i18n="pose_label">Pose</span>
+      <input type="number" id="pose-x" class="pose-input" step="50" placeholder="X mm" disabled>
+      <input type="number" id="pose-y" class="pose-input" step="50" placeholder="Y mm" disabled>
+      <input type="number" id="pose-angle" class="pose-input pose-angle" step="15" placeholder="°" disabled>
+      <button class="btn btn-small" id="btn-mark-pose" disabled data-i18n-title="mark_pose_title" title="Fijar la pose actual como casa">📍</button>
+      <button class="btn btn-small" id="btn-go-to-pose" disabled data-i18n-title="goto_pose_title" title="Ir a la pose X/Y">➡</button>
+      <button class="btn btn-small btn-ghost" id="btn-go-home" disabled data-i18n-title="go_home_title" title="Volver a la pose marcada">🏠</button>
+    </div>
     <div class="anim-row">
       <select id="anim-select" class="select anim-select" disabled data-help="anim_select">
         <option value="">—</option>

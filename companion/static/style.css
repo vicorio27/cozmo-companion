@@ -378,6 +378,13 @@ body {
   color: var(--text-dim);
   white-space: nowrap;
 }
+.pose-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.pose-input {
+  width: 78px; padding: 5px 7px; border-radius: 6px;
+  background: var(--bg-input); border: 1px solid var(--border);
+  color: var(--text); font-size: 0.85rem;
+}
+.pose-input.pose-angle { width: 56px; }
 .chip.on { border-color: var(--ok); color: var(--ok); }
 .chip.warn { border-color: var(--warn); color: var(--warn); }
 .anim-row { display: flex; gap: 8px; align-items: center; }

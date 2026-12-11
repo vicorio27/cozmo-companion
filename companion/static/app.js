@@ -53,6 +53,7 @@ const I18N = {
     anim_group_face: "👁️ Ojos / cara", anim_group_all: "Todas las animaciones",
     face_label: "Ojos", face_title: "Expresión de ojos (el color azul es fijo del panel)",
     tele_charging: "Cargando", tele_picked: "En el aire", tele_cube: "Con cubo",
+    pose_label: "Pose", mark_pose_title: "Fijar la pose actual como casa (📍)", goto_pose_title: "Ir a la pose X/Y (mm)", go_home_title: "Volver a la pose marcada (🏠)",
     tele_cliff: "Borde", tele_tilted: "Del revés",
     model_label: "🧠 Modelo de IA", model_title: "Modelo de IA (Ollama)",
     model_refresh: "Recargar modelos",
@@ -116,6 +117,7 @@ const I18N = {
     anim_group_face: "👁️ Eyes / face", anim_group_all: "All animations",
     face_label: "Eyes", face_title: "Eye expression (the blue panel color is fixed)",
     tele_charging: "Charging", tele_picked: "In the air", tele_cube: "Holding cube",
+    pose_label: "Pose", mark_pose_title: "Mark the current pose as home (📍)", goto_pose_title: "Go to pose X/Y (mm)", go_home_title: "Return to the marked pose (🏠)",
     tele_cliff: "Edge", tele_tilted: "Upside down",
     model_label: "🧠 AI model", model_title: "AI model (Ollama)",
     model_refresh: "Reload models",
@@ -168,6 +170,7 @@ const HELP_TEXTS = {
     learn_face: "Abre el registro guiado de tu cara: Cozmo te pide poses (sonrisa, giros…) para reconocerte otro día por tu nombre.",
     known_faces: "Personas que Cozmo ya conoce. Elige una para gestionarla (por ejemplo olvidarla con la papelera).",
     forget_face: "Borra la cara seleccionada y todo su recuerdo (nombre, tono y temas). No se puede deshacer.",
+    pose_goto: "Ir a una pose (X/Y en mm del sistema de pose de Cozmo, ángulo opcional en °). 📍 fija la pose actual como «casa» y 🏠 vuelve a ella. Por seguridad no acepta destinos a más de 80 cm de la pose actual, y cancela si detecta borde o si lo levantan. El firmware conduce en línea recta: mantén siempre al robot lejos del borde de la mesa.",
     dpad: "Conducir: mantén pulsada una flecha (o WASD/flechas del teclado) para avanzar o girar; el botón ■ para. Soltarlo = parar.",
     lift: "Sube o baja el brazo de Cozmo (posición real, 32–92 mm). Útil para recoger cubos o despertarlo.",
     head: "Mueve la cabeza arriba/abajo (posición real en grados). También se mueve sola al buscar caras.",
@@ -221,6 +224,7 @@ const HELP_TEXTS = {
     learn_face: "Starts guided face enrollment: Cozmo asks for poses (smile, turns…) so he can recognize you by name another day.",
     known_faces: "People Cozmo already knows. Pick one to manage it (for example forget it with the trash button).",
     forget_face: "Deletes the selected face and everything remembered about that person (name, tone, topics). Cannot be undone.",
+    pose_goto: "Go to a pose (X/Y in mm of Cozmo's pose frame, optional angle in °). 📍 marks the current pose as “home” and 🏠 returns to it. For safety it refuses targets more than 80 cm from the current pose, and cancels on a cliff edge or pick-up. The firmware drives in a straight line: always keep the robot away from the table edge.",
     dpad: "Drive: hold an arrow (or WASD/arrow keys) to move or turn; the ■ button stops. Releasing = stop.",
     lift: "Raises or lowers Cozmo's lift (real position, 32–92 mm). Handy to pick up cubes or wake him.",
     head: "Tilts the head up/down (real position in degrees). It also moves on its own when searching for faces.",
@@ -265,8 +269,8 @@ const HELP_TEXTS = {
   },
 };
 const HELP_TITLES = {
-  es: { dpad: "Cruceta de conducción", emotions: "Emociones", lights: "Luces traseras", cmd_chips: "Chips de comandos", conv_mode: "Modo de conversación", known_faces: "Caras conocidas", insult_dict: "Palabras que Cozmo reconoce" },
-  en: { dpad: "Drive D-pad", emotions: "Emotions", lights: "Backpack lights", cmd_chips: "Command chips", conv_mode: "Conversation mode", known_faces: "Known faces", insult_dict: "Words Cozmo recognizes" },
+  es: { dpad: "Cruceta de conducción", emotions: "Emociones", lights: "Luces traseras", cmd_chips: "Chips de comandos", conv_mode: "Modo de conversación", known_faces: "Caras conocidas", insult_dict: "Palabras que Cozmo reconoce", pose_goto: "Ir a una pose (📍/➡/🏠)" },
+  en: { dpad: "Drive D-pad", emotions: "Emotions", lights: "Backpack lights", cmd_chips: "Command chips", conv_mode: "Conversation mode", known_faces: "Known faces", insult_dict: "Words Cozmo recognizes", pose_goto: "Go to pose (📍/➡/🏠)" },
 };
 let helpOpenBtn = null;
 let helpOpenEl = null;
@@ -775,6 +779,8 @@ function renderTelemetry(tel) {
   if (tel.cliff) chips.push(`<span class="chip warn">⚠️ ${t("tele_cliff")}</span>`);
   if (tel.orientation && tel.orientation !== "ON_THREADS")
     chips.push(`<span class="chip warn">🙃 ${t("tele_tilted")}</span>`);
+  if (tel.pose && tel.pose.fresh)
+    chips.push(`<span class="chip">📍 ${Math.round(tel.pose.x)}, ${Math.round(tel.pose.y)} · ${Math.round(tel.pose.angle_deg)}°</span>`);
   box.innerHTML = chips.join("");
 
   // Keep sliders in sync with the real position unless the user is dragging.
@@ -896,8 +902,10 @@ function updateConnUI() {
 function enableControls(on) {
   ["btn-camera", "btn-photo", "btn-record", "btn-faces", "btn-objects", "btn-learn-face", "btn-dance", "btn-look", "btn-stop",
    "btn-cube-search", "btn-cube-approach", "btn-cube-push", "btn-cube-pickup", "btn-cube-play", "btn-cube-game",
-   "slider-lift", "slider-head", "color-picker"].forEach((id) => { $(id).disabled = !on; });
+   "slider-lift", "slider-head", "color-picker",
+   "pose-x", "pose-y", "pose-angle", "btn-mark-pose", "btn-go-to-pose", "btn-go-home"].forEach((id) => { $(id).disabled = !on; });
   $("btn-forget-face").disabled = !on || !$("known-face-select").value;
+  $("btn-go-home").disabled = !on || !state.marked_pose;
   document.querySelectorAll(".dpad-btn").forEach((b) => { b.disabled = !on; });
   document.querySelectorAll(".swatch").forEach((s) => s.classList.toggle("disabled", !on));
 }
@@ -1191,6 +1199,19 @@ $("btn-photo").addEventListener("click", () => send({ action: "photo" }));
 $("btn-record").addEventListener("click", () => send({ action: "record", enabled: !state.recording }));
 $("btn-faces").addEventListener("click", () => send({ action: "faces", enabled: !state.faces_enabled }));
 $("btn-objects").addEventListener("click", () => send({ action: "detect_objects" }));
+$("btn-mark-pose").addEventListener("click", () => send({ action: "mark_pose" }));
+$("btn-go-to-pose").addEventListener("click", () => {
+  const x = parseFloat($("pose-x").value), y = parseFloat($("pose-y").value);
+  if (Number.isNaN(x) || Number.isNaN(y)) {
+    log(lang === "es"
+      ? "🧭 Escribe X e Y en mm (la pose actual se ve en el chip 📍 de telemetría)."
+      : "🧭 Enter X and Y in mm (current pose is in the 📍 telemetry chip).", "warn");
+    return;
+  }
+  const a = parseFloat($("pose-angle").value);
+  send({ action: "go_to_pose", x, y, angle: Number.isNaN(a) ? null : a });
+});
+$("btn-go-home").addEventListener("click", () => send({ action: "go_home" }));
 $("btn-learn-face").addEventListener("click", () => {
   const name = prompt(lang === "es" ? "¿Cómo te llamas? (para aprender tu cara)" : "What's your name? (to learn your face)");
   if (name && name.trim()) send({ action: "learn_face", name: name.trim() });

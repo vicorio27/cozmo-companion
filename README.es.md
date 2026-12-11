@@ -31,6 +31,7 @@ Probado contra un Cozmo físico (firmware **DEV 2458**, serial 211834892):
 
 - **Panel web en tiempo real** — WebSocket puro, sin recargas ni polling: cámara en vivo, estado, batería, telemetría y log.
 - **Control total del robot** — D-pad con hold-to-move + teclado (WASD/flechas), sliders de **posición real** de brazo y cabeza, luces RGB, **selector con las 993 animaciones**, TTS y fotos.
+- **Ir a una pose 🧭** — navegación por segmentos del firmware hasta una pose (X/Y en mm + rumbo opcional) usando la pose que streamea pycozmo: 📍 fija la pose actual como «casa», 🏠 vuelve a ella, con chip de telemetría x/y/ángulo en vivo. Seguridad: máximo 800 mm por salto, se cancela con borde/levantado. Verificado en vivo: 300 mm de ida y vuelta con errores de pose de 3 mm / 1 mm.
 - **Reactivo al mundo físico 🤖** — reacciona a que lo levantes/dejes, **detecta bordes y frena/retrocede**, detecta el cargador (se duerme al cargar, despierta al quitarlo), protesta si está del revés y reacciona al cubo.
 - **Caricias 🐾** — el sensor táctil del lomo (hardware v1.5+) detecta cuando lo acaricias: luces rosas, meneo y frase de gusto.
 - **Telemetría en vivo** — ángulo de cabeza, altura del brazo, batería, cargando, en el aire, cubo y orientación, como chips en la UI.
@@ -71,7 +72,7 @@ Navegador ←—WebSocket—→ FastAPI (Hub, asyncio)
 
 | Módulo | Responsabilidad |
 |---|---|
-| `companion/robot.py` | Wrapper thread-safe de pycozmo: acciones serializadas, posiciones reales de cabeza/brazo, luces, telemetría, puente de eventos y ahorro de batería |
+| `companion/robot.py` | Wrapper thread-safe de pycozmo: acciones serializadas, posiciones reales de cabeza/brazo, luces, telemetría (incl. pose en vivo), puente de eventos, ahorro de batería y navegación `go_to_pose` |
 | `companion/server.py` | FastAPI + WebSocket hub; loops de cámara (5 fps) y estado (2 s); reacciones a eventos físicos; narración |
 | `companion/emotions.py` | Estado emocional con callback `on_change`; modificadores de prompt ES/EN |
 | `companion/llm.py` | Cliente Ollama `/api/chat` con historial real + personalidades |
@@ -526,7 +527,8 @@ cozmo-companion/
 - **No tiene TTS** (solo `play_audio`); Cozmo Companion aporta el TTS offline.
 - **Los triggers `AnimFaceAnimation` no están implementados** (TODO en pycozmo), así que muchas expresiones faciales con nombre del firmware no se pueden reproducir.
 - **Unidades del brazo**: el firmware 2458 reporta el *ángulo en radianes* en el campo `lift_height_mm`. El wrapper lo detecta y convierte a 0–100 %.
-- **No hay navegación al cargador**, pero **sí** se detecta si está encima y si está cargando.
+- **No hay navegación al cargador**, pero **sí** se detecta si está encima y si está cargando. Las coordenadas de pose usan el origen fijado al conectar/dejar al robot en el suelo: se reinician al levantarlo y volver a apoyarlo, así que las poses «casa» marcadas valen por sesión.
+- **pycozmo descarta el audio de las animaciones** (`anim.py` tiene un `# TODO` para los keyframes `AnimRobotAudio`), así que los clips suenan solo por el movimiento de motores/cabeza.
 - El sensor táctil del lomo solo existe en hardware v1.5+ y su calibración es experimental.
 - La detección Haar base no incluye nombres; `companion/faces.py` añade reconocimiento nominal LBPH local (`cv2.face`, del paquete opencv-contrib de `requirements.txt`) solo con registro explícito.
 
@@ -545,7 +547,8 @@ cozmo-companion/
 - [x] ~~Caras procedurales en el OLED según la emoción~~ — 14 expresiones dibujadas con PIL en `companion/face.py`; un cambio de emoción repinta luces + ojos al instante (`server._on_emotion_change`)
 - [x] ~~Cubo LightCube interactivo: luces y toques~~ — conexión BLE, `set_cube_lights` y eventos de toque (`robot.connect_cube` / `wait_cube_tap`, juego Quick Tap)
 - [ ] Batería / lecturas del acelerómetro del LightCube (el stream de acelerómetro se activa por BLE, pero pycozmo no expone batería del cubo y la app aún no muestra los valores)
-- [ ] `go_to_pose` ("vuelve a casa") y mapa de posición
+- [x] ~~`go_to_pose` ("vuelve a casa")~~ — segmentos de ruta del firmware vía pycozmo (`Robot.go_to_pose`, tope de seguridad de 800 mm por salto), 📍 marcar pose / 🏠 volver en la tarjeta de Movimiento, chip de pose en vivo (x/y/°)
+- [ ] Mapa visual de posición / rastro (la telemetría de pose ya llega en vivo; falta dibujar el mapa)
 - [ ] Reproducir el audio de las animaciones (pycozmo ignora `AnimRobotAudio`)
 - [x] ~~Detección de objetos genérica (YOLO/DNN)~~ — YOLOv8 ONNX bajo demanda vía OpenCV DNN (`ObjectDetector` en `companion/perception.py`, botón 🔎 en la tarjeta de cámara); el instalador descarga el modelo, nunca va empaquetado
 - [x] ~~Reconocimiento de caras con nombres~~ — LBPH local (`companion/faces.py`, `cv2.face` del paquete opencv-contrib de `requirements.txt`); solo con registro explícito, muestras en `data/faces/`, nada sale del PC

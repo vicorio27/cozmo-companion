@@ -359,6 +359,7 @@ class Hub:
         self._yolo_model_path = config.yolo_model
         self._objects_available = objects_available(config.yolo_model)
         self._object_detector: Optional[ObjectDetector] = None
+        self._marked_pose: Optional[dict] = None
 
         # Per-person face memory (local LBPH enrollment/recognition).
         try:
@@ -537,6 +538,7 @@ class Hub:
             ),
             "objects_available": self._objects_available,
             "yolo_model": self._yolo_model_path.name if self._yolo_model_path else None,
+            "marked_pose": self._marked_pose,
             "known_faces": self.memory.people(),
             "current_person": self._current_person_id,
             "wake_mode": self.wake_mode,
@@ -2259,6 +2261,12 @@ class Hub:
             self._toggle_faces(bool(msg.get("enabled", True)))
         elif action == "detect_objects":
             asyncio.create_task(self._detect_objects())
+        elif action == "mark_pose":
+            await self._mark_pose()
+        elif action == "go_to_pose":
+            asyncio.create_task(self._go_to_pose(msg.get("x"), msg.get("y"), msg.get("angle")))
+        elif action == "go_home":
+            asyncio.create_task(self._go_home())
         elif action == "cube_game":
             asyncio.create_task(self._cube_game_quicktap())
         elif action in ("cube_search", "cube_approach", "cube_push", "cube_pickup", "cube_play"):
@@ -2523,6 +2531,93 @@ class Hub:
             "message": self.t("wake_on") if enabled else self.t("wake_off"),
         })
         self.broadcast_ts(self.status())
+
+    async def _mark_pose(self) -> None:
+        """Remember the current pose as the return-home target."""
+        es = self.lang == "es"
+        pose = (self.robot.telemetry() or {}).get("pose") or {}
+        if not self.robot.connected or not pose:
+            await self.log_to_ui(
+                "📍 Sin pose todavía: conecta el robot y espera unos segundos."
+                if es else "📍 No pose yet: connect the robot and wait a few seconds.",
+                "warn",
+            )
+            return
+        self._marked_pose = dict(pose)
+        await self.log_to_ui(
+            f"📍 Casa fijada: x={pose['x']:.0f} y={pose['y']:.0f} · {pose['angle_deg']:.0f}°"
+            if es else
+            f"📍 Home marked: x={pose['x']:.0f} y={pose['y']:.0f} · {pose['angle_deg']:.0f}°",
+            "ok",
+        )
+        await self.broadcast(self.status())
+
+    async def _go_home(self) -> None:
+        if not self._marked_pose:
+            await self.log_to_ui(
+                "🏠 Sin pose marcada: pulsa 📍 primero para fijar la casa."
+                if self.lang == "es" else "🏠 No marked pose: press 📍 first to mark home.",
+                "warn",
+            )
+            return
+        marked = self._marked_pose
+        await self._go_to_pose(marked.get("x"), marked.get("y"), marked.get("angle_deg"))
+
+    async def _go_to_pose(self, x, y, angle) -> None:
+        """Command a firmware go_to_pose with safety checks (see robot.py)."""
+        es = self.lang == "es"
+        if not self.robot.connected:
+            await self.log_to_ui(
+                "🧭 Robot no conectado." if es else "🧭 Robot not connected.", "warn"
+            )
+            return
+        try:
+            tx, ty = float(x), float(y)
+            tangle = None if angle in (None, "") else float(angle)
+        except (TypeError, ValueError):
+            await self.log_to_ui(
+                "🧭 Coordenadas inválidas (X/Y en mm)." if es else "🧭 Invalid coordinates (X/Y in mm).",
+                "warn",
+            )
+            return
+        telemetry = self.robot.telemetry() or {}
+        pose = telemetry.get("pose") or {}
+        if not pose:
+            await self.log_to_ui(
+                "🧭 Sin pose todavía: espera unos segundos tras conectar."
+                if es else "🧭 No pose yet: wait a few seconds after connecting.",
+                "warn",
+            )
+            return
+        if telemetry.get("cliff") or telemetry.get("picked_up"):
+            await self.log_to_ui(
+                "🧭 Cancelado: borde detectado o robot en el aire."
+                if es else "🧭 Cancelled: cliff detected or robot picked up.",
+                "error",
+            )
+            return
+        line = f"🧭 Voy a ({tx:.0f}, {ty:.0f})" if es else f"🧭 Going to ({tx:.0f}, {ty:.0f})"
+        await self.log_to_ui(line, "info")
+        if self._narrate:
+            self._speak_async(line)
+        r = self.robot
+        loop = asyncio.get_running_loop()
+        try:
+            await loop.run_in_executor(
+                None, lambda: r.submit(r.go_to_pose, tx, ty, tangle).result(timeout=30)
+            )
+        except Exception as e:  # noqa: BLE001
+            log.warning("go_to_pose failed: %s", e)
+            await self.log_to_ui(
+                f"🧭 go_to_pose falló: {e}" if es else f"🧭 go_to_pose failed: {e}", "error"
+            )
+            return
+        await self.log_to_ui(
+            "🧭 Orden enviada: Cozmo va a la pose (según distancia, unos segundos)."
+            if es else "🧭 Command sent: Cozmo is heading to the pose (a few seconds depending on distance).",
+            "ok",
+        )
+        await self.broadcast(self.status())
 
     async def _detect_objects(self) -> None:
         """Run YOLO once over the latest camera frame and report what it sees."""
