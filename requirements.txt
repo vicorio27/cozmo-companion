@@ -7,8 +7,11 @@ uvicorn[standard]>=0.23.0
 
 # Camera frames + video + face detection
 Pillow>=10.0.0
-# OpenCV 4.x: la 5.0 eliminó CascadeClassifier y los cascades Haar
-opencv-python-headless>=4.8,<5
+# OpenCV 4.x contrib headless: Haar cascades (CascadeClassifier, perception)
+# + cv2.face LBPH named recognition (faces). OpenCV 5.x removed BOTH, so pin
+# <5. Do NOT install plain opencv-python alongside: both packages ship cv2 and
+# clash in site-packages (a 5.x install shadows the 4.x contrib one).
+opencv-contrib-python-headless>=4.8,<5
 
 # Offline voice recognition (optional — app works without it)
 vosk>=0.3.45

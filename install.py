@@ -69,9 +69,17 @@ def venv_python() -> Path:
 
 
 def port_busy(port: int) -> bool:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.settimeout(0.6)
-        return sock.connect_ex(("127.0.0.1", port)) == 0
+    # Check both families: Docker/WSL may own IPv6 ::1:port while IPv4 is
+    # free, which still breaks `localhost:port` users (matches run.py).
+    for family, address in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+        try:
+            with socket.socket(family, socket.SOCK_STREAM) as sock:
+                sock.settimeout(0.6)
+                if sock.connect_ex((address, port)) == 0:
+                    return True
+        except OSError:
+            continue
+    return False
 
 
 VOSK_MODELS = {
@@ -360,6 +368,9 @@ def main(argv=None) -> int:
         say("✔️ Entorno virtual ya existe.", "✔️ Virtual environment already exists.")
 
     say("📦 Instalando dependencias (requirements.txt)…", "📦 Installing dependencies (requirements.txt)…")
+    # Plain opencv-python (esp. 5.x) and the contrib build in requirements
+    # both ship cv2 and clash; remove the plain ones so contrib 4.x is sole.
+    run([str(venv_py), "-m", "pip", "uninstall", "-y", "opencv-python", "opencv-python-headless"], check=False)
     run([str(venv_py), "-m", "pip", "install", "--upgrade", "pip"])
     result = run([str(venv_py), "-m", "pip", "install", "-r", str(ROOT / "requirements.txt")], check=False)
     if result.returncode != 0:

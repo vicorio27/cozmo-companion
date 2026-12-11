@@ -27,7 +27,8 @@ FaceBox = Tuple[int, int, int, int]
 
 def faces_available() -> bool:
     """True if OpenCV and a Haar cascade are usable."""
-    if not HAS_CV2:
+    if not HAS_CV2 or not hasattr(cv2, "CascadeClassifier"):
+        # OpenCV 5.x dropped CascadeClassifier; requirements pins contrib 4.x.
         return False
     try:
         cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
@@ -46,8 +47,11 @@ class FaceDetector:
         min_neighbors: int = 5,
         min_size: Tuple[int, int] = (30, 30),
     ) -> None:
-        if not HAS_CV2:
-            raise RuntimeError("opencv no está instalado (pip install opencv-python-headless)")
+        if not HAS_CV2 or not hasattr(cv2, "CascadeClassifier"):
+            raise RuntimeError(
+                "opencv 4.x contrib no disponible (CascadeClassifier ausente; "
+                "pip install -r requirements.txt — no opencv-python 5.x)"
+            )
         cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
         self._cascade = cv2.CascadeClassifier(cascade_path)
         if self._cascade.empty():

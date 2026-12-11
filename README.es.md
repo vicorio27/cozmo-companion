@@ -93,7 +93,7 @@ Navegador ←—WebSocket—→ FastAPI (Hub, asyncio)
 2. **Npcap no es necesario.** pycozmo habla UDP directo con `172.31.1.1:5551`; Npcap solo hace falta para las herramientas opcionales de captura (`pycozmo_dump.py`) y depuración pcap.
 3. **Opcional — IA:** [Ollama](https://ollama.com) + `ollama pull phi3`.
 4. **Opcional — voz de entrada:** micrófono + modelo Vosk (ver abajo).
-5. **Opcional — visión:** `opencv-python-headless<5` (ya en requirements) para detección de caras y video MP4.
+5. **Opcional — visión:** `opencv-contrib-python-headless<5` (ya en requirements) para detección Haar, caras con nombre LBPH (`cv2.face`) y video MP4. **No** instales además `opencv-python` 5.x: ambos traen `cv2` y la build 5.x sombrea a la 4.x, eliminando en silencio Haar + LBPH.
 6. **Animaciones:** ejecuta `pycozmo_resources.py download` una vez (993 clips, varios cientos de MB, extraídos en `~/pycozmo/assets`).
 7. **Voz de Cozmo (TTS):** funciona sin dependencias en Windows (SAPI), Linux (espeak) y macOS (`say`). `pip install pyttsx3` añade un motor portátil de respaldo. Volumen con `COZMO_VOLUME` (0–65535).
 
@@ -108,7 +108,7 @@ python run.py
 ```
 
 > **🌐 URL del panel web: [`http://127.0.0.1:8000/`](http://127.0.0.1:8000/)**
-> `run.py` la abre automáticamente en el navegador (omítelo con `--no-browser`). Cámbiala con `--port 9000` → `http://127.0.0.1:9000/`, o con `--host 0.0.0.0` para abrirla desde el móvil/otro equipo en `http://<IP-de-este-PC>:8000/`. Las variables `COZMO_HOST` / `COZMO_PORT` hacen lo mismo. Si la página no carga, revisa que nadie más use el puerto 8000 (`netstat -ano | findstr :8000` en Windows).
+> `run.py` la abre automáticamente en el navegador (omítelo con `--no-browser`). Cámbiala con `--port 9000` → `http://127.0.0.1:9000/`, o con `--host 0.0.0.0` para abrirla desde el móvil/otro equipo en `http://<IP-de-este-PC>:8000/`. Las variables `COZMO_HOST` / `COZMO_PORT` hacen lo mismo. Si la página no carga, revisa que nadie más use el puerto 8000 (`netstat -ano | findstr :8000` en Windows). Si el 8000 está ocupado (lo habitual es Docker/WSL escuchando en IPv6 `::1`), `run.py` ahora avisa y arranca automáticamente en el siguiente puerto libre, imprimiendo la URL real.
 
 ### 🖱️ Lo más fácil: instalador de un clic
 
@@ -411,7 +411,7 @@ python tools/acid_benchmark.py --models qwen3.5:0.8B lfm2-1.2b qwen3.5:4b
 4. A partir de ahí, el escaneo y la vista de caras en vivo te saludan **por tu nombre**, variando la frase cada vez (nunca la misma dos veces seguidas) y continúan desde el último tono: a los amigos, cumplido + *«la última vez me hablaste de X… ¿cómo va eso?»*; a los rivales (insultos), respuesta mordaz de continuación. Cada charla contigo actualiza el tono/tema guardado en SQLite.
 5. Olvida a una persona con 🗑️ junto a su nombre, o bórralo todo con **Borrar memoria** (también borra las muestras). El registro siempre es explícito; nada se sube a ningún servidor. El botón 🎓 sigue haciendo una captura frontal rápida sin el tour de poses.
 
-Requiere `opencv-contrib` (módulo LBPH `cv2.face`). Sin él, los controles 🎓 quedan ocultos y todo lo demás sigue funcionando.
+Usa `cv2.face` (LBPH), que trae el paquete `opencv-contrib-python-headless<5` de `requirements.txt`. Si un `opencv-python` 5.x suelto lo sombrea, los controles 🎓 quedan ocultos y todo lo demás sigue funcionando: desinstala el paquete 5.x (`pip uninstall opencv-python`) y reinstala los requirements.
 
 ## 🔋 Cuidado de la batería
 
@@ -461,12 +461,14 @@ Los números también valen como palabra: *"avanza dos"*, *"gira tres"*. Si el t
 cozmo-companion/
 ├── run.py                  # lanzador CLI
 ├── requirements.txt
+├── requirements-dev.txt    # dependencias solo para tests (pytest/httpx) — la suite no necesita robot/Ollama/micro
 ├── README.md               # English
 ├── README.es.md            # Español
 ├── photos/                 # fotos capturadas (git-ignored)
 ├── recordings/             # videos grabados (git-ignored)
 ├── models/                 # modelos Vosk opcionales (git-ignored)
 ├── data/                   # memoria SQLite + caché TTS (git-ignored)
+├── tests/                  # comandos, emociones/insultos, fallback de puerto, visión, smoke del servidor
 └── companion/
     ├── __init__.py
     ├── config.py
@@ -501,7 +503,7 @@ cozmo-companion/
 
 | Problema | Solución |
 |---|---|
-| *"127.0.0.1:8000 muestra 404 / otra app"* | El puerto 8000 está ocupado (a menudo **Docker/WSL** en esta máquina). Arranca con un puerto libre y abre esa URL: `python run.py --port 8011` → `http://127.0.0.1:8011/` (`netstat -ano \| findstr :8000` muestra quién ocupa el 8000) |
+| *"127.0.0.1:8000 muestra 404 / otra app"* | El puerto 8000 está ocupado (a menudo **Docker/WSL** en IPv6 `::1`: entonces `localhost:8000` golpea Docker mientras la app usa IPv4). `run.py` ahora lo detecta y arranca en el siguiente puerto libre imprimiendo la URL real; o elige uno tú: `python run.py --port 8011` → `http://127.0.0.1:8011/` (`netstat -ano \| findstr :8000` muestra quién ocupa el 8000) |
 | *"No se pudo conectar"* | Verifica que el PC está en la WiFi de Cozmo (puede estar oculta; usa la PSK que muestra el robot). Npcap **no** hace falta. |
 | *"Ollama no responde"* | `ollama serve` + `ollama pull phi3` |
 | El botón 🎤 no aparece | Falta modelo Vosk o PyAudio — revisa el banner de arranque |
@@ -524,7 +526,7 @@ cozmo-companion/
 - **Unidades del brazo**: el firmware 2458 reporta el *ángulo en radianes* en el campo `lift_height_mm`. El wrapper lo detecta y convierte a 0–100 %.
 - **No hay navegación al cargador**, pero **sí** se detecta si está encima y si está cargando.
 - El sensor táctil del lomo solo existe en hardware v1.5+ y su calibración es experimental.
-- La detección de caras no tiene nombres.
+- La detección Haar base no incluye nombres; `companion/faces.py` añade reconocimiento nominal LBPH local (`cv2.face`, del paquete opencv-contrib de `requirements.txt`) solo con registro explícito.
 
 ## 🗺️ Roadmap
 
@@ -538,13 +540,14 @@ cozmo-companion/
 - [x] ~~Caricias con el sensor del lomo + telemetría en vivo~~ — v1.3.0
 - [x] ~~LLM `/api/chat` con historial real de mensajes~~ — v1.3.0
 - [x] ~~Selección/presets de voz, expresiones de ojos, cuidado de batería~~ — v1.3.0
-- [ ] Caras procedurales en el OLED según la emoción
-- [ ] Cubo LightCube interactivo (luces, batería, acelerómetro)
+- [x] ~~Caras procedurales en el OLED según la emoción~~ — 14 expresiones dibujadas con PIL en `companion/face.py`; un cambio de emoción repinta luces + ojos al instante (`server._on_emotion_change`)
+- [x] ~~Cubo LightCube interactivo: luces y toques~~ — conexión BLE, `set_cube_lights` y eventos de toque (`robot.connect_cube` / `wait_cube_tap`, juego Quick Tap)
+- [ ] Batería / lecturas del acelerómetro del LightCube (el stream de acelerómetro se activa por BLE, pero pycozmo no expone batería del cubo y la app aún no muestra los valores)
 - [ ] `go_to_pose` ("vuelve a casa") y mapa de posición
 - [ ] Reproducir el audio de las animaciones (pycozmo ignora `AnimRobotAudio`)
 - [ ] Detección de objetos genérica (YOLO/DNN)
-- [ ] Reconocimiento de caras con nombres
-- [ ] Triggers automáticos (cara → foto, batería baja → aviso)
+- [x] ~~Reconocimiento de caras con nombres~~ — LBPH local (`companion/faces.py`, `cv2.face` del paquete opencv-contrib de `requirements.txt`); solo con registro explícito, muestras en `data/faces/`, nada sale del PC
+- [x] ~~Triggers automáticos de eventos~~ — `COZMO_WEBHOOK_URL` envía por POST los eventos de la vida de Cozmo (cara vista, insulto, cubo encontrado, puntuación Quick Tap, batería baja) y el diario del panel guarda el mismo registro en la app
 
 ## 🙏 Créditos
 

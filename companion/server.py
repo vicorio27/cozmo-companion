@@ -2515,7 +2515,7 @@ class Hub:
 
     def _toggle_faces(self, enabled: bool) -> None:
         if enabled and not self._faces_available:
-            self.broadcast_ts({"type": "error", "message": "opencv-python-headless no instalado"})
+            self.broadcast_ts({"type": "error", "message": "opencv-contrib-python-headless no instalado (pip install -r requirements.txt)"})
             return
         self.faces_enabled = enabled
         if not enabled:

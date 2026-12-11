@@ -10,10 +10,50 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import errno
 import logging
+import socket
 import sys
 import threading
 import webbrowser
+
+
+def _port_free(host: str, port: int) -> bool:
+    """True if ``port`` can be bound for ``host`` (both IP families when local).
+
+    On this machine Docker/WSL listens on IPv6 ``::1:8000`` while the panel
+    binds IPv4 ``127.0.0.1`` — so ``localhost:8000`` hits Docker (404) even
+    though an IPv4 bind would succeed. A local port counts as busy when it is
+    taken on either family.
+    """
+    if host in ("", "0.0.0.0", "127.0.0.1", "localhost", "::", "::1"):
+        probes = [(socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")]
+    elif ":" in host:
+        probes = [(socket.AF_INET6, host)]
+    else:
+        probes = [(socket.AF_INET, host)]
+    for family, address in probes:
+        sock = socket.socket(family, socket.SOCK_STREAM)
+        try:
+            sock.bind((address, port))
+        except OSError as exc:
+            # Family/address unsupported on this machine: not a real conflict.
+            if exc.errno in (errno.EAFNOSUPPORT, errno.EADDRNOTAVAIL) or getattr(
+                exc, "winerror", None
+            ) in (10047, 10049):
+                continue
+            return False
+        finally:
+            sock.close()
+    return True
+
+
+def find_free_port(host: str, port: int, attempts: int = 20):
+    """First free port at or after ``port``, or None if none in range."""
+    for candidate in range(port, min(port + attempts, 65536)):
+        if _port_free(host, candidate):
+            return candidate
+    return None
 
 
 def parse_args(argv=None):
@@ -84,8 +124,28 @@ def main(argv=None) -> int:
     if args.fps:
         config.camera_fps = args.fps
 
+    # If the configured port is taken (Docker/WSL often owns 8000), fall back
+    # to the next free one instead of dying with a bind error or a foreign 404.
+    requested_port = config.port
+    chosen_port = find_free_port(config.host, requested_port)
+    if chosen_port is None:
+        print(f"No hay puerto libre entre {requested_port} y {requested_port + 19}. "
+              "Pasa otro con --port N.")
+        return 2
+    if chosen_port != requested_port:
+        print(f"⚠ Puerto {requested_port} ocupado (p. ej. Docker/WSL); "
+              f"uso el {chosen_port}. Pasa --port N para elegir otro.")
+        config.port = chosen_port
+
     scheme = "https" if (args.tls_cert and args.tls_key) else "http"
-    url = f"{scheme}://{config.host}:{config.port}"
+    # Browsers on this PC should use 127.0.0.1 (localhost may resolve to
+    # Docker's IPv6 listener); uvicorn itself still binds config.host.
+    display_host = config.host
+    if display_host in ("", "0.0.0.0", "::", "localhost"):
+        display_host = "127.0.0.1"
+    if ":" in display_host and not display_host.startswith("["):
+        display_host = f"[{display_host}]"
+    url = f"{scheme}://{display_host}:{config.port}"
     print(f"""
     🤖 Cozmo Companion
     ─────────────────────────────────────────

@@ -1,0 +1,6 @@
+# Development / test-only dependencies (not needed to run the app).
+# Run the suite with:  python -m pytest tests -q
+# (unittest-style TestCases, so `python -m unittest discover -s tests` works too;
+#  no robot, microphone or Ollama required)
+pytest>=8
+httpx>=0.27
