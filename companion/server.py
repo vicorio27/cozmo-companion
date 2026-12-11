@@ -24,6 +24,7 @@ import unicodedata
 import urllib.error
 import urllib.request
 from collections import deque
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import List, Optional, Set
 
@@ -2999,14 +3000,12 @@ class Hub:
 
 def create_app(config: Config) -> FastAPI:
     """Build the FastAPI application."""
-    app = FastAPI(title="Cozmo Companion", version=__version__)
     hub = Hub(config)
-    app.state.hub = hub
     # Must exist before the StaticFiles mounts below.
     config.recordings_dir.mkdir(parents=True, exist_ok=True)
 
-    @app.on_event("startup")
-    async def _startup() -> None:
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
         hub.loop = asyncio.get_running_loop()
         config.photos_dir.mkdir(parents=True, exist_ok=True)
         config.recordings_dir.mkdir(parents=True, exist_ok=True)
@@ -3018,18 +3017,21 @@ def create_app(config: Config) -> FastAPI:
         ]
         log.info("Cozmo Companion %s ready (STT=%s, LLM=%s)",
                  __version__, hub._stt_available, hub._llm_ok)
+        try:
+            yield
+        finally:
+            for task in hub._tasks:
+                task.cancel()
+            if hub.stt:
+                hub.stt.stop_listening()
+            if hub.stt_wake:
+                hub.stt_wake.stop_listening()
+            hub.pet.stop()
+            hub.robot.shutdown()
+            hub.memory.close()
 
-    @app.on_event("shutdown")
-    async def _shutdown() -> None:
-        for task in hub._tasks:
-            task.cancel()
-        if hub.stt:
-            hub.stt.stop_listening()
-        if hub.stt_wake:
-            hub.stt_wake.stop_listening()
-        hub.pet.stop()
-        hub.robot.shutdown()
-        hub.memory.close()
+    app = FastAPI(title="Cozmo Companion", version=__version__, lifespan=lifespan)
+    app.state.hub = hub
 
     @app.get("/")
     async def index():

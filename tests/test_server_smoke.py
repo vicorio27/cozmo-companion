@@ -60,6 +60,15 @@ class TestServerSmoke(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json(), {"photos": []})
 
+    def test_lifespan_startup_shutdown(self):
+        # Entering the context runs lifespan startup (LLM probe + background
+        # loops, no robot needed); exiting runs the shutdown path.
+        with TestClient(self.app) as client:
+            resp = client.get("/api/health")
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.json()["status"], "ok")
+        self.assertTrue(self.hub._tasks)  # startup created the background loops
+
     def test_ws_initial_status_has_objects_fields(self):
         with self.client.websocket_connect("/ws") as ws:
             msg = ws.receive_json()
