@@ -244,6 +244,11 @@ python run.py
 
 La primera visita abre un asistente paso a paso (idioma, cómo hablarle, voz con preview, modelo IA, primera conexión, cubos y un tour guiado por cada botón). Puedes saltarlo cuando quieras y repetirlo después desde ⚙️ Ajustes o añadiendo `?setup=1` a la URL. Detalle: [Tour del panel web](#-tour-del-panel-web).
 
+> ✋ **Antes de conectar: qué hay que tocar (y qué no)**
+> - **Despertarlo (solo si está dormido, pantalla apagada):** ponlo en su cargador y/o **sube/baja su brazo** hasta que se ilumine la pantalla. Quitarlo del cargador también lo despierta. Si el panel queda rojo con *«Sin latido»*, casi siempre es esto: repetí este paso.
+> - **Acariciar el lomo** (la mochila táctil detrás de la cabeza): **opcional — no hace falta para que funcione ni para conectar.** En hardware v1.5+ una caricia le saca luces rosas, un meneo y una frase feliz (y en modo Mascota despierta su cámara al instante). Si no responde, tu unidad puede ser anterior a v1.5 o tocar `COZMO_TOUCH_THRESHOLD` (ver troubleshooting).
+> - **Levantarlo con la mano:** tampoco es obligatorio para nada; reacciona (se marea y protesta) y en Mascota también despierta la cámara, pero todo el control se hace desde el panel.
+
 ### Paso 9 — Conecta el PC a la WiFi de Cozmo
 
 1. Despierta a Cozmo: ponlo en su cargador y/o sube/baja su brazo hasta que se ilumine su pantalla.

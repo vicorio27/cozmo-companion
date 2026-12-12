@@ -247,6 +247,11 @@ python run.py
 
 The first visit opens a step-by-step wizard (language, how to talk to Cozmo, voice preview, AI model, first connection, cubes, then a guided tour of every button). You can skip it anytime and replay it later from ⚙️ settings or by adding `?setup=1` to the URL. Details: [Web panel tour](#-web-panel-tour).
 
+> ✋ **Before connecting: what you actually have to touch (and what you don't)**
+> - **Wake him (only if asleep, screen dark):** put him on his charger and/or **raise/lower his lift** until his screen lights up. Taking him off the charger also wakes him. If the panel stays red with *“No heartbeat”*, it is usually this: redo this step.
+> - **Stroking his backpack** (the touch pad behind his head): **optional — not needed for anything to work or connect.** On v1.5+ hardware a stroke earns pink lights, a wiggle and a happy phrase (and in Pet mode it instantly wakes his camera). No response usually means pre-v1.5 hardware, or check `COZMO_TOUCH_THRESHOLD` (see troubleshooting).
+> - **Picking him up:** never required either; he reacts (dizzy protest) and in Pet mode it also wakes the camera, but all control happens from the panel.
+
 ### Step 9 — Connect the PC to Cozmo’s WiFi
 
 1. Wake Cozmo: put it on its charger and/or raise/lower its lift until its screen lights up.
