@@ -2,8 +2,12 @@
 
 El exe incluido en el repo está **autofirmado** (`cozmo-companion-selfsigned.cer`,
 solo integridad: prueba que el binario no cambió desde la firma, pero Windows
-seguirá mostrando el aviso de editor desconocido). Para que SmartScreen no
-avise hacen falta una de estas rutas:
+seguirá mostrando el aviso de editor desconocido). **Estado (2026-12-12): la
+solicitud a SignPath Foundation fue RECHAZADA** — por ahora no hay firma confiable;
+en Windows se recomienda `install-windows.ps1` y el EXE queda como alternativa con
+el aviso de SmartScreen explicado en el README. Para que SmartScreen no
+avise hacen falta una de estas rutas (Azure u OV comercial; SignPath solo si se
+re-aplica más adelante):
 
 ## Ruta A (recomendada): Azure Trusted Signing — ~10 USD/mes
 
@@ -42,7 +46,10 @@ Export-Certificate -Cert $cert -FilePath .\installer\cozmo-companion-selfsigned.
 
 ⚠️ La clave privada queda en el almacén de certificados de **esta** máquina: expórtala a un PFX con respaldo seguro si quieres firmar en otro PC. Nunca subas el PFX al repo.
 
-## Ruta gratuita OSS (elegida): SignPath Foundation
+## Ruta gratuita OSS: SignPath Foundation — RECHAZADA (dic 2026)
+
+> La revisión rechazó la solicitud. Esta sección queda como archivo para una
+> eventual re-aplicación; **no** describes el estado actual del binario publicado.
 
 [SignPath Foundation](https://signpath.org/) ofrece firma gratuita a proyectos open
 source que califiquen: certificado OV emitido a la fundación (la clave vive en su HSM),

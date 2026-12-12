@@ -7,6 +7,10 @@
 
 [English](README.md) · **Español** · Hecho en Colombia 🇨🇴
 
+![Panel de Cozmo Companion — cámara en vivo, movimiento, conversación, cubos y batería en un panel web bilingüe](docs/images/panel.png)
+
+> 📸 **Este es el panel con el que vas a controlar a Cozmo** — cámara en vivo, cruceta y sliders reales de brazo/cabeza, hablar/escribir/órdenes en bloques separados, juego con cubos y batería, todo local. Cada control lleva un botón `help` que lo explica.
+
 **Reemplazo moderno de la app oficial de Cozmo (descontinuada por Anki).** Controla tu Cozmo **sin la app móvil**: conexión directa por WiFi/UDP con [pycozmo](https://github.com/zayfod/pycozmo), panel web en tiempo real por WebSocket, conversación con IA local y comandos de voz offline — todo bilingüe **ES/EN**.
 
 Reescritura moderna de [Cozmo Voice Commands](https://github.com/rizal72/Cozmo-Voice-Commands): el original quedó atado a Python 3.6 por el SDK de Anki; este proyecto usa **pycozmo sobre Python 3.10+**, FastAPI y arquitectura reactiva.
@@ -31,7 +35,7 @@ Probado contra un Cozmo físico (firmware **DEV 2458**, serial 211834892):
 
 - **Panel web en tiempo real** — WebSocket puro, sin recargas ni polling: cámara en vivo, estado, batería, telemetría y log.
 - **Control total del robot** — D-pad con hold-to-move + teclado (WASD/flechas), sliders de **posición real** de brazo y cabeza, luces RGB, **selector con las 993 animaciones**, TTS y fotos.
-- **Ir a una pose 🧭** — navegación por segmentos del firmware hasta una pose (X/Y en mm + rumbo opcional) usando la pose que streamea pycozmo: 📍 fija la pose actual como «casa», 🏠 vuelve a ella, con chip de telemetría x/y/ángulo en vivo. Seguridad: máximo 800 mm por salto, se cancela con borde/levantado. Verificado en vivo: 300 mm de ida y vuelta con errores de pose de 3 mm / 1 mm.
+- **Ir a una pose 🧭** — navegación por segmentos del firmware hasta una pose (X/Y en mm + rumbo opcional) usando la pose que streamea pycozmo: 📍 fija la pose actual como «casa», 🏠 vuelve a ella, con chip de telemetría x/y/ángulo en vivo. Seguridad: máximo 800 mm por salto, se cancela con borde/levantado. Verificado en vivo: 300 mm de ida y vuelta con errores de pose de 3 mm / 1 mm. Marcada **estando en el cargador** (📍), esa pose pasa a ser la *base*: 🏠 entonces conduce a un punto frente al cargador y retrocede sobre los contactos hasta que se lee `IS_ON_CHARGER` — y con batería baja sostenida (≤3,55 V) vuelve solo, como máximo una vez por episodio y solo dentro del mismo origen de pose (levantarlo/apoyarlo lo invalida). Pycozmo no tiene visión del marcador del cargador, así que sin una base marcada Cozmo sigue pidiendo que lo pongas en el cargador. Desactiva la parte automática con `COZMO_AUTO_RETURN=0`.
 - **Reactivo al mundo físico 🤖** — reacciona a que lo levantes/dejes, **detecta bordes y frena/retrocede**, detecta el cargador (se duerme al cargar, despierta al quitarlo), protesta si está del revés y reacciona al cubo.
 - **Caricias 🐾** — el sensor táctil del lomo (hardware v1.5+) detecta cuando lo acaricias: luces rosas, meneo y frase de gusto.
 - **Telemetría en vivo** — ángulo de cabeza, altura del brazo, batería, cargando, en el aire, cubo y orientación, como chips en la UI.
@@ -116,9 +120,15 @@ python run.py
 
 Sin conocimientos de terminal. Descarga el ZIP del proyecto desde GitHub (**Code → Download ZIP**), descomprímelo y haz doble clic en:
 
-- **Windows:** doble clic en **`CozmoCompanionSetup.exe`** (build sin firmar: SmartScreen puede avisar la primera vez → *Más información → Ejecutar de todas formas*; su código es auditable en `installer/CozmoSetup.cs`). Alternativas: `install-windows.ps1` (clic derecho → *Ejecutar con PowerShell*) o `install-windows.bat` en texto plano; ambos solo localizan Python y llaman a `install.py`.
+- **Windows (recomendado):** descomprime el proyecto y luego clic derecho en **`install-windows.ps1` → Ejecutar con PowerShell** (texto plano: solo localiza Python 3.10+ — lo instala con winget si falta — y ejecuta `install.py`). Si Windows lo bloquea (*«la ejecución de scripts está deshabilitada»*), ejecuta una vez: `powershell -ExecutionPolicy Bypass -File .\install-windows.ps1`. El script debe estar en la carpeta descomprimida junto a `install.py`. El `install-windows.bat` en texto plano hace lo mismo.
+  - ⚠️ **Alternativa: `CozmoCompanionSetup.exe`** — **sin firma confiable** (autofirmado solo para integridad; la solicitud a SignPath Foundation fue rechazada, así que por ahora no hay editor confiable). Esperá esto, en orden:
+    1. **Ventana azul de SmartScreen** — *«Windows protegió tu PC»* (editor desconocido). Pulsá **Más información → Ejecutar de todas formas**. Hacelo solo si lo descargaste de las releases de este proyecto en GitHub; su código es auditable en `installer/CozmoSetup.cs`.
+    2. **Debe estar junto a `install.py`** en la carpeta descomprimida — si hacés doble clic al EXE solo en Descargas, falla con un diálogo de error avisando que no encontró `install.py`.
+    3. **Nuestro diálogo de confirmación** con lo que se va a instalar (.venv + dependencias, animaciones, modelo de voz Vosk, Ollama + phi3 — varios GB, necesita internet y unos minutos).
+    4. Puede aparecer un **aviso de permisos de Windows (UAC)** mientras se instala Python/Ollama — aceptalo solo si lanzaste vos el instalador.
+    5. Una ventana de consola ejecuta toda la instalación y después abre el panel.
   - ⬇️ **Descarga directa:** [CozmoCompanionSetup.exe](https://github.com/vicorio27/cozmo-companion/releases/latest/download/CozmoCompanionSetup.exe) · [install-windows.ps1](https://github.com/vicorio27/cozmo-companion/releases/latest/download/install-windows.ps1) · [install-windows.bat](https://github.com/vicorio27/cozmo-companion/releases/latest/download/install-windows.bat) · [install-macos.sh](https://github.com/vicorio27/cozmo-companion/releases/latest/download/install-macos.sh) · [install-linux.sh](https://github.com/vicorio27/cozmo-companion/releases/latest/download/install-linux.sh) · [Todas las releases](https://github.com/vicorio27/cozmo-companion/releases)
-  - 🔏 **Política de firma de código:** [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md) — firma gratuita de [SignPath.io](https://signpath.io/), certificado de [SignPath Foundation](https://signpath.org/) (solicitud en curso; la descarga actual está autofirmada, solo para integridad).
+  - 🔏 **Política de firma de código:** [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md) — el EXE actualmente **no tiene firma confiable** (autofirmado solo para integridad; la solicitud a SignPath Foundation fue rechazada), por eso en Windows se recomienda la ruta PowerShell de arriba.
 - **macOS:** `install-macos.sh` (la primera vez: clic derecho → *Abrir*)
 - **Linux:** `./install-linux.sh`
 
@@ -327,6 +337,7 @@ Variables de entorno:
 | `COZMO_PERSONALITY` | `unleashed` | Personalidad por defecto: la mascota grosera graciosa (`default` = Amigable) |
 | `COZMO_VOSK_MODEL` | autodescubrimiento | Modelo STT |
 | `COZMO_YOLO_MODEL` | `models/yolov8n.onnx` si existe | Ruta del modelo YOLOv8 ONNX para 🔎 detección de objetos |
+| `COZMO_AUTO_RETURN` | `1` | `0` desactiva el regreso autónomo a una base marcada con batería baja sostenida (≤3,55 V) |
 | `COZMO_VOLUME` | `60000` | Volumen del altavoz (0–65535) |
 | `COZMO_NARRATE` | `1` | Narrar acciones (`0` lo desactiva) |
 | `COZMO_TTS_VOICE` | automática por idioma | Nombre exacto de la voz TTS |
@@ -548,6 +559,7 @@ cozmo-companion/
 - [x] ~~Cubo LightCube interactivo: luces y toques~~ — conexión BLE, `set_cube_lights` y eventos de toque (`robot.connect_cube` / `wait_cube_tap`, juego Quick Tap)
 - [ ] Batería / lecturas del acelerómetro del LightCube (el stream de acelerómetro se activa por BLE, pero pycozmo no expone batería del cubo y la app aún no muestra los valores)
 - [x] ~~`go_to_pose` ("vuelve a casa")~~ — segmentos de ruta del firmware vía pycozmo (`Robot.go_to_pose`, tope de seguridad de 800 mm por salto), 📍 marcar pose / 🏠 volver en la tarjeta de Movimiento, chip de pose en vivo (x/y/°)
+- [x] ~~Volver al cargador~~ — pose registrada estando acoplado + punto de staging + reversa ciega sobre los contactos (`Robot.dock_reverse`), manual con 🏠 y autónomo con batería baja sostenida; solo en sesiones del mismo origen (pycozmo no reconoce el marcador del cargador)
 - [ ] Mapa visual de posición / rastro (la telemetría de pose ya llega en vivo; falta dibujar el mapa)
 - [ ] Reproducir el audio de las animaciones (pycozmo ignora `AnimRobotAudio`)
 - [x] ~~Detección de objetos genérica (YOLO/DNN)~~ — YOLOv8 ONNX bajo demanda vía OpenCV DNN (`ObjectDetector` en `companion/perception.py`, botón 🔎 en la tarjeta de cámara); el instalador descarga el modelo, nunca va empaquetado

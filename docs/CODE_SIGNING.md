@@ -1,43 +1,57 @@
 # Code signing policy
 
-**Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).**
+## Current status: NOT trusted-signed (December 2026)
 
-## What is signed
+`CozmoCompanionSetup.exe` is currently **self-signed for integrity only**
+(`CN=Cozmo Companion Open Source`): the signature proves the file has not changed
+since we signed it, but Windows does **not** trust the issuer, so SmartScreen shows
+an "unknown publisher" warning on first run.
 
-Only one artifact is signed: **`CozmoCompanionSetup.exe`**, the Windows setup launcher.
-It is built exclusively from this repository's own source code
-(`installer/CozmoSetup.cs`, compiled by `installer/build-exe.ps1`) by the GitHub Actions
-workflow [`.github/workflows/build-and-sign.yml`](../.github/workflows/build-and-sign.yml)
-on a GitHub-hosted `windows-latest` runner. Binaries built locally on a maintainer's
-machine are never submitted for signing.
+We applied to [SignPath Foundation](https://signpath.org/) for free trusted code
+signing and **the application was rejected**. Until a trusted-signing route is
+configured (Azure Trusted Signing, a commercial OV certificate, or a future
+SignPath application), the recommended Windows installer is the plain-text
+**`install-windows.ps1`** (see the README install section). The EXE remains
+available as an alternative — this page describes exactly what to expect from it.
 
-The signed artifact is downloaded by the workflow, published as a workflow artifact, and
-attached to the corresponding GitHub Release. The signing request is submitted through
-SignPath's GitHub trusted-build-system integration with origin verification enabled, so
-the signature is cryptographically tied to the exact repository, branch/tag and workflow
-run that produced the binary.
+## What happens when you run the EXE
 
-Every release-signing request requires **manual approval** by the project maintainer
-under the SignPath Foundation `release-signing` policy before the certificate is applied.
+1. **SmartScreen blue window** — *"Windows protected your PC"*. This is expected
+   for a self-signed download. Click **More info → Run anyway**, only if you
+   downloaded it from this project's GitHub releases. The launcher source is
+   auditable in [`installer/CozmoSetup.cs`](../installer/CozmoSetup.cs).
+2. **Placement check** — the EXE must sit next to `install.py` in the unzipped
+   project folder; run from Downloads alone it errors out saying so.
+3. **Confirmation dialog** listing everything that will be installed, then a
+   console window runs the installation (Python via winget if missing — a
+   Windows UAC prompt may appear — dependencies, animations, Vosk voice model,
+   Ollama + phi3), and opens the panel.
 
-## Team roles
-
-- **Maintainer, committer, reviewer and signing approver:** 
-  [vicorio27](https://github.com/vicorio27) (repository owner)
-
-Project membership follows the repository owner's GitHub permissions; only the owner can
-approve signing requests.
-
-## Verify a signed download
+## Verify integrity of a download
 
 ```powershell
 Get-AuthenticodeSignature .\CozmoCompanionSetup.exe | Format-List Status, SignerCertificate
-signtool verify /pa .\CozmoCompanionSetup.exe   # /pa requires a trusted chain (Foundation cert)
 ```
 
-A correctly signed release shows **SignPath Foundation** as the certificate issuer/owner
-and a valid signature status, which also removes the Windows SmartScreen
-"unknown publisher" warning.
+A self-signed build reports `UnknownError` ("root certificate not trusted") with
+signer `CN=Cozmo Companion Open Source`. That confirms *integrity* (unchanged
+since signing), not publisher trust. `signtool verify /pa` requires a trusted
+chain and will fail until a trusted certificate is configured.
+
+## What is (not) signed
+
+- No binary is currently submitted to a trusted signing service.
+  [`.github/workflows/build-and-sign.yml`](../.github/workflows/build-and-sign.yml)
+  still compiles the launcher from source in CI and its SignPath steps stay
+  dormant (no secrets configured) for a future re-application or Azure route.
+- The local self-signed builds in the repo root / release assets are signed with
+  `installer/sign-exe.ps1` using a self-signed certificate whose private key
+  never leaves the maintainer's machine. See
+  [`installer/SIGNING.md`](../installer/SIGNING.md) for all routes.
+
+## Team roles
+
+- **Maintainer:** [vicorio27](https://github.com/vicorio27) (repository owner, sole maintainer)
 
 ## Privacy policy
 

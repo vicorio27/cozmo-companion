@@ -7,6 +7,10 @@
 
 [Español](README.es.md) · **English** · Made in Colombia 🇨🇴
 
+![Cozmo Companion panel — live camera, movement, conversation, cubes and battery in one bilingual web dashboard](docs/images/panel-en.png)
+
+> 📸 **This is the panel you'll drive Cozmo from** — live camera, D-pad and real lift/head sliders, talk/type/commands in separate blocks, cube play and battery, entirely locally. Every control carries a `help` button that explains it.
+
 **A modern replacement for the discontinued official Cozmo app.** Control your Cozmo **without the mobile app**: direct WiFi/UDP connection with [pycozmo](https://github.com/zayfod/pycozmo), a real-time web panel over WebSocket, local AI conversation and offline voice commands — all bilingual **ES/EN**.
 
 A modern rewrite of [Cozmo Voice Commands](https://github.com/rizal72/Cozmo-Voice-Commands): the original was stuck on Python 3.6 because of Anki's SDK; this project uses **pycozmo on Python 3.10+**, FastAPI and a reactive architecture.
@@ -34,7 +38,7 @@ Tested against a physical Cozmo (firmware **DEV 2458**, serial 211834892):
 
 - **Real-time web panel** — pure WebSocket, no reloads or polling: live camera, status, battery, telemetry and log.
 - **Full robot control** — hold-to-move D-pad + keyboard (WASD/arrows), lift and head **absolute position** sliders, RGB backpack lights, **animation picker with all 993 clips**, TTS, photos.
-- **Go to pose 🧭** — firmware path following to a pose (X/Y in mm + optional heading) from pycozmo's streamed pose: 📍 marks the current pose as "home", 🏠 returns to it, with a live x/y/angle telemetry chip. Safety: max 800 mm per hop, cancelled on cliff/pick-up. Verified live: 300 mm out and back with 3 mm / 1 mm pose error.
+- **Go to pose 🧭** — firmware path following to a pose (X/Y in mm + optional heading) from pycozmo's streamed pose: 📍 marks the current pose as "home", 🏠 returns to it, with a live x/y/angle telemetry chip. Safety: max 800 mm per hop, cancelled on cliff/pick-up. Verified live: 300 mm out and back with 3 mm / 1 mm pose error. Marked **while on the charger** (📍), the pose becomes the *base*: 🏠 then drives to a staging point in front of the charger and reverses onto the contacts until `IS_ON_CHARGER` reads true — and at sustained low battery (≤3.55 V) it returns on its own, at most once per episode and only within the same pose origin (a pick-up/put-down invalidates it). Pycozmo has no charger-marker vision, so without a marked base Cozmo still asks to be placed on the charger. Disable the automatic part with `COZMO_AUTO_RETURN=0`.
 - **Reacts to the physical world 🤖** — pick-up/drop reactions, **edge detection that stops and backs up**, charger detection (sleeps while charging, wakes when removed), upside-down complaints, cube carrying.
 - **Petting 🐾** — the backpack touch sensor (hardware v1.5+) detects strokes: pink lights, a wiggle and a happy phrase.
 - **Live telemetry** — head angle, lift height, battery, charging, in-the-air, cube and orientation shown as chips in the UI.
@@ -119,9 +123,15 @@ python run.py
 
 No terminal knowledge needed. Download the project ZIP from GitHub (**Code → Download ZIP**), unzip it, and double-click:
 
-- **Windows:** double-click **`CozmoCompanionSetup.exe`** (unsigned build: SmartScreen may warn the first time → *More info → Run anyway*; its source is auditable in `installer/CozmoSetup.cs`). Alternatives: `install-windows.ps1` (right-click → *Run with PowerShell*) or plain-text `install-windows.bat`; both only locate Python and call `install.py`.
+- **Windows (recommended):** unzip the project, then right-click **`install-windows.ps1` → Run with PowerShell** (plain text: it only locates Python 3.10+ — installing it via winget if missing — and runs `install.py`). If Windows blocks it (*"running scripts is disabled"*), run once: `powershell -ExecutionPolicy Bypass -File .\install-windows.ps1`. The script must sit in the unzipped project folder next to `install.py`. Plain-text `install-windows.bat` does the same.
+  - ⚠️ **Alternative: `CozmoCompanionSetup.exe`** — **not trusted-signed** (self-signed for integrity only; our SignPath Foundation application was rejected, so there is no trusted publisher for now). Expect this, in order:
+    1. **Blue SmartScreen window** — *"Windows protected your PC"* (unknown publisher). Click **More info → Run anyway**. Only do this if you downloaded it from this project's GitHub releases; its source is auditable in `installer/CozmoSetup.cs`.
+    2. **It must sit next to `install.py`** in the unzipped project folder — double-clicking the exe alone from Downloads fails with an error dialog saying `install.py` was not found.
+    3. **Our confirmation dialog** listing what will be installed (.venv + dependencies, animations, Vosk voice model, Ollama + phi3 — several GB, needs internet and a few minutes).
+    4. A **Windows permission (UAC) prompt** may appear while Python/Ollama install — accept it only if you launched the installer yourself.
+    5. A console window runs the whole installation and then opens the panel.
   - ⬇️ **Direct download:** [CozmoCompanionSetup.exe](https://github.com/vicorio27/cozmo-companion/releases/latest/download/CozmoCompanionSetup.exe) · [install-windows.ps1](https://github.com/vicorio27/cozmo-companion/releases/latest/download/install-windows.ps1) · [install-windows.bat](https://github.com/vicorio27/cozmo-companion/releases/latest/download/install-windows.bat) · [install-macos.sh](https://github.com/vicorio27/cozmo-companion/releases/latest/download/install-macos.sh) · [install-linux.sh](https://github.com/vicorio27/cozmo-companion/releases/latest/download/install-linux.sh) · [All releases](https://github.com/vicorio27/cozmo-companion/releases)
-  - 🔏 **Code signing policy:** [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md) — free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) (application in progress; the current download is self-signed for integrity only).
+  - 🔏 **Code signing policy:** [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md) — the exe is currently **not trusted-signed** (self-signed for integrity only; the SignPath Foundation application was rejected), which is why the PowerShell installer above is the recommended Windows route.
 - **macOS:** `install-macos.sh` (first time: right-click → *Open*)
 - **Linux:** `./install-linux.sh`
 
@@ -330,6 +340,7 @@ Environment variables:
 | `COZMO_PERSONALITY` | `unleashed` | Default personality: the rude funny bastard pet (`default` = Friendly) |
 | `COZMO_VOSK_MODEL` | auto-discovery | STT model |
 | `COZMO_YOLO_MODEL` | `models/yolov8n.onnx` if present | YOLOv8 ONNX path for 🔎 object detection |
+| `COZMO_AUTO_RETURN` | `1` | `0` disables autonomous return to a marked base pose on sustained low battery (≤3.55 V) |
 | `COZMO_VOLUME` | `60000` | Cozmo speaker volume (0–65535) |
 | `COZMO_NARRATE` | `1` | Speak actions (`0` disables) |
 | `COZMO_TTS_VOICE` | auto by language | Exact TTS voice name |
@@ -551,6 +562,7 @@ cozmo-companion/
 - [x] ~~Interactive LightCube lights + tap~~ — BLE connect, `set_cube_lights` and tap events (`robot.connect_cube` / `wait_cube_tap`, Quick Tap game)
 - [ ] LightCube battery / accelerometer readings (the accel stream is enabled over BLE, but pycozmo exposes no cube battery and the app does not surface accel values yet)
 - [x] ~~`go_to_pose` ("go home")~~ — firmware path segments via pycozmo (`Robot.go_to_pose`, 800 mm safety cap per hop), 📍 mark pose / 🏠 return in the Movement card, live pose chip (x/y/°)
+- [x] ~~Return to the charger~~ — pose recorded while docked + staging point + blind reverse onto contacts (`Robot.dock_reverse`), manual via 🏠 and autonomous at sustained low battery; same-origin sessions only (pycozmo has no charger-marker vision)
 - [ ] Visual position map / trail plot (pose telemetry is streamed; no map is drawn yet)
 - [ ] Animation audio playback (pycozmo currently ignores `AnimRobotAudio`)
 - [x] ~~Generic object detection (YOLO/DNN)~~ — on-demand YOLOv8 ONNX through OpenCV DNN (`companion/perception.py` `ObjectDetector`, 🔎 button in the camera card); model downloaded by the installer, never bundled
