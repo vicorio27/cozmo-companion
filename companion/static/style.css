@@ -322,8 +322,13 @@ body {
 @media (min-width: 1441px) { .onboard { margin-left: auto; margin-right: auto; } }
 @media (max-width: 700px) {
   .topbar { flex-wrap: wrap; gap: 8px; }
+  .topbar-right { flex-wrap: wrap; }
   .grid { padding: 10px; }
+  .card { padding: 10px; }
   .onboard { margin-left: 10px; margin-right: 10px; font-size: 0.85rem; }
+  .chat-input-row input { min-width: 0; }
+  .voice-row { flex-wrap: wrap; }
+  .voice-row .select, .model-row .select, .anim-row .select { min-width: 0; }
 }
 
 /* ---------- D-pad ---------- */
