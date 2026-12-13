@@ -53,7 +53,7 @@ const I18N = {
     anim_group_face: "👁️ Ojos / cara", anim_group_all: "Todas las animaciones",
     face_label: "Ojos", face_title: "Expresión de ojos (el color azul es fijo del panel)",
     tele_charging: "Cargando", tele_picked: "En el aire", tele_cube: "Con cubo",
-    pose_label: "Pose", mark_pose_title: "Fijar la pose actual como casa (📍)", goto_pose_title: "Ir a la pose X/Y (mm)", go_home_title: "Volver a la pose marcada (🏠)",
+    pose_label: "Pose", mark_pose_title: "Fijar la pose actual como casa (📍)", goto_pose_title: "Ir a la pose X/Y (mm)", go_home_title: "Volver a la pose marcada (🏠)", go_home_base_title: "Volver a mi base (¡estaba en el cargador!) (🏠)",
     tele_cliff: "Borde", tele_tilted: "Del revés",
     model_label: "🧠 Modelo de IA", model_title: "Modelo de IA (Ollama)",
     model_refresh: "Recargar modelos",
@@ -117,7 +117,7 @@ const I18N = {
     anim_group_face: "👁️ Eyes / face", anim_group_all: "All animations",
     face_label: "Eyes", face_title: "Eye expression (the blue panel color is fixed)",
     tele_charging: "Charging", tele_picked: "In the air", tele_cube: "Holding cube",
-    pose_label: "Pose", mark_pose_title: "Mark the current pose as home (📍)", goto_pose_title: "Go to pose X/Y (mm)", go_home_title: "Return to the marked pose (🏠)",
+    pose_label: "Pose", mark_pose_title: "Mark the current pose as home (📍)", goto_pose_title: "Go to pose X/Y (mm)", go_home_title: "Return to the marked pose (🏠)", go_home_base_title: "Return to my base (was on the charger!) (🏠)",
     tele_cliff: "Edge", tele_tilted: "Upside down",
     model_label: "🧠 AI model", model_title: "AI model (Ollama)",
     model_refresh: "Reload models",
@@ -161,7 +161,7 @@ function applyI18n() {
 const HELP_TEXTS = {
   es: {
     connect: "Pulsa «Conectar» para enlazar con Cozmo por WiFi (el PC debe estar en su red Cozmo_XXXXXX). Sin conectar, el robot no se mueve ni habla, aunque el chat escrito sí responde.",
-    lang: "Cambia todo el panel (y lo que Cozmo dice) entre español e inglés. Se guarda en este navegador.",
+    lang: "Cambia todo el panel (y lo que Cozmo dice) entre español e inglés. Se guarda en este navegador. Cambiar el idioma también cambia el modelo de reconocimiento Vosk si está instalado el del otro idioma; y si le hablás/escribís en el otro idioma, Cozmo te pregunta en ese idioma si querés cambiar (respondé «sí»).",
     camera: "Enciende o apaga la cámara de Cozmo. Encendida gasta más batería: úsala solo cuando quieras ver o buscar algo.",
     photo: "Toma una foto con la cámara de Cozmo y la guarda en la galería de abajo.",
     record: "Graba video con la cámara. Pulsa otra vez para parar y guardar la grabación.",
@@ -187,7 +187,7 @@ const HELP_TEXTS = {
     memory_clear: "Borra todo el historial de conversación guardado (diario y memoria). Las caras conocidas se conservan.",
     conv_mode: "Aquí eliges cómo te escucha: Por botón = pulsas Hablar en cada turno (control total). Libre = no tocas nada: Cozmo escucha solo tras su pausa, con un pitido.",
     conv_pause: "Solo se usa en modo Libre: segundos que Cozmo espera tras terminar de hablar antes de volver a escuchar. En Por botón no hace nada (por eso se ve apagado).",
-    talk: "El botón grande de voz. En Por botón: pulsa, espera la campanita y habla una frase; al hacer pausa, Cozmo responde. En Libre: pulsa para saltarte la pausa y escuchar ahora. Mientras Cozmo habla, el micrófono se ignora (excepto tu risa).",
+    talk: "El botón grande de voz. En Por botón: pulsa, espera la campanita y habla una frase; al hacer pausa, Cozmo responde. En Libre: pulsa para saltarte la pausa y escuchar ahora. Mientras Cozmo habla, el micrófono se ignora (excepto tu risa). Si le hablás/escribís en el otro idioma, te ofrece cambiar en ese idioma: respondé «sí» y cambia todo.",
     wake: "Wake-word: escucha continua esperando que digas «Cozmo…». Mientras está activo, el botón Hablar está desactivado. Púlsalo otra vez para apagarlo.",
     chat_send: "Envía lo escrito en «Escribirle» como mensaje de chat normal: Cozmo lo responde por voz y con su personalidad. También vale la tecla Enter.",
     cmd_send: "Ejecuta lo escrito en «Órdenes» como orden directa (avanzar, bailar, buscar caras…). No pasa por el LLM.",
@@ -215,7 +215,7 @@ const HELP_TEXTS = {
   },
   en: {
     connect: "Click Connect to link with Cozmo over WiFi (this PC must be on his Cozmo_XXXXXX network). Without a connection the robot neither moves nor speaks, although typed chat still answers.",
-    lang: "Switches the whole panel (and what Cozmo says) between Spanish and English. Saved in this browser.",
+    lang: "Switches the whole panel (and what Cozmo says) between Spanish and English. Saved in this browser. Switching language also switches the Vosk speech-recognition model when one for the other language is installed; and if you speak/write in the other language, Cozmo asks in that language whether you want to switch (answer 'yes').",
     camera: "Turns Cozmo's camera on or off. On it drains more battery: only use it when you want to see or search something.",
     photo: "Takes a picture with Cozmo's camera and saves it to the gallery below.",
     record: "Records video from the camera. Click again to stop and save the recording.",
@@ -241,7 +241,7 @@ const HELP_TEXTS = {
     memory_clear: "Deletes all saved conversation history (diary and memory). Known faces are kept.",
     conv_mode: "Choose how he listens: Push-to-talk = you press Talk every turn (full control). Hands-free = touch nothing: Cozmo listens on his own after his pause, with a beep.",
     conv_pause: "Only used in Hands-free: seconds Cozmo waits after he finishes speaking before listening again. Does nothing in Push-to-talk (that is why it looks dimmed).",
-    talk: "The big voice button. Push-to-talk: press, wait for the chime, speak one sentence; when you pause, Cozmo answers. Hands-free: press to skip the pause and listen now. While Cozmo speaks the mic is ignored (except your laughter).",
+    talk: "The big voice button. Push-to-talk: press, wait for the chime, speak one sentence; when you pause, Cozmo answers. Hands-free: press to skip the pause and listen now. While Cozmo speaks the mic is ignored (except your laughter). If you speak/write in the other language, he offers to switch in that language: say 'yes' and everything switches.",
     wake: "Wake-word: continuous listening that waits for you to say «Cozmo…». While on, the Talk button is disabled. Click again to turn it off.",
     chat_send: "Sends the «Type to Cozmo» text as a normal chat message: Cozmo answers by voice in his personality. Enter also works.",
     cmd_send: "Runs the «Commands» text as a direct order (forward, dance, find faces…). It bypasses the LLM.",
@@ -568,6 +568,14 @@ function onStatus(s) {
   // STT button
   listening = !!s.stt_listening;
   $("btn-talk").style.display = s.stt_available ? "" : "none";
+  const sttInfo = $("stt-lang-info");
+  if (sttInfo) {
+    sttInfo.textContent = !s.stt_available
+      ? (lang === "es" ? "🎤 Reconocimiento de voz: no disponible (falta modelo Vosk)" : "🎤 Voice recognition: unavailable (no Vosk model)")
+      : s.stt_lang === "en"
+        ? (lang === "es" ? "🎤 Reconocimiento de voz: inglés (Vosk EN)" : "🎤 Voice recognition: English (Vosk EN)")
+        : (lang === "es" ? "🎤 Reconocimiento de voz: español (Vosk ES)" : "🎤 Voice recognition: Spanish (Vosk ES)");
+  }
   $("btn-talk").classList.toggle("active", listening);
   $("btn-talk").disabled = !!s.wake_mode;
   updateTalkHint();
@@ -608,6 +616,8 @@ function onStatus(s) {
   $("btn-faces").style.display = s.faces_available ? "" : "none";
   $("btn-faces").classList.toggle("active", !!s.faces_enabled);
   $("btn-objects").style.display = s.objects_available ? "" : "none";
+  $("btn-go-home").title = (s.marked_pose && s.marked_pose.on_charger)
+    ? t("go_home_base_title") : t("go_home_title");
 
   // Cube state (seen recently / in its lift)
   const cube = s.cube || {};

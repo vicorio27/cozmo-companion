@@ -34,13 +34,14 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .commands import COLORS, Command, is_camera_request, parse
-from .config import Config
+from .config import Config, find_vosk_model_for, installed_stt_languages, model_lang_of
 from .emotions import (
     MILD_INSULT_WORDS,
     SEVERE_PHRASES,
     SEVERE_TOKENS,
     STRONG_SWEAR_WORDS,
     EmotionState,
+    _normalize,
     emotion_list,
     profanity_severity,
 )
@@ -51,7 +52,7 @@ from .memory import KIND_COMMAND, KIND_COZMO, KIND_EVENT, KIND_USER, Memory
 from .perception import FaceDetector, ObjectDetector, faces_available, objects_available, turn_angle_for_face
 from .pet_mode import PetMode
 from .recorder import VideoRecorder
-from .robot import HEARTBEAT_TIMEOUT_SECS, Robot
+from .robot import AUTO_RETURN_VOLTAGE, HEARTBEAT_TIMEOUT_SECS, Robot, dock_staging_pose, same_pose_origin, should_auto_return
 from .social import pick_angry, pick_greeting, pick_joke, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock
 from .stt import VoskListener, stt_available
 from .tts import list_voices, preset_list, tts_available
@@ -277,6 +278,93 @@ WAKE_ACKS = {
 }
 
 
+_EN_STOPWORDS = {
+    "the", "you", "your", "yours", "is", "are", "am", "i", "we", "please",
+    "thanks", "thank", "hello", "hi", "yes", "switch", "change", "english",
+    "speak", "talk", "want", "can", "could", "would", "do", "does", "it",
+    "this", "that", "to", "and", "in", "on", "for", "with", "what", "how",
+    "when", "where", "why", "who", "then", "now",
+}
+_ES_STOPWORDS = {
+    "el", "la", "los", "las", "un", "una", "es", "eres", "soy", "quiero",
+    "por", "favor", "gracias", "hola", "habla", "hablar", "cambia",
+    "cambiar", "espanol", "ingles", "si", "tu", "tus", "te", "mi", "yo",
+    "que", "como", "cuando", "donde", "para", "con", "sin", "este", "esta",
+    "eso", "haz", "dime", "cuentame", "tambien", "ahora",
+}
+_YES_TOKENS = {"yes", "yeah", "yep", "sure", "ok", "okay", "claro", "si", "vale", "bueno", "confirmo", "confirm"}
+_NO_TOKENS = {"no", "nope", "nah", "nunca", "nel"}
+
+
+def _detect_language(text: str) -> Optional[str]:
+    """Best-effort ES/EN guess from stopwords; None when too short/ambiguous."""
+    tokens = _normalize(text).split()
+    if len(tokens) < 2:
+        return None
+    en = sum(1 for t in tokens if t in _EN_STOPWORDS)
+    es = sum(1 for t in tokens if t in _ES_STOPWORDS)
+    if en >= 2 and en > es:
+        return "en"
+    if es >= 2 and es > en:
+        return "es"
+    return None
+
+
+def _voice_score(text: str, src_lang: str) -> float:
+    """How plausible a transcript is as speech in the model language that made it."""
+    tokens = _normalize(text).split()
+    if not tokens:
+        return -10.0
+    own = _EN_STOPWORDS if src_lang == "en" else _ES_STOPWORDS
+    other = _ES_STOPWORDS if src_lang == "en" else _EN_STOPWORDS
+    return (
+        2.0 * sum(1 for t in tokens if t in own)
+        - 2.0 * sum(1 for t in tokens if t in other)
+        + min(len(tokens), 12) * 0.1
+    )
+
+
+def _pick_transcript(primary: str, alt: str, primary_lang: str) -> str:
+    """Choose between the active model's transcript and the other model's.
+
+    Small Vosk models happily hallucinate fluent stopword soup in their own
+    language when fed foreign speech, so raw stopword scores mislead. The
+    primary model wins whenever its transcript coherently reads as its own
+    language; the alternate only wins when the primary transcript does NOT
+    read as the primary language but the alternate reads as its language
+    (or is a clear short "yes" the primary garbled).
+    """
+    if not alt:
+        return primary
+    if not primary:
+        return alt
+    other = "en" if primary_lang == "es" else "es"
+    primary_coherent = _detect_language(primary) == primary_lang
+    alt_coherent = _detect_language(alt) == other or (
+        _confirm_verdict(alt) == "yes" and _confirm_verdict(primary) != "yes"
+    )
+    if (
+        not primary_coherent
+        and alt_coherent
+        and _voice_score(alt, other) > _voice_score(primary, primary_lang)
+    ):
+        return alt
+    return primary
+
+
+def _confirm_verdict(text: str) -> Optional[str]:
+    """'yes'/'no' for short confirmation utterances, else None."""
+    tokens = _normalize(text).split()
+    if not tokens or len(tokens) > 5:
+        return None
+    token_set = set(tokens)
+    if token_set & _YES_TOKENS:
+        return "yes"
+    if token_set & _NO_TOKENS:
+        return "no"
+    return None
+
+
 class Hub:
     """Application state and message routing for all connected clients."""
 
@@ -296,6 +384,8 @@ class Hub:
         self._last_narrate = {}
         self._no_clients_since = None
         self._low_battery_mode = False
+        self._lowbat_streak = 0
+        self._auto_return_attempted = False
         self._social_active = False
         self._cube_active = False
         self._pending_speech = 0
@@ -326,8 +416,29 @@ class Hub:
             savage=config.personality == "unleashed",
         )
 
+        # Speech recognition follows the panel language when a Vosk model for
+        # it is installed (find_vosk_model only guarantees *some* model).
+        preferred_stt = find_vosk_model_for(self.lang)
+        if preferred_stt is not None and model_lang_of(config.vosk_model) != self.lang:
+            config.vosk_model = preferred_stt
+        self.stt_lang = model_lang_of(config.vosk_model) or self.lang
+        self._stt_langs = installed_stt_languages()
+        self._pending_lang_offer: Optional[str] = None
+        self._pending_lang_offer_ts = 0.0
+        # Dual listening: during a listening window the other language's Vosk
+        # model transcribes the same mic audio in parallel (PC-side only —
+        # Cozmo's battery is unaffected), so speech in the "wrong" language
+        # still transcribes correctly and can trigger the switch offer.
+        self.stt_alt: Optional[VoskListener] = None
+        self.stt_conv_alt: Optional[VoskListener] = None
+        self.stt_wake_alt: Optional[VoskListener] = None
+        self._voice_race: Optional[dict] = None
+        self._voice_race_lock = threading.Lock()
+        self._voice_race_seq = 0
+        self._last_voice_norm = ""
+        self._last_voice_ts = 0.0
         self._stt_available = stt_available(config.vosk_model)
-        self.stt: Optional[VoskListener] = self._make_listener(continuous=False)
+        self.stt: Optional[VoskListener] = self._make_listener(continuous=False, race_kind="ptt")
         self.stt_wake: Optional[VoskListener] = None  # created on demand
         self.wake_mode = False
 
@@ -381,7 +492,7 @@ class Hub:
         self._laugh_pending = False
         self._pet_watch_until = 0.0
         self._camera_boost_until = 0.0
-        self._phone_model = None
+        self._phone_models: Dict[str, object] = {}
         # Conversational mode: "button" (push-to-talk) or "free" (hands-free
         # turn-taking; the mic reopens conv_pause seconds after speech ends).
         try:
@@ -403,22 +514,42 @@ class Hub:
         self._llm_checked = 0.0
         self._tasks = []
 
+    def _dual_listen_on(self) -> bool:
+        """True when the other language's Vosk model should race alongside."""
+        if os.environ.get("COZMO_DUAL_LISTEN", "1") == "0":
+            return False
+        other = "en" if self.stt_lang == "es" else "es"
+        return other in self._stt_langs
+
     def _make_listener(
-        self, continuous: bool = False, wake: bool = False
+        self, continuous: bool = False, wake: bool = False, race_kind: Optional[str] = None
     ) -> Optional[VoskListener]:
-        """Build a Vosk listener: push-to-talk, wake-word, or free conversation."""
+        """Build a Vosk listener: push-to-talk, wake-word, or free conversation.
+
+        With ``race_kind`` and dual listening available, finals are routed to
+        the race collector instead of being processed directly, so the other
+        language's transcript of the same audio can win.
+        """
         if not self._stt_available:
             return None
+        use_race = bool(race_kind) and self._dual_listen_on()
         if continuous and wake:
+            if use_race:
+                on_final_wake = lambda t: self._voice_candidate(self.stt_lang, "wake", t)  # noqa: E731
+            else:
+                on_final_wake = lambda t: self._run_coro(self._on_wake_utterance(t))  # noqa: E731
             return VoskListener(
                 self.config.vosk_model,
                 continuous=True,
-                on_final=lambda t: self._run_coro(self._on_wake_utterance(t)),
+                on_final=on_final_wake,
                 on_error=lambda m: self.send_error_ts(m),
             )
         if continuous:
             # Free conversation: every utterance is a normal voice turn.
             def on_final_conv(text: str) -> None:
+                if use_race:
+                    self._voice_candidate(self.stt_lang, "conv", text)
+                    return
                 self.broadcast_ts({"type": "stt", "state": "listening", "final": text})
                 self._run_coro(self._on_voice_final(text))
 
@@ -431,6 +562,9 @@ class Hub:
                 on_error=lambda m: self.send_error_ts(m),
             )
         def on_final(text: str) -> None:
+            if use_race:
+                self._voice_candidate(self.stt_lang, "ptt", text)
+                return
             self.broadcast_ts({"type": "stt", "state": "off", "final": text})
             self._run_coro(self._on_voice_final(text))
 
@@ -441,6 +575,176 @@ class Hub:
             on_state=lambda on: self.broadcast_ts({"type": "stt", "state": "listening" if on else "off"}),
             on_error=lambda m: self.send_error_ts(m),
         )
+
+    def _make_alt_listener(self, kind: str) -> Optional[VoskListener]:
+        """Other-language listener racing the primary during a listening window.
+
+        Runs entirely on the PC (its own mic stream + Vosk model); Cozmo's
+        battery is unaffected — it only ever receives the winning transcript.
+        """
+        if not self._dual_listen_on():
+            return None
+        other = "en" if self.stt_lang == "es" else "es"
+        path = find_vosk_model_for(other)
+        if path is None or model_lang_of(path) != other:
+            return None
+        continuous = kind in ("conv", "wake")
+
+        def on_final(text: str) -> None:
+            self._voice_candidate(other, kind, text)
+
+        is_wake = kind == "wake"
+        return VoskListener(
+            path,
+            continuous=continuous,
+            on_partial=None if is_wake else (lambda t: self.broadcast_ts({"type": "stt", "state": "listening", "partial": t})),
+            on_final=on_final,
+            on_state=None if is_wake else (lambda on: self.broadcast_ts({"type": "stt", "state": "listening" if on else "off"})),
+            on_error=lambda m: self.send_error_ts(m),
+        )
+
+    _PAIR_ATTRS = {
+        "ptt": ("stt", "stt_alt"),
+        "conv": ("stt_conv", "stt_conv_alt"),
+        "wake": ("stt_wake", "stt_wake_alt"),
+    }
+
+    def _start_pair(self, kind: str) -> None:
+        primary_attr, alt_attr = self._PAIR_ATTRS[kind]
+        primary = getattr(self, primary_attr)
+        if primary is not None:
+            primary.start_listening()
+        alt = self._make_alt_listener(kind)
+        setattr(self, alt_attr, alt)
+        if alt is not None:
+            alt.start_listening()
+
+    def _stop_pair(self, kind: str) -> None:
+        primary_attr, alt_attr = self._PAIR_ATTRS[kind]
+        for attr in (primary_attr, alt_attr):
+            listener = getattr(self, attr, None)
+            if listener is not None and listener.listening:
+                try:
+                    listener.stop_listening()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    def _cancel_voice_race(self) -> None:
+        with self._voice_race_lock:
+            self._voice_race = None
+            self._voice_race_seq += 1
+
+    def _voice_candidate(self, src_lang: str, kind: str, text: str) -> None:
+        """Collect one model's transcript of an utterance; decide fast."""
+        norm = _normalize(text)
+        if not norm.strip():
+            return
+        with self._voice_race_lock:
+            if norm == self._last_voice_norm and time.time() - self._last_voice_ts < 3.0:
+                return  # the other model's copy of the utterance just decided
+            race = self._voice_race
+            if race is None or race["kind"] != kind or time.time() - race["ts"] > 3.0:
+                self._voice_race_seq += 1
+                race = {"id": self._voice_race_seq, "kind": kind, "ts": time.time(), "cands": {}}
+                self._voice_race = race
+                threading.Timer(0.9, self._decide_voice_race, args=(race["id"],)).start()
+            race["cands"].setdefault(src_lang, text)
+            race_id = race["id"]
+            both = len(race["cands"]) >= 2
+        if both:
+            self._decide_voice_race(race_id)
+
+    def _decide_voice_race(self, race_id: int) -> None:
+        with self._voice_race_lock:
+            race = self._voice_race
+            if race is None or race["id"] != race_id:
+                return
+            self._voice_race = None
+            cands = dict(race["cands"])
+            kind = race["kind"]
+        other = "en" if self.stt_lang == "es" else "es"
+        if self.stt_lang in cands and other in cands:
+            text = _pick_transcript(cands[self.stt_lang], cands[other], self.stt_lang)
+        else:
+            text = next(iter(cands.values()))
+        with self._voice_race_lock:
+            self._last_voice_norm = _normalize(text)
+            self._last_voice_ts = time.time()
+        if kind == "ptt":
+            self._stop_pair("ptt")
+        if kind == "wake":
+            self._run_coro(self._on_wake_utterance(text))
+            return
+        if kind == "conv":
+            self.broadcast_ts({"type": "stt", "state": "listening", "final": text})
+        else:
+            self.broadcast_ts({"type": "stt", "state": "off", "final": text})
+        self._run_coro(self._on_voice_final(text))
+
+    def _set_stt_language(self, lang: str) -> bool:
+        """Switch Vosk recognition to ``lang`` if a model for it is installed.
+
+        Listeners are stopped and rebuilt against the new model directory;
+        the free-mode loop picks the new listener up on its next cycle.
+        """
+        if lang == self.stt_lang:
+            return True
+        target = find_vosk_model_for(lang)
+        self._stt_langs = installed_stt_languages()
+        if target is None or model_lang_of(target) != lang:
+            self.broadcast_ts({"type": "log", "level": "warn", "message": (
+                f"🎤 Reconocimiento en {'inglés' if lang == 'en' else 'español'} no instalado; sigo con {'español' if self.stt_lang == 'es' else 'inglés'}."
+                if self.lang == "es" else
+                f"🎤 {'English' if lang == 'en' else 'Spanish'} voice model not installed; recognition stays {self.stt_lang}."
+            )})
+            return False
+        for listener in (self.stt, self.stt_alt, self.stt_conv, self.stt_conv_alt, self.stt_wake, self.stt_wake_alt):
+            if listener is not None and listener.listening:
+                try:
+                    listener.stop_listening()
+                except Exception:  # noqa: BLE001
+                    pass
+        self._cancel_voice_race()
+        self.stt_alt = None
+        self.stt_conv_alt = None
+        self.stt_wake_alt = None
+        getattr(self, "_phone_models", {}).clear()
+        self.config.vosk_model = target
+        self.stt_lang = lang
+        self._stt_available = stt_available(target)
+        self.stt = self._make_listener(continuous=False, race_kind="ptt")
+        if self.stt_conv is not None:
+            self.stt_conv = self._make_listener(continuous=True, race_kind="conv")
+        if self.wake_mode:
+            self.stt_wake = self._make_listener(continuous=True, wake=True, race_kind="wake")
+            if self.stt_wake:
+                self._start_pair("wake")
+        self.broadcast_ts({"type": "log", "level": "ok", "message": (
+            f"🎤 Reconocimiento de voz: {'inglés' if lang == 'en' else 'español'}"
+            if self.lang == "es" else
+            f"🎤 Voice recognition: {'English' if lang == 'en' else 'Spanish'}"
+        )})
+        return True
+
+    async def _switch_language(self, lang: str) -> None:
+        """Full language switch: UI strings, TTS voice and Vosk model."""
+        self.lang = lang
+        self.pet.lang = lang
+        self.robot.tts_lang = lang
+        self._set_stt_language(lang)
+        await self.broadcast(self.status())
+
+    def _maybe_offer_lang_switch(self, reply: str, detected: Optional[str]) -> str:
+        """Append a switch confirmation (in the detected language) to a reply."""
+        if not detected or detected == self.lang or self._pending_lang_offer:
+            return reply
+        self._pending_lang_offer = detected
+        self._pending_lang_offer_ts = time.time()
+        if detected == "en":
+            offer = "I noticed you're speaking English — want me to switch to English? Say 'yes' and I'll change everything (panel, replies and voice recognition)."
+        else:
+            offer = "Noté que hablas español — ¿quieres que cambie a español? Di 'sí' y cambio todo (panel, respuestas y reconocimiento de voz)."
+        return f"{reply} {offer}".strip()
 
     # ------------------------------------------------------------------
     # Strings
@@ -515,6 +819,9 @@ class Hub:
                 or (self.stt_conv and self.stt_conv.listening)
                 or (self.stt_wake and self.stt_wake.listening)
             ),
+            "stt_lang": self.stt_lang,
+            "stt_langs": self._stt_langs,
+            "dual_listen": self._dual_listen_on(),
             "conv_mode": self.conv_mode,
             "conv_pause": self.conv_pause,
             "insult_words": {
@@ -694,7 +1001,7 @@ class Hub:
             self._awaiting_confirm_name = None
             if self.stt and self.stt.listening and not self.wake_mode:
                 try:
-                    self.stt.stop_listening()
+                    self._stop_pair("ptt")
                 except Exception:  # noqa: BLE001
                     pass
             if answer is True:
@@ -732,9 +1039,45 @@ class Hub:
             # and the message flows to the normal chat below.
             if self.stt and self.stt.listening and not self.wake_mode:
                 try:
-                    self.stt.stop_listening()
+                    self._stop_pair("ptt")
                 except Exception:  # noqa: BLE001
                     pass
+        # Pending language-switch offer: a short yes/no within a minute
+        # switches panel language, replies and the Vosk recognition model.
+        if self._pending_lang_offer:
+            if time.time() - self._pending_lang_offer_ts > 60:
+                self._pending_lang_offer = None
+            else:
+                verdict = _confirm_verdict(text)
+                if verdict is not None:
+                    detected = self._pending_lang_offer
+                    self._pending_lang_offer = None
+                    self.memory.add(
+                        KIND_USER, text, lang=self.lang,
+                        emotion=self.emotions.get(), person_id=self._current_person_id,
+                    )
+                    if verdict == "yes":
+                        await self._switch_language(detected)
+                        line = (
+                            "Done — English from now on. 🎤"
+                            if detected == "en"
+                            else "Listo — español desde ahora. 🎤"
+                        )
+                        await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+                        self.memory.add(KIND_COZMO, line, lang=self.lang, emotion=self.emotions.get())
+                        if speak and self.robot.connected:
+                            self._speak_async(line)
+                    else:
+                        line = (
+                            "Okay, staying in Spanish."
+                            if detected == "en"
+                            else "Vale, seguimos en inglés."
+                        )
+                        await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+                        self.memory.add(KIND_COZMO, line, lang=self.lang, emotion="curious")
+                        if speak and self.robot.connected:
+                            self._speak_async(line, lang=detected)
+                    return
         # Semantic camera request typed in chat ("look at me", "activa tu cámara"…)
         if is_camera_request(text):
             line = (
@@ -759,20 +1102,35 @@ class Hub:
         # Insults/swears get an immediate, reliable comeback that escalates
         # past the user's own profanity — regardless of personality, never a
         # friendly soft reply and never a slow LLM round-trip.
+        detected_lang = _detect_language(text)
+        reply_lang = detected_lang or self.lang
         if pre_emotion == "angry":
-            reply = pick_angry(self.lang, severity=profanity_severity(text) or 1)
+            reply = pick_angry(reply_lang, severity=profanity_severity(text) or 1)
+            reply = self._maybe_offer_lang_switch(reply, detected_lang)
             self.emotions.set("angry", reason="user insult")
             self.memory.add(
-                KIND_COZMO, reply, lang=self.lang, emotion="angry", person_id=person_id
+                KIND_COZMO, reply, lang=reply_lang, emotion="angry", person_id=person_id
             )
             if person_id:
                 self.memory.set_person_tone(person_id, "rival", topic=text)
             self._emit_webhook("insult", text=text, person=person_id)
             await self.broadcast({"type": "chat", "role": "cozmo", "text": reply})
             if speak and self.robot.connected:
-                self._speak_async(reply)
+                self._speak_async(reply, lang=reply_lang)
             return
         if not self.llm_ok():
+            # Even with the LLM down, an other-language message still gets
+            # the switch offer (in their language) instead of silence.
+            if detected_lang and detected_lang != self.lang:
+                reply = self._maybe_offer_lang_switch("", detected_lang)
+                self.memory.add(
+                    KIND_COZMO, reply, lang=detected_lang,
+                    emotion=self.emotions.get(), person_id=person_id,
+                )
+                await self.broadcast({"type": "chat", "role": "cozmo", "text": reply})
+                if speak and self.robot.connected:
+                    self._speak_async(reply, lang=detected_lang)
+                return
             await self.log_to_ui(self.t("llm_down"), "warn")
             return
         loop = asyncio.get_running_loop()
@@ -809,15 +1167,16 @@ class Hub:
                 or tag_emotion == "angry"
                 or self.emotions.get() == "angry"
             ):
-                reply = pick_angry(self.lang, severity=profanity_severity(text) or 1)
+                reply = pick_angry(reply_lang, severity=profanity_severity(text) or 1)
             else:
                 reply = (
                     "Me he quedado sin palabras... qué incómodo."
                     if self.lang == "es"
                     else "I am speechless... awkward."
                 )
+        reply = self._maybe_offer_lang_switch(reply, detected_lang)
         self.memory.add(
-            KIND_COZMO, reply, lang=self.lang, emotion=self.emotions.get(), person_id=person_id
+            KIND_COZMO, reply, lang=reply_lang, emotion=self.emotions.get(), person_id=person_id
         )
         if person_id:
             # Remember how this conversation felt for the next greeting.
@@ -827,7 +1186,7 @@ class Hub:
                 self.memory.set_person_tone(person_id, "amigo", topic=text)
         await self.broadcast({"type": "chat", "role": "cozmo", "text": reply})
         if speak and self.robot.connected:
-            self._speak_async(reply)
+            self._speak_async(reply, lang=reply_lang)
 
     def _event_say(self, key: str) -> None:
         """Speak an event phrase through the protected queue, with cooldown.
@@ -1028,7 +1387,7 @@ class Hub:
             await asyncio.sleep(0.4)
         if self.stt and not self.stt.listening and not self.wake_mode:
             try:
-                self.stt.start_listening()
+                self._start_pair("ptt")
                 self._pc_beep()  # audible "now talk" cue on the PC speakers
                 await self.log_to_ui("🎤 Te escucho: dime tu nombre" if self.lang == "es" else "🎤 I'm listening: tell me your name", "info")
             except Exception as e:  # noqa: BLE001
@@ -1119,23 +1478,41 @@ class Hub:
         except RuntimeError:
             pass
 
-    def _recognize_pcm(self, pcm: bytes) -> str:
+    def _recognize_pcm(self, pcm: bytes, model_path=None) -> str:
         """Offline Vosk transcription of 16 kHz mono s16 PCM (phone mic)."""
         try:
             from vosk import KaldiRecognizer, Model, SetLogLevel
 
             SetLogLevel(-1)
-            if self._phone_model is None:
-                if not self.config.vosk_model:
-                    return ""
-                self._phone_model = Model(str(self.config.vosk_model))
-            recognizer = KaldiRecognizer(self._phone_model, 16000)
+            path = str(model_path or self.config.vosk_model or "")
+            if not path:
+                return ""
+            model = self._phone_models.get(path)
+            if model is None:
+                model = Model(path)
+                self._phone_models[path] = model
+            recognizer = KaldiRecognizer(model, 16000)
             for i in range(0, len(pcm), 32000):
                 recognizer.AcceptWaveform(pcm[i:i + 32000])
             return json.loads(recognizer.FinalResult()).get("text", "").strip()
         except Exception as e:  # noqa: BLE001
             log.warning("Phone audio transcription failed: %s", e)
             return ""
+
+    def _recognize_dual(self, pcm: bytes) -> str:
+        """Phone mic, dual-listening edition: transcribe the SAME uploaded
+        audio with the active model and (when enabled) the other language's
+        model, keeping the better-scoring transcript — so the language-switch
+        offer behaves exactly as with the PC microphone's double listener."""
+        primary = self._recognize_pcm(pcm)
+        if not self._dual_listen_on():
+            return primary
+        other = "en" if self.stt_lang == "es" else "es"
+        other_path = find_vosk_model_for(other)
+        if other_path is None or model_lang_of(other_path) != other:
+            return primary
+        alt = self._recognize_pcm(pcm, other_path)
+        return _pick_transcript(primary, alt, self.stt_lang)
 
     async def _handle_phone_audio(self, pcm_b64: str) -> None:
         """Phone mic upload: decode (browser already resampled) -> Vosk -> voice pipeline."""
@@ -1148,7 +1525,7 @@ class Hub:
         if len(raw) < 3200:
             return
         loop = asyncio.get_running_loop()
-        text = await loop.run_in_executor(None, self._recognize_pcm, raw)
+        text = await loop.run_in_executor(None, self._recognize_dual, raw)
         if text:
             await self._on_voice_final(text)
         else:
@@ -1978,16 +2355,26 @@ class Hub:
         if phrase:
             self._speak_async(phrase)
 
-    def _speak_async(self, text: str) -> None:
-        """Queue speech and keep the status 'speaking' flag true while pending."""
+    def _speak_async(self, text: str, lang: Optional[str] = None) -> None:
+        """Queue speech and keep the status 'speaking' flag true while pending.
+
+        ``lang`` speaks this one line in another language (e.g. a switch
+        offer in the language the user just used) without changing the
+        robot's global TTS language.
+        """
         if not self.robot.connected or not (text or "").strip():
             return
         self._pending_speech += 1
 
         def task() -> None:
+            prev_lang = self.robot.tts_lang
+            if lang:
+                self.robot.tts_lang = lang
             try:
                 self.robot.say(text)
             finally:
+                if lang and self.robot.tts_lang == lang:
+                    self.robot.tts_lang = prev_lang
                 self._pending_speech = max(0, self._pending_speech - 1)
                 if self._pending_speech == 0:
                     self.robot.stop_animation_stream()
@@ -2177,6 +2564,7 @@ class Hub:
         elif action == "disconnect":
             self._current_person_id = None
             self._face_present = False
+            self._forget_marked_pose()
             r.disconnect()
             await self.log_to_ui(self.t("disconnected"))
         elif action == "drive":
@@ -2383,10 +2771,7 @@ class Hub:
         elif action == "lang":
             lang = str(msg.get("lang", ""))
             if lang in LOG_STRINGS:
-                self.lang = lang
-                self.pet.lang = lang
-                self.robot.tts_lang = lang
-                await self.broadcast(self.status())
+                await self._switch_language(lang)
         else:
             await ws.send_text(json.dumps({"type": "error", "message": f"unknown action: {action}"}))
 
@@ -2426,10 +2811,11 @@ class Hub:
                 except RuntimeError:
                     pass
                 return
-            self.stt.start_listening()
+            self._start_pair("ptt")
             self._pc_beep()  # pleasant "now talk to me" cue
         else:
-            self.stt.stop_listening()
+            self._stop_pair("ptt")
+            self._cancel_voice_race()
 
     def _set_conv_mode(self, mode: str, pause: object = None) -> None:
         """Switch conversation mode: 'button' (push-to-talk) or 'free' hands-free.
@@ -2452,12 +2838,11 @@ class Hub:
         self.conv_mode = mode
         if mode == "free":
             # Exclusive mic ownership: stop push-to-talk and wake-word.
-            if self.stt and self.stt.listening:
-                self.stt.stop_listening()
+            self._stop_pair("ptt")
             if self.wake_mode:
                 self._toggle_wake(False)
             if self.stt_conv is None:
-                self.stt_conv = self._make_listener(continuous=True, wake=False)
+                self.stt_conv = self._make_listener(continuous=True, wake=False, race_kind="conv")
             if self._conv_task is None or self._conv_task.done():
                 try:
                     self._conv_task = asyncio.create_task(self._conv_loop())
@@ -2466,8 +2851,8 @@ class Hub:
             self.broadcast_ts({"type": "log", "level": "ok",
                                "message": f"Modo libre activado (pausa {self.conv_pause:g} s)" if self.lang == "es" else f"Free conversation on (pause {self.conv_pause:g} s)"})
         else:
-            if self.stt_conv and self.stt_conv.listening:
-                self.stt_conv.stop_listening()
+            self._stop_pair("conv")
+            self._cancel_voice_race()
             self.broadcast_ts({"type": "log", "level": "info",
                                "message": "Modo por botón activado" if self.lang == "es" else "Push-to-talk mode on"})
 
@@ -2487,7 +2872,7 @@ class Hub:
                     continue
                 listener = self.stt_conv
                 if listener is not None and not listener.listening:
-                    listener.start_listening()
+                    self._start_pair("conv")
                     self._pc_beep()
                     await self.log_to_ui(
                         "🎤 Modo libre: te escucho" if self.lang == "es" else "🎤 Free mode: I'm listening",
@@ -2498,14 +2883,13 @@ class Hub:
                 while self.conv_mode == "free" and not self._social_active:
                     if self._pending_speech > 0 or self.robot.is_speaking:
                         if listener is not None and listener.listening:
-                            listener.stop_listening()
+                            self._stop_pair("conv")
                         break
                     await asyncio.sleep(0.3)
         except asyncio.CancelledError:
             pass
         finally:
-            if self.stt_conv and self.stt_conv.listening:
-                self.stt_conv.stop_listening()
+            self._stop_pair("conv")
 
     def _toggle_wake(self, enabled: bool) -> None:
         if not self._stt_available:
@@ -2514,16 +2898,15 @@ class Hub:
         if enabled:
             if self.conv_mode == "free":
                 self._set_conv_mode("button")  # wake-word owns the mic now
-            if self.stt and self.stt.listening:
-                self.stt.stop_listening()
+            self._stop_pair("ptt")
             if self.stt_wake is None:
-                self.stt_wake = self._make_listener(continuous=True, wake=True)
+                self.stt_wake = self._make_listener(continuous=True, wake=True, race_kind="wake")
             if self.stt_wake:
-                self.stt_wake.start_listening()
+                self._start_pair("wake")
             self.wake_mode = True
         else:
-            if self.stt_wake:
-                self.stt_wake.stop_listening()
+            self._stop_pair("wake")
+            self._cancel_voice_race()
             self.wake_mode = False
         self.broadcast_ts({
             "type": "log",
@@ -2532,10 +2915,21 @@ class Hub:
         })
         self.broadcast_ts(self.status())
 
+    def _forget_marked_pose(self) -> None:
+        """Drop the marked pose (new connection = new pose origin frame)."""
+        self._marked_pose = None
+        self._lowbat_streak = 0
+        self._auto_return_attempted = False
+
     async def _mark_pose(self) -> None:
-        """Remember the current pose as the return-home target."""
+        """Remember the current pose as the return-home target.
+
+        Marked while on the charger, it becomes the return-to-base target
+        (staging point + blind reverse onto the contacts on go-home).
+        """
         es = self.lang == "es"
-        pose = (self.robot.telemetry() or {}).get("pose") or {}
+        telemetry = self.robot.telemetry() or {}
+        pose = telemetry.get("pose") or {}
         if not self.robot.connected or not pose:
             await self.log_to_ui(
                 "📍 Sin pose todavía: conecta el robot y espera unos segundos."
@@ -2543,13 +2937,22 @@ class Hub:
                 "warn",
             )
             return
-        self._marked_pose = dict(pose)
-        await self.log_to_ui(
-            f"📍 Casa fijada: x={pose['x']:.0f} y={pose['y']:.0f} · {pose['angle_deg']:.0f}°"
-            if es else
-            f"📍 Home marked: x={pose['x']:.0f} y={pose['y']:.0f} · {pose['angle_deg']:.0f}°",
-            "ok",
-        )
+        marked = dict(pose)
+        marked["on_charger"] = bool(telemetry.get("on_charger"))
+        self._marked_pose = marked
+        if marked["on_charger"]:
+            line = (
+                f"📍 Base fijada (¡en el cargador!): x={pose['x']:.0f} y={pose['y']:.0f} · {pose['angle_deg']:.0f}°"
+                if es else
+                f"📍 Base marked (on the charger!): x={pose['x']:.0f} y={pose['y']:.0f} · {pose['angle_deg']:.0f}°"
+            )
+        else:
+            line = (
+                f"📍 Casa fijada: x={pose['x']:.0f} y={pose['y']:.0f} · {pose['angle_deg']:.0f}°"
+                if es else
+                f"📍 Home marked: x={pose['x']:.0f} y={pose['y']:.0f} · {pose['angle_deg']:.0f}°"
+            )
+        await self.log_to_ui(line, "ok")
         await self.broadcast(self.status())
 
     async def _go_home(self) -> None:
@@ -2561,7 +2964,75 @@ class Hub:
             )
             return
         marked = self._marked_pose
-        await self._go_to_pose(marked.get("x"), marked.get("y"), marked.get("angle_deg"))
+        current = (self.robot.telemetry() or {}).get("pose") or {}
+        if not same_pose_origin(marked, current):
+            await self.log_to_ui(
+                "🏠 La pose marcada ya no vale: Cozmo fue levantado/apoyado (nuevo origen) o reconectado. Vuelve a marcar con 📍."
+                if self.lang == "es" else
+                "🏠 Marked pose no longer valid: Cozmo was picked up/put down (new origin) or reconnected. Mark again with 📍.",
+                "warn",
+            )
+            return
+        if marked.get("on_charger"):
+            await self._return_to_base(marked)
+        else:
+            await self._go_to_pose(marked.get("x"), marked.get("y"), marked.get("angle_deg"))
+
+    async def _return_to_base(self, marked: dict) -> bool:
+        """Return to a marked docked pose: staging point, then blind reverse.
+
+        Goes to a staging point in front of the charger (same heading as
+        when docked), reverses slowly onto the contacts until IS_ON_CHARGER
+        reads true, then waits briefly for the flag (it can lag contact).
+        """
+        es = self.lang == "es"
+        staging = dock_staging_pose(marked)
+        line = "🔋 Batería baja: vuelvo a mi base…" if es else "🔋 Low battery: heading back to my base…"
+        await self.log_to_ui(line, "warn")
+        self._speak_async(line)
+        await self._go_to_pose(staging["x"], staging["y"], staging["angle_deg"])
+        # Wait for the firmware path to finish (pose near staging, not moving).
+        deadline = time.time() + 40
+        while time.time() < deadline:
+            telemetry = self.robot.telemetry() or {}
+            pose = telemetry.get("pose") or {}
+            if telemetry.get("on_charger"):
+                break
+            if pose and not telemetry.get("moving"):
+                dx = float(pose.get("x", 0.0)) - staging["x"]
+                dy = float(pose.get("y", 0.0)) - staging["y"]
+                if (dx * dx + dy * dy) ** 0.5 < 80:
+                    break
+            await asyncio.sleep(0.5)
+        telemetry = self.robot.telemetry() or {}
+        if telemetry.get("on_charger"):
+            await self.log_to_ui("🔌 ¡Ya estoy en la base!" if es else "🔌 I'm back on the base!", "ok")
+            return True
+        r = self.robot
+        loop = asyncio.get_running_loop()
+        try:
+            await loop.run_in_executor(None, lambda: r.submit(r.dock_reverse).result(timeout=60))
+        except Exception as e:  # noqa: BLE001
+            log.warning("dock_reverse failed: %s", e)
+        # The contact flag can lag physical contact by a few seconds.
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            if (self.robot.telemetry() or {}).get("on_charger"):
+                line = "🔌 ¡En la base, cargando!" if es else "🔌 On the base, charging!"
+                await self.log_to_ui(line, "ok")
+                self._speak_async(line)
+                self._emit_webhook("docked")
+                await self.broadcast(self.status())
+                return True
+            await asyncio.sleep(0.5)
+        line = (
+            "🧭 No logré acoplarme a la base: ponme en el cargador 🔋"
+            if es else "🧭 I couldn't dock onto the base: put me on the charger 🔋"
+        )
+        await self.log_to_ui(line, "error")
+        self._speak_async(line)
+        self._emit_webhook("dock_failed")
+        return False
 
     async def _go_to_pose(self, x, y, angle) -> None:
         """Command a firmware go_to_pose with safety checks (see robot.py)."""
@@ -2963,6 +3434,7 @@ class Hub:
                             else "💔 Robot disconnected (no heartbeat). Bring it near WiFi and press Connect",
                             "error",
                         )
+                        self._forget_marked_pose()
                         self.robot.disconnect()
                 await self._maybe_warn_low_battery()
                 await self._maybe_auto_disconnect()
@@ -3048,6 +3520,22 @@ class Hub:
         telemetry = self.robot.telemetry()
         if telemetry.get("on_charger") or telemetry.get("charging"):
             self._low_battery_mode = False
+            self._lowbat_streak = 0
+            self._auto_return_attempted = False
+            return
+        # Autonomous return to a marked base pose on sustained low battery
+        # (streak-filtered so motor-load voltage sag cannot trigger it).
+        if voltage <= AUTO_RETURN_VOLTAGE:
+            self._lowbat_streak += 1
+        else:
+            self._lowbat_streak = 0
+        if should_auto_return(
+            voltage, telemetry, self._marked_pose, telemetry.get("pose") or {},
+            self._lowbat_streak, self._auto_return_attempted,
+            auto_enabled=os.environ.get("COZMO_AUTO_RETURN", "1") != "0",
+        ):
+            self._auto_return_attempted = True
+            asyncio.create_task(self._return_to_base(self._marked_pose))
             return
         if voltage < LOW_BATTERY_CRITICAL:
             if not self._low_battery_mode:
@@ -3090,6 +3578,7 @@ class Hub:
             return
         self._no_clients_since = None
         log.info("Auto-disconnecting: %.0f min idle to save battery", IDLE_DISCONNECT_MIN)
+        self._forget_marked_pose()
         self.robot.disconnect()
 
 

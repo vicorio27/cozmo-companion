@@ -337,7 +337,7 @@ Variables de entorno:
 | Variable | Por defecto | Para qué |
 |---|---|---|
 | `COZMO_HOST` / `COZMO_PORT` | `127.0.0.1` / `8000` | Bind del servidor web |
-| `COZMO_LANG` | `es` | Idioma de UI/logs (`es`/`en`) |
+| `COZMO_LANG` | `es` | Idioma de UI/logs (`es`/`en`); también selecciona el modelo Vosk de reconocimiento de ese idioma si está instalado |
 | `COZMO_OLLAMA_URL` / `COZMO_OLLAMA_MODEL` | `http://localhost:11434` / `phi3` | LLM |
 | `COZMO_PERSONALITY` | `unleashed` | Personalidad por defecto: la mascota grosera graciosa (`default` = Amigable) |
 | `COZMO_VOSK_MODEL` | autodescubrimiento | Modelo STT |
@@ -350,6 +350,7 @@ Variables de entorno:
 | `COZMO_ANIM_IDLE_SECS` | `3` | Apagar el stream de 30 fps tras inactividad (`0` off) |
 | `COZMO_CAMERA_RESOLUTION` | `qvga` | `qqvga` (160×120, ahorra batería), `qvga` (320×240), `cvga`, `vga` |
 | `COZMO_IDLE_DISCONNECT_MIN` | `10` | Desconectar tras N min sin clientes web (`0` off) |
+| `COZMO_DUAL_LISTEN` | `1` | Corre ambos modelos Vosk (ES+EN) en paralelo durante las ventanas de escucha para transcribir bien habla en el otro idioma (`0` lo desactiva; solo CPU del PC, la batería de Cozmo no cambia) |
 | `COZMO_TOUCH_THRESHOLD` | `3000` | Sensibilidad del sensor del lomo (`0` desactiva caricias) |
 | `COZMO_SOCIAL_LLM` | `0` | Usar el LLM para las frases sociales (más lento, más variedad) |
 

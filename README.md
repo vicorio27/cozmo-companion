@@ -340,7 +340,7 @@ Environment variables:
 | Variable | Default | Purpose |
 |---|---|---|
 | `COZMO_HOST` / `COZMO_PORT` | `127.0.0.1` / `8000` | Web server bind |
-| `COZMO_LANG` | `es` | UI/log language (`es`/`en`) |
+| `COZMO_LANG` | `es` | UI/log language (`es`/`en`); also selects that language's Vosk recognition model when installed |
 | `COZMO_OLLAMA_URL` / `COZMO_OLLAMA_MODEL` | `http://localhost:11434` / `phi3` | LLM |
 | `COZMO_PERSONALITY` | `unleashed` | Default personality: the rude funny bastard pet (`default` = Friendly) |
 | `COZMO_VOSK_MODEL` | auto-discovery | STT model |
@@ -353,6 +353,7 @@ Environment variables:
 | `COZMO_ANIM_IDLE_SECS` | `3` | Disable the 30 fps animation stream after idle (`0` off) |
 | `COZMO_CAMERA_RESOLUTION` | `qvga` | `qqvga` (160×120, saves battery), `qvga` (320×240), `cvga`, `vga` |
 | `COZMO_IDLE_DISCONNECT_MIN` | `10` | Disconnect after N min with no browser clients (`0` off) |
+| `COZMO_DUAL_LISTEN` | `1` | Race both Vosk models (ES+EN) during listening windows so cross-language speech transcribes correctly (`0` disables; PC CPU only, Cozmo battery unchanged) |
 | `COZMO_TOUCH_THRESHOLD` | `3000` | Backpack touch sensitivity (`0` disables petting) |
 | `COZMO_SOCIAL_LLM` | `0` | Use the LLM for social-scan lines (slower, more varied) |
 

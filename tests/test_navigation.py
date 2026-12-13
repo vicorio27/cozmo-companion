@@ -11,7 +11,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from companion.robot import GOTO_MAX_DISTANCE_MM, Robot, wrap_degrees  # noqa: E402
+from companion.robot import (  # noqa: E402
+    GOTO_MAX_DISTANCE_MM,
+    Robot,
+    dock_staging_pose,
+    same_pose_origin,
+    should_auto_return,
+    wrap_degrees,
+)
 
 
 class FakeClient:
@@ -103,6 +110,103 @@ class TestGoToPose(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             robot.go_to_pose(100, 0)
         self.assertEqual(fake.calls, [])
+
+
+class TestReturnToBaseHelpers(unittest.TestCase):
+    def test_staging_pose_along_heading(self):
+        self.assertEqual(dock_staging_pose({"x": 0, "y": 0, "angle_deg": 0}),
+                         {"x": 180.0, "y": 0.0, "angle_deg": 0.0})
+        north = dock_staging_pose({"x": 10, "y": 20, "angle_deg": 90})
+        self.assertAlmostEqual(north["x"], 10)
+        self.assertAlmostEqual(north["y"], 200)
+        west = dock_staging_pose({"x": 0, "y": 0, "angle_deg": 180})
+        self.assertAlmostEqual(west["x"], -180)
+        self.assertAlmostEqual(west["y"], 0, places=6)
+
+    def test_same_pose_origin(self):
+        self.assertTrue(same_pose_origin({"origin_id": 1}, {"origin_id": 1}))
+        self.assertFalse(same_pose_origin({"origin_id": 1}, {"origin_id": 2}))
+        self.assertFalse(same_pose_origin({}, {"origin_id": 1}))
+        self.assertFalse(same_pose_origin(None, {"origin_id": 1}))
+
+    def _auto_kwargs(self, **over):
+        base = dict(
+            voltage=3.5, telemetry={},
+            marked_pose={"x": 0, "y": 0, "angle_deg": 0, "origin_id": 1, "on_charger": True},
+            current_pose={"x": 100, "y": 0, "origin_id": 1},
+            streak=3, attempted=False,
+        )
+        base.update(over)
+        return base
+
+    def test_should_auto_return_happy_path(self):
+        self.assertTrue(should_auto_return(**self._auto_kwargs()))
+
+    def test_should_auto_return_guards(self):
+        self.assertFalse(should_auto_return(**self._auto_kwargs(attempted=True)))
+        self.assertFalse(should_auto_return(**self._auto_kwargs(streak=2)))
+        self.assertFalse(should_auto_return(**self._auto_kwargs(voltage=3.7)))
+        self.assertFalse(should_auto_return(**self._auto_kwargs(auto_enabled=False)))
+        self.assertFalse(should_auto_return(
+            **self._auto_kwargs(marked_pose={"x": 0, "y": 0, "origin_id": 1, "on_charger": False})))
+        self.assertFalse(should_auto_return(
+            **self._auto_kwargs(current_pose={"x": 100, "y": 0, "origin_id": 2})))
+        self.assertFalse(should_auto_return(
+            **self._auto_kwargs(current_pose={"x": 900, "y": 0, "origin_id": 1})))
+        self.assertFalse(should_auto_return(
+            **self._auto_kwargs(telemetry={"picked_up": True})))
+        self.assertFalse(should_auto_return(
+            **self._auto_kwargs(telemetry={"on_charger": True})))
+
+
+class DockFakeClient:
+    """Minimal pycozmo client surface for Robot.dock_reverse/telemetry."""
+
+    def __init__(self, dock_after_bursts=3):
+        import pycozmo.robot as robot_mod
+        import pycozmo.util as util
+
+        self._flags = robot_mod.RobotStatusFlag
+        self.pose = util.Pose(0, 0, 0.0, angle_z=util.Angle(degrees=0), origin_id=1)
+        self.pose_frame_id = 7
+        self.head_angle = util.Angle(degrees=0)
+        self.robot_orientation = None
+        self.robot_status = 0
+        self.drive_calls = []
+        self._dock_after = dock_after_bursts
+
+    def drive_wheels(self, lwheel_speed, rwheel_speed, duration=None, **_kw):
+        self.drive_calls.append((lwheel_speed, rwheel_speed, duration))
+        reverses = sum(1 for left, _r, _d in self.drive_calls if left < 0)
+        if reverses >= self._dock_after:
+            self.robot_status = int(self._flags.IS_ON_CHARGER)
+
+    def go_to_pose(self, pose, relative_to_robot=False):
+        raise AssertionError("dock_reverse must not call go_to_pose")
+
+
+class TestDockReverse(unittest.TestCase):
+    def _robot(self, dock_after):
+        robot = Robot()
+        fake = DockFakeClient(dock_after_bursts=dock_after)
+        robot._client = fake
+        robot._connected = True
+        robot._heartbeat_count = 1
+        robot._last_heartbeat_ts = time.time()
+        return robot, fake
+
+    def test_reverse_until_contacts(self):
+        robot, fake = self._robot(dock_after=3)
+        self.assertTrue(robot.dock_reverse(max_reverse_mm=280))
+        reverses = [c for c in fake.drive_calls if c[0] < 0]
+        self.assertEqual(len(reverses), 3)
+        self.assertTrue(all(c[0] == -60.0 and c[1] == -60.0 for c in reverses))
+
+    def test_reverse_budget_exhausted(self):
+        robot, fake = self._robot(dock_after=999)
+        self.assertFalse(robot.dock_reverse(max_reverse_mm=30))
+        reverses = [c for c in fake.drive_calls if c[0] < 0]
+        self.assertEqual(len(reverses), 3)  # 0/15/30mm starts, 45mm travelled
 
 
 if __name__ == "__main__":

@@ -44,6 +44,64 @@ GOTO_MAX_DISTANCE_MM = 800.0
 def wrap_degrees(angle_deg: float) -> float:
     """Normalize an angle in degrees to [-180, 180)."""
     return (float(angle_deg) + 180.0) % 360.0 - 180.0
+
+
+# Autonomous return-to-base (low battery -> marked docked pose). Pycozmo has
+# no charger-marker vision, so the base pose is whatever pose was marked
+# while docked, in the same origin frame (a pick-up/put-down resets it).
+AUTO_RETURN_VOLTAGE = 3.55   # volts, sustained (see streak below)
+AUTO_RETURN_STREAK = 3       # consecutive low readings (~6 s in the status loop)
+DOCK_STAGING_MM = 180.0      # staging point in front of the charger
+DOCK_REVERSE_MAX_MM = 280.0  # blind reverse budget onto the contacts
+
+
+def same_pose_origin(a, b) -> bool:
+    """True if two pose snapshots share a frame origin (comparable coords)."""
+    if not a or not b:
+        return False
+    oa, ob = a.get("origin_id"), b.get("origin_id")
+    return oa is not None and ob is not None and int(oa) == int(ob)
+
+
+def dock_staging_pose(marked_pose: dict, staging_mm: float = DOCK_STAGING_MM) -> dict:
+    """Staging point in front of the marked docked pose, same heading.
+
+    ``marked_pose`` is the pose recorded while docked (nose facing outward,
+    away from the charger back). The staging point sits ``staging_mm`` ahead
+    of it along that heading, from where a blind reverse (``dock_reverse``)
+    backs onto the contacts.
+    """
+    import math
+
+    ang = math.radians(float(marked_pose.get("angle_deg", 0.0)))
+    return {
+        "x": float(marked_pose.get("x", 0.0)) + staging_mm * math.cos(ang),
+        "y": float(marked_pose.get("y", 0.0)) + staging_mm * math.sin(ang),
+        "angle_deg": wrap_degrees(float(marked_pose.get("angle_deg", 0.0))),
+    }
+
+
+def should_auto_return(voltage, telemetry, marked_pose, current_pose,
+                       streak, attempted, auto_enabled=True) -> bool:
+    """Pure trigger policy for autonomous low-battery return to base."""
+    if not auto_enabled or attempted or streak < AUTO_RETURN_STREAK:
+        return False
+    if voltage is None or float(voltage) > AUTO_RETURN_VOLTAGE:
+        return False
+    telemetry = telemetry or {}
+    if telemetry.get("on_charger") or telemetry.get("charging"):
+        return False
+    if telemetry.get("picked_up") or telemetry.get("cliff"):
+        return False
+    if not marked_pose or not marked_pose.get("on_charger"):
+        return False
+    if not same_pose_origin(marked_pose, current_pose):
+        return False
+    distance = (
+        (float(current_pose.get("x", 0.0)) - float(marked_pose.get("x", 0.0))) ** 2
+        + (float(current_pose.get("y", 0.0)) - float(marked_pose.get("y", 0.0))) ** 2
+    ) ** 0.5
+    return distance <= GOTO_MAX_DISTANCE_MM
 SPEAK_SECS_PER_CHAR = 0.08
 
 # Cozmo's speaker volume (0..65535). SAPI TTS tends to be quiet at the default.
@@ -732,6 +790,33 @@ class Robot:
         return self.go_to_pose(
             current["x"] + float(dx_mm), current["y"] + float(dy_mm), angle_deg=angle_deg
         )
+
+    def dock_reverse(self, max_reverse_mm: float = DOCK_REVERSE_MAX_MM,
+                     speed_mmps: float = 60.0, burst_s: float = 0.25) -> bool:
+        """Reverse slowly until the charger contacts read as engaged.
+
+        Blind final docking: short backward bursts (~15 mm each), polling
+        the IS_ON_CHARGER flag between bursts, up to ``max_reverse_mm``.
+        The contact flag can lag a little after physical contact, so the
+        caller should also wait briefly for it after this returns False.
+        Runs on the robot thread (via submit). Returns True if docked.
+        """
+        self._get_client()
+        step_mm = abs(float(speed_mmps)) * float(burst_s)
+        travelled = 0.0
+        while travelled <= float(max_reverse_mm):
+            telemetry = self.telemetry()
+            if telemetry.get("on_charger"):
+                self.stop()
+                return True
+            if telemetry.get("picked_up") or telemetry.get("cliff"):
+                self.stop()
+                return False
+            self.drive(-abs(float(speed_mmps)), -abs(float(speed_mmps)), burst_s)
+            travelled += step_mm
+            time.sleep(0.05)
+        self.stop()
+        return bool(self.telemetry().get("on_charger"))
 
     def move_lift(self, value: float) -> None:
         """Move lift to an absolute position, 0.0 (down) to 1.0 (up)."""
