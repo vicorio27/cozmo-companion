@@ -19,20 +19,58 @@ _VOSK_SEARCH_DIRS = [
 ]
 
 
-def find_vosk_model() -> Optional[Path]:
-    """Return the first Vosk model directory found, or None."""
-    env = os.environ.get("COZMO_VOSK_MODEL")
-    if env:
-        p = Path(env)
-        return p if p.is_dir() else None
+_VOSK_MODEL_LANG_HINTS = {"es": ("-es-", "spanish"), "en": ("-en-", "english")}
+
+
+def _vosk_model_dirs() -> list:
+    """All installed Vosk model directories (each contains 'am' or 'conf')."""
+    found = []
     for base in _VOSK_SEARCH_DIRS:
         if not base.is_dir():
             continue
         for child in sorted(base.iterdir()):
-            # A Vosk model dir always contains an "am" or "conf" subfolder.
             if child.is_dir() and ((child / "am").exists() or (child / "conf").exists()):
-                return child
+                found.append(child)
+    return found
+
+
+def model_lang_of(path) -> Optional[str]:
+    """Language a Vosk model directory is for ('es'/'en') by its name, or None."""
+    if not path:
+        return None
+    name = Path(path).name.lower()
+    for lang, hints in _VOSK_MODEL_LANG_HINTS.items():
+        if any(hint in name for hint in hints):
+            return lang
     return None
+
+
+def find_vosk_model_for(lang: str) -> Optional[Path]:
+    """Best Vosk model for ``lang``: env override, matching model, else any."""
+    env = os.environ.get("COZMO_VOSK_MODEL")
+    if env:
+        p = Path(env)
+        return p if p.is_dir() else None
+    dirs = _vosk_model_dirs()
+    for child in dirs:
+        if model_lang_of(child) == lang:
+            return child
+    return dirs[0] if dirs else None
+
+
+def find_vosk_model() -> Optional[Path]:
+    """Default Vosk model (Spanish-preferred, backwards compatible)."""
+    return find_vosk_model_for("es")
+
+
+def installed_stt_languages() -> list:
+    """Languages with an installed Vosk model, e.g. ['en', 'es']."""
+    langs = []
+    for child in _vosk_model_dirs():
+        lang = model_lang_of(child)
+        if lang and lang not in langs:
+            langs.append(lang)
+    return sorted(langs)
 
 
 def find_yolo_model() -> Optional[Path]:
