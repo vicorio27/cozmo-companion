@@ -59,6 +59,32 @@ PHRASES = {
     },
 }
 
+OBSERVE_SEEN = {
+    "es": [
+        "Veo a alguien por ahí. Hola, humano misterioso.",
+        "Hay {n} persona(s) en mi vista. Interesante.",
+        "Veo movimiento frente a mí. ¿Eres tú, humano?",
+    ],
+    "en": [
+        "I see someone over there. Hello, mysterious human.",
+        "There are {n} person(s) in my view. Interesting.",
+        "I see movement in front of me. Is that you, human?",
+    ],
+}
+
+OBSERVE_EMPTY = {
+    "es": [
+        "La habitación está tranquila. Voy a seguir mirando.",
+        "No veo a nadie... ¿mis cubos estarán por ahí?",
+        "Nada a la vista. Mejor exploro un poco.",
+    ],
+    "en": [
+        "The room is quiet. I'll keep looking.",
+        "I don't see anyone... maybe my cubes are around here?",
+        "Nothing in sight. Better explore a bit.",
+    ],
+}
+
 USER_IDLE_GRACE = 15.0  # seconds of user inactivity before the pet acts
 
 
@@ -74,11 +100,14 @@ class PetMode:
         min_interval: float = 18.0,
         max_interval: float = 45.0,
         savage: bool = False,
+        owner_info: Optional[Callable[[], dict]] = None,
     ) -> None:
         self._robot = robot
         self._emotions = emotions
         self.lang = lang
         self.savage = savage
+        self._owner_info = owner_info
+        self._cube_routine_idx = 0
         self._on_action = on_action
         self._min = min_interval
         self._max = max_interval
@@ -134,6 +163,44 @@ class PetMode:
         emotion = self._emotions.get()
         phrases = PHRASES.get(emotion, {}).get(self.lang) or PHRASES.get(emotion, {}).get("en", [])
         phrase = random.choice(phrases) if phrases else None
+
+        # Routine priority (owner's spec): cubes first, then his owner,
+        # then mood/explore. Upside-down or held: ask to be put right first.
+        try:
+            tel = self._robot.telemetry() or {}
+        except Exception:  # noqa: BLE001
+            tel = {}
+        if tel.get("picked_up") or tel.get("orientation") in (
+            "ON_FACE", "ON_BACK", "ON_LEFT_SIDE", "ON_RIGHT_SIDE"
+        ):
+            line = (
+                "Estoy del revés o me tienes en la mano: ponme derecho para seguir explorando."
+                if self.lang == "es" else
+                "I'm upside down or you're holding me: put me upright so I can keep exploring."
+            )
+            self._robot.submit(self._wrap(lambda: self._robot.say(line)))
+            return "pide que lo pongan derecho 🙃"
+        try:
+            if self._robot.cube_fresh():
+                kind = ("line", "bring", "stack", "play")[self._cube_routine_idx % 4]
+                self._cube_routine_idx += 1
+                desc = {
+                    "line": "pone el cubo en línea 🧱",
+                    "bring": "trae el cubo 🧱",
+                    "stack": "apila los cubos 🧱",
+                    "play": "juega con el cubo 🧱",
+                }[kind]
+                self._robot.submit(self._wrap(lambda k=kind: self._robot.cube_routine(k)))
+                return desc
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            info = self._owner_info() if self._owner_info else None
+        except Exception:  # noqa: BLE001
+            info = None
+        if info and info.get("name") and time.time() - float(info.get("person_ts", 0) or 0) < 180:
+            self._robot.submit(self._wrap(self._seek_owner))
+            return f"busca a {info.get('name')} 🧭"
 
         def say_phrase() -> None:
             self._robot.say(phrase)
@@ -217,10 +284,12 @@ class PetMode:
             if not on_charger:
                 surprises.append(("giro sorpresa 🌀", lambda: self._robot.turn(360.0)))
             options = [random.choice(surprises)]
-        # Free mode bonus: if a cube was seen recently, go play with it.
+        # Cubes are handled by the priority routine at the top; here, if he
+        # sees someone who is not the recognized owner, comment on it.
         try:
-            if self._robot.cube_fresh():
-                options.append(("juega con el cubo 🧱", self._robot.play_with_cube))
+            info = self._owner_info() if self._owner_info else None
+            if info and time.time() - float(info.get("ts", 0) or 0) < 120 and int(info.get("faces", 0) or 0) >= 1 and not info.get("name"):
+                options.append(("comenta lo que ve 👀", self._observe))
         except Exception:  # noqa: BLE001
             pass
         if not options:
@@ -229,6 +298,59 @@ class PetMode:
         description, action = random.choice(options)
         self._robot.submit(self._wrap(action))
         return description
+
+    def _seek_owner(self) -> None:
+        """Turn toward the owner, keep his face centered, wave and invite play."""
+        info = self._owner_info() if self._owner_info else {}
+        info = info or {}
+        name = info.get("name") or "Alejo"
+        try:
+            angle = float(info.get("angle") or 0)
+        except (TypeError, ValueError):
+            angle = 0.0
+        if abs(angle) > 5:
+            try:
+                self._robot.turn(max(-35.0, min(35.0, angle)))
+                time.sleep(0.3)
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            cy = float(info.get("cy") or 0.5)
+        except (TypeError, ValueError):
+            cy = 0.5
+        try:
+            self._robot.move_head(max(0.15, min(0.95, 0.95 - cy * 0.7)))
+        except Exception:  # noqa: BLE001
+            pass
+        # Attention gesture: raise the lift arm toward the person (stays
+        # below the face camera), then ask if they want to play.
+        try:
+            self._robot.move_lift(0.5)
+        except Exception:  # noqa: BLE001
+            pass
+        if self.lang == "es":
+            line = f"{name}, te veo. ¿Jugamos? Di sí si quieres jugar conmigo."
+        else:
+            line = f"{name}, I see you. Shall we play? Say yes if you want to play with me."
+        self._robot.say(line)
+        try:
+            self._robot.move_lift(0.15)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _observe(self) -> None:
+        """Look around and say what he sees (or that he sees nothing)."""
+        try:
+            self._robot.look_around()
+        except Exception:  # noqa: BLE001
+            pass
+        info = self._owner_info() if self._owner_info else {}
+        faces = int((info or {}).get("faces", 0) or 0)
+        if faces >= 1:
+            line = random.choice(OBSERVE_SEEN.get(self.lang, OBSERVE_SEEN["en"])).format(n=faces)
+        else:
+            line = random.choice(OBSERVE_EMPTY.get(self.lang, OBSERVE_EMPTY["en"]))
+        self._robot.say(line)
 
     def _rest_pose(self) -> None:
         self._robot.move_head(0.0)

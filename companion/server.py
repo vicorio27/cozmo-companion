@@ -454,6 +454,7 @@ class Hub:
                 _pet_interval("COZMO_PET_MAX_SECS", 45.0),
             ),
             savage=config.personality == "unleashed",
+            owner_info=self._pet_vision_info,
         )
 
         # Speech recognition follows the panel language when a Vosk model for
@@ -495,6 +496,8 @@ class Hub:
                 self._faces_available = False
         self.faces_enabled = False
         self._face_present = False
+        self._last_recognized: Optional[dict] = None
+        self._last_faces_info: Dict[str, object] = {"faces": 0, "ts": 0.0}
         self._face_absent_checks = 0
         self._face_task = None
         self._social_detector = None
@@ -1449,7 +1452,7 @@ class Hub:
         )
         if person and person.get("tone") == "rival" and not savage and self.lang == "es":
             line += " Y bailando, para que no digas que no tengo ritmo."
-        self.emotions.set("excited", reason="shared laughter", force=True)
+        self.emotions.set("happy", reason="shared laughter", force=True)
         await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
         self.memory.add(
             KIND_COZMO, line, lang=self.lang,
@@ -2012,6 +2015,9 @@ class Hub:
             "push": ("A empujar ese cubo." if es else "Time to push that cube."),
             "pickup": ("Intentando recoger el cubo…" if es else "Trying to pick up the cube…"),
             "play": ("¡A jugar con el cubo! Si no enciendo, tócame para despertarme." if es else "Let's play with the cube! If I'm not lit, tap me to wake me."),
+            "line": ("Voy a poner el cubo en línea empujándolo con cuidado." if es else "I'll line the cube up by pushing it carefully."),
+            "bring": ("Voy por el cubo y te lo traigo." if es else "I'll fetch the cube and bring it to you."),
+            "stack": ("Voy a intentar apilar los cubos." if es else "I'll try to stack the cubes."),
         }
         self._cube_active = True
         self.emotions.set("curious", reason="cube play")
@@ -2052,6 +2058,16 @@ class Hub:
                 ) if carrying else (
                     "Casi lo agarro… el cubo se escurrió como gelatina." if es else "Almost had it… the cube slipped away like jelly."
                 )
+            elif kind in ("line", "bring", "stack"):
+                outcome = await loop.run_in_executor(None, r.cube_routine, kind)
+                found = outcome in ("lined", "brought", "stacked")
+                lines = {
+                    "lined": ("¡En línea! Empujado y verificado, humano." if es else "Lined up! Pushed and verified, human."),
+                    "brought": ("¡Te traje el cubo! Aquí está, en el suelo." if es else "I brought you the cube! Here it is, on the floor."),
+                    "stacked": ("¡Apilado! Un cubo sobre otro, soy un maestro." if es else "Stacked! One cube on another, I'm a master."),
+                    "found": ("Lo encontré, pero la rutina no salió completa, humano." if es else "I found it, but the routine didn't complete, human."),
+                }
+                line = lines.get(outcome, lines["found"])
             else:  # play
                 outcome = await loop.run_in_executor(None, r.play_with_cube)
                 found = outcome in ("carrying", "played")
@@ -2788,7 +2804,7 @@ class Hub:
             asyncio.create_task(self._go_home())
         elif action == "cube_game":
             asyncio.create_task(self._cube_game_quicktap())
-        elif action in ("cube_search", "cube_approach", "cube_push", "cube_pickup", "cube_play"):
+        elif action.startswith("cube_"):
             asyncio.create_task(self._cube_action(action.split("_", 1)[1]))
         elif action == "learn_face":
             asyncio.create_task(
@@ -3435,6 +3451,17 @@ class Hub:
                 log.exception("camera loop error")
             await asyncio.sleep(interval)
 
+    def _pet_vision_info(self) -> Dict[str, object]:
+        """Latest vision state for pet mode: who/where the owner (or anyone) is."""
+        info: Dict[str, object] = dict(self._last_faces_info)
+        rec = self._last_recognized or {}
+        info["name"] = rec.get("name")
+        info["angle"] = rec.get("angle")
+        info["cy"] = rec.get("cy")
+        info["person_ts"] = rec.get("ts", 0.0)
+        info["ts"] = max(float(info.get("ts", 0.0) or 0.0), float(rec.get("ts", 0.0) or 0.0))
+        return info
+
     async def _on_faces(self, faces, width: int, jpeg: Optional[bytes] = None) -> None:
         """React to face presence changes (with hysteresis against flicker).
 
@@ -3444,6 +3471,7 @@ class Hub:
         """
         if faces:
             self._face_absent_checks = 0
+            self._last_faces_info = {"faces": len(faces), "ts": time.time()}
             if not self._face_present:
                 self._face_present = True
                 await self.log_to_ui(self.t("face_seen"), "ok")
@@ -3485,6 +3513,17 @@ class Hub:
                     if not person:
                         line = self._with_name_question(line)
                     if person:
+                        _cy = 0.5
+                        try:
+                            _fx, _fy, _fw, _fh = faces[0]
+                            if width:
+                                _cy = max(0.0, min(1.0, ((_fy + _fh / 2) / (width * 0.75))))
+                        except Exception:  # noqa: BLE001
+                            pass
+                        self._last_recognized = {
+                            "name": person.get("name"), "angle": angle,
+                            "cy": _cy, "ts": time.time(),
+                        }
                         self.memory.record_meeting(person["face_id"])
                         if person.get("tone") == "rival":
                             self.emotions.set("angry", reason="known rival", force=True)
@@ -3503,6 +3542,7 @@ class Hub:
                     self._last_face_greet = now
         else:
             self._face_absent_checks += 1
+            self._last_faces_info = {"faces": 0, "ts": time.time()}
             if self._face_absent_checks >= 4:
                 self._face_present = False
                 self._current_person_id = None

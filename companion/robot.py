@@ -1034,13 +1034,18 @@ class Robot:
         th = threading.Thread(target=cycle_lights, daemon=True)
         th.start()
         try:
-            if on_charger:
-                log.info("Dance on charger: party lights + lift wiggle only")
+            # Head groove + a small low lift bob: arms stay below the camera.
+            for _ in range(2):
+                try:
+                    self.move_head(0.65)
+                    time.sleep(0.3)
+                    self.move_head(0.35)
+                    time.sleep(0.3)
+                except Exception:  # noqa: BLE001
+                    pass
             try:
-                # Keep the lift excursion below the face camera: at full raise
-                # the arms cross its view and firmware protests "I can't see".
-                self.move_lift(0.55)
-                time.sleep(0.3)
+                self.move_lift(0.15)
+                time.sleep(0.25)
                 self.move_lift(0.0)
             except Exception:  # noqa: BLE001
                 pass
@@ -1279,6 +1284,103 @@ class Robot:
             except Exception:  # noqa: BLE001
                 pass
         return "carrying" if carrying else "played"
+
+    def cube_routine(self, kind: str) -> str:
+        """Useful cube routines. Returns an outcome token for narration:
+
+        - ``line``: push the cube forward repeatedly (verified nudges).
+        - ``bring``: pick the cube up and carry it back toward the start.
+        - ``stack``: pick one cube up and place it on another seen cube.
+        - anything else falls back to :meth:`play_with_cube`.
+        """
+        if kind not in ("line", "bring", "stack"):
+            return self.play_with_cube()
+        try:
+            if self._cube_id is None:
+                self.connect_cube(timeout=8.0)
+            if self._cube_id is not None:
+                self.set_cube_lights("cyan")
+                time.sleep(0.4)
+        except Exception:  # noqa: BLE001
+            pass
+        if kind == "line":
+            pushes = 0
+            for _ in range(3):
+                if not self.find_cube(timeout=25.0):
+                    break
+                if self.push_cube():
+                    pushes += 1
+                else:
+                    break
+            if pushes >= 2:
+                return "lined"
+            return "found" if pushes == 1 or self._cube_cand else "not_found"
+        if kind == "bring":
+            cand = self.find_cube()
+            if not cand:
+                return "not_found"
+            self.approach_cube()
+            if not self.try_pickup_cube():
+                return "found"
+            self.turn(180.0)
+            time.sleep(0.3)
+            self.drive(-60.0, -60.0, 1.2)
+            time.sleep(0.3)
+            try:
+                self.move_lift(0.0)
+                time.sleep(0.4)
+                self.drive(-50.0, -50.0, 0.5)
+            except Exception:  # noqa: BLE001
+                pass
+            return "brought"
+        # stack: carry one cube onto another visible cube.
+        cand = self.find_cube()
+        if not cand:
+            return "not_found"
+        self.approach_cube()
+        if not self.try_pickup_cube():
+            return "found"
+        target = None
+        for _ in range(10):
+            c = self._cube_candidate(self._cube_fresh_frame())
+            if c and c.get("cy", 1) < 0.72:  # ignore the carried cube low in frame
+                target = c
+                break
+            self.turn(30.0)
+            time.sleep(0.4)
+        if not target:
+            try:
+                self.move_lift(0.0)
+                time.sleep(0.4)
+                self.drive(-50.0, -50.0, 0.5)
+            except Exception:  # noqa: BLE001
+                pass
+            return "found"
+        for _ in range(4):
+            off = (target["cx"] - 0.5) * 2
+            if abs(off) > 0.25:
+                self.turn(max(-20.0, min(20.0, -off * 20.0)))
+                time.sleep(0.25)
+            if target.get("area_ratio", 0) > 0.14:
+                break
+            self.drive(45.0, 45.0, 0.6)
+            time.sleep(0.3)
+            nxt = self._cube_candidate(self._cube_fresh_frame())
+            if nxt and nxt.get("cy", 1) < 0.72:
+                target = nxt
+        try:
+            self.move_lift(0.0)
+            time.sleep(0.6)
+            self.drive(-55.0, -55.0, 0.8)
+            time.sleep(0.3)
+            self.move_lift(0.4)
+        except Exception:  # noqa: BLE001
+            pass
+        after = self._cube_candidate(self._cube_fresh_frame())
+        stacked = bool(
+            after and after.get("box") and after["box"][3] >= after["box"][2] * 1.15
+        )
+        return "stacked" if stacked else "found"
 
     # -- Cube lights & taps (BLE via protocol packets) -----------------
 

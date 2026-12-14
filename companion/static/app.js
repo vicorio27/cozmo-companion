@@ -64,6 +64,7 @@ const I18N = {
     photos_title: "Fotos de Cozmo",
     cubes_title: "🧱 Cubos", cube_search: "Buscar cubo", cube_approach: "Acercarse",
     cube_push: "Empujar", cube_pickup: "Levantar", cube_play: "¡A jugar con el cubo!",
+    cube_line: "En línea", cube_bring: "Traer", cube_stack: "Apilar",
     cube_state_unknown: "Sin cubo visto", cube_state_seen: "Cubo visto hace", cube_state_carrying: "🧱 ¡En pinzas!",
     cube_game: "⚡ Quick Tap",
     diary_title: "📖 Diario de Cozmo", diary_refresh: "Recargar diario",
@@ -128,6 +129,7 @@ const I18N = {
     photos_title: "Cozmo's photos",
     cubes_title: "🧱 Cubes", cube_search: "Find cube", cube_approach: "Approach",
     cube_push: "Push", cube_pickup: "Pick up", cube_play: "Play with the cube!",
+    cube_line: "Line up", cube_bring: "Bring", cube_stack: "Stack",
     cube_state_unknown: "No cube seen", cube_state_seen: "Cube seen", cube_state_carrying: "🧱 In its lift!",
     cube_game: "⚡ Quick Tap",
     diary_title: "📖 Cozmo's diary", diary_refresh: "Reload diary",
@@ -205,6 +207,9 @@ const HELP_TEXTS = {
     cube_push_h: "Empuja el cubo con el brazo (suavecito, con paradas de seguridad).",
     cube_pickup_h: "Intenta levantar el cubo con las pinzas. Si lo consigue, lo verás en la etiqueta de estado de la tarjeta.",
     cube_play_h: "Modo combo: busca el cubo, se acerca, lo empuja/recoge e intenta jugar, celebrando con una animación.",
+    cube_line_h: "Rutina en línea: empuja el cubo tres veces seguidas (verifica cada empuje) para dejarlo alineado frente a Cozmo.",
+    cube_bring_h: "Rutina traer: levanta el cubo, gira 180° y lo trae de vuelta hacia donde estaba Cozmo al empezar.",
+    cube_stack_h: "Rutina apilar: levanta un cubo y busca otro para ponerlo encima. Es un intento con verificación visual; si no sale, lo deja en el suelo.",
     cube_game_h: "Quick Tap: el cubo parpadea colores; tócalo solo cuando NO esté rojo. 8 rondas con puntuación y burla final. Cubo encendido y cerca (BLE).",
     photos_refresh_h: "Vuelve a cargar la galería de fotos tomadas con la cámara.",
     diary_refresh_h: "Vuelve a cargar el diario: interacciones, eventos y personas que Cozmo recuerda.",
@@ -259,6 +264,9 @@ const HELP_TEXTS = {
     cube_push_h: "Pushes the cube with his lift (gently, with safety stops).",
     cube_pickup_h: "Tries to pick the cube up with his forks. If he manages, you will see it in the card status label.",
     cube_play_h: "Combo mode: finds the cube, approaches, pushes/picks it up and tries to play, celebrating with an animation.",
+    cube_line_h: "Line routine: pushes the cube three times in a row (verifying each nudge) to leave it lined up in front of Cozmo.",
+    cube_bring_h: "Bring routine: picks the cube up, turns 180° and carries it back toward where Cozmo started.",
+    cube_stack_h: "Stack routine: picks one cube up and looks for another to place it on. Best-effort with visual verification; if it fails, he sets it down.",
     cube_game_h: "Quick Tap: the cube flashes colors; tap it only when it is NOT red. 8 rounds with scoring and a final mock. Cube powered and near (BLE).",
     photos_refresh_h: "Reloads the gallery of photos taken with the camera.",
     diary_refresh_h: "Reloads the diary: interactions, events and people Cozmo remembers.",
@@ -912,6 +920,7 @@ function updateConnUI() {
 function enableControls(on) {
   ["btn-camera", "btn-photo", "btn-record", "btn-faces", "btn-objects", "btn-learn-face", "btn-dance", "btn-look", "btn-stop",
    "btn-cube-search", "btn-cube-approach", "btn-cube-push", "btn-cube-pickup", "btn-cube-play", "btn-cube-game",
+   "btn-cube-line", "btn-cube-bring", "btn-cube-stack",
    "slider-lift", "slider-head", "color-picker",
    "pose-x", "pose-y", "pose-angle", "btn-mark-pose", "btn-go-to-pose", "btn-go-home"].forEach((id) => { $(id).disabled = !on; });
   $("btn-forget-face").disabled = !on || !$("known-face-select").value;
@@ -1241,6 +1250,9 @@ $("btn-cube-approach").addEventListener("click", () => send({ action: "cube_appr
 $("btn-cube-push").addEventListener("click", () => send({ action: "cube_push" }));
 $("btn-cube-pickup").addEventListener("click", () => send({ action: "cube_pickup" }));
 $("btn-cube-play").addEventListener("click", () => send({ action: "cube_play" }));
+$("btn-cube-line").addEventListener("click", () => send({ action: "cube_line" }));
+$("btn-cube-bring").addEventListener("click", () => send({ action: "cube_bring" }));
+$("btn-cube-stack").addEventListener("click", () => send({ action: "cube_stack" }));
 $("btn-cube-game").addEventListener("click", () => send({ action: "cube_game" }));
 $("btn-look").addEventListener("click", () => send({ action: "look" }));
 $("btn-stop").addEventListener("click", () => send({ action: "stop" }));

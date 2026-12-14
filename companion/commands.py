@@ -91,6 +91,9 @@ KEYWORDS: Dict[str, Tuple[str, ...]] = {
     "cube_push": ("empuja el cubo", "empuja cubo", "push the cube", "push cube"),
     "cube_pickup": ("levanta el cubo", "levanta cubo", "pick up the cube", "pick up cube", "pickup cube"),
     "cube_play": ("juega con el cubo", "jugar con el cubo", "play with the cube", "play with cube"),
+    "cube_line": ("pon el cubo en línea", "ponlos en línea", "alinea el cubo", "line up the cube", "line up the cubes"),
+    "cube_bring": ("trae el cubo", "tráeme el cubo", "traeme el cubo", "bring the cube", "fetch the cube"),
+    "cube_stack": ("apila los cubos", "apilar cubos", "apila el cubo", "stack the cubes", "stack cubes"),
 }
 
 ACTIVATION_WORDS = ("cozmo", "cosmo", "robot", "ok")
@@ -151,6 +154,9 @@ class Command:
             "cube_push": {"es": "empujar el cubo", "en": "push the cube"},
             "cube_pickup": {"es": "levantar el cubo", "en": "pick up the cube"},
             "cube_play": {"es": "jugar con el cubo", "en": "play with the cube"},
+            "cube_line": {"es": "poner el cubo en línea", "en": "line up the cube"},
+            "cube_bring": {"es": "traer el cubo", "en": "bring the cube"},
+            "cube_stack": {"es": "apilar los cubos", "en": "stack the cubes"},
             "say": {"es": f"decir «{self.text}»", "en": f"say «{self.text}»"},
             "lights": {"es": f"luces {self.color}", "en": f"lights {self.color}"},
         }
