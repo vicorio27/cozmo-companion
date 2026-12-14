@@ -285,7 +285,14 @@ def pick_greeting(
     # never greet with "last time we left it at 'no'".
     _junk = {"no", "si", "sí", "yes", "ok", "vale", "bien", "mal", "hola",
              "gracias", "claro", "aja", "ajá", "bueno", "nada"}
-    if topic and topic.lower() not in _junk and len(topic) >= 4:
+    _toks = [t.strip("¿¡.!?\"«»,") for t in topic.lower().split()]
+    _en_soup = {"the", "you", "what", "but", "and", "think", "know", "come", "now", "guess", "are", "this", "that"}
+    _es_soup = {"el", "la", "de", "que", "y", "en", "los", "las", "un", "una", "con", "por"}
+    _soup = (
+        sum(1 for t in _toks if t in _en_soup) >= 4 if lang == "es"
+        else sum(1 for t in _toks if t in _es_soup) >= 4
+    )
+    if topic and topic.lower() not in _junk and len(topic) >= 4 and not _soup:
         if lang == "es":
             if tone == "rival":
                 line += f" La última vez quedó pendiente: «{topic}». Ya veremos cómo termina hoy."

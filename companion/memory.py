@@ -60,6 +60,12 @@ def clean_topic(topic: Optional[str]) -> Optional[str]:
     cleaned = (topic or "").strip().strip("¿¡.!?\"«»")
     if len(cleaned) < 4 or cleaned.lower() in _JUNK_TOPICS:
         return None
+    # Hallucinated other-language stopword soup (the wrong Vosk model
+    # inventing fluent nonsense) is not a topic either.
+    _en_soup = {"the", "you", "what", "but", "and", "think", "know", "come", "now", "guess", "are", "this", "that"}
+    _toks = [t.strip("¿¡.!?\"«»,") for t in cleaned.lower().split()]
+    if sum(1 for t in _toks if t in _en_soup) >= 4:
+        return None
     return cleaned[:200]
 
 
