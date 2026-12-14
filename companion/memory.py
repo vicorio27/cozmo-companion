@@ -44,6 +44,24 @@ KIND_EVENT = "event"
 
 MAX_TEXT_LEN = 500
 
+_JUNK_TOPICS = {
+    "no", "si", "sí", "yes", "ok", "vale", "bien", "mal", "hola",
+    "gracias", "claro", "aja", "ajá", "bueno", "nada", "one", "two",
+}
+
+
+def clean_topic(topic: Optional[str]) -> Optional[str]:
+    """Normalize a conversation topic; junk answers become ``None``.
+
+    The last user utterance used to be stored verbatim, so a bare "no"
+    (answering a yes/no question) became the person's "last topic" and
+    polluted later greetings. Bare acknowledgements are not topics.
+    """
+    cleaned = (topic or "").strip().strip("¿¡.!?\"«»")
+    if len(cleaned) < 4 or cleaned.lower() in _JUNK_TOPICS:
+        return None
+    return cleaned[:200]
+
 
 class Memory:
     """Thread-safe SQLite store for interactions."""
@@ -242,7 +260,7 @@ class Memory:
                 self._conn.execute(
                     "UPDATE persons SET meet_count = meet_count + 1, last_seen = ?, "
                     "last_topic = COALESCE(?, last_topic) WHERE face_id = ?",
-                    (time.time(), (topic or "").strip()[:200] or None, face_id),
+                    (time.time(), clean_topic(topic), face_id),
                 )
                 self._conn.commit()
         except sqlite3.Error as e:
@@ -260,7 +278,7 @@ class Memory:
                     (
                         tone,
                         time.time(),
-                        (topic or "").strip()[:200] or None,
+                        clean_topic(topic),
                         face_id,
                     ),
                 )

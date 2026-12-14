@@ -280,16 +280,20 @@ def pick_greeting(
     else:
         key = "nice_generic"
     line = random.choice(data[key]).format(name=name or "")
-    topic = (last_topic or "").strip()[:60]
-    if topic:
+    topic = (last_topic or "").strip().strip("¿¡.!?\"«»")[:60]
+    # Junk topics (bare yes/no answers stored by old builds) are not topics:
+    # never greet with "last time we left it at 'no'".
+    _junk = {"no", "si", "sí", "yes", "ok", "vale", "bien", "mal", "hola",
+             "gracias", "claro", "aja", "ajá", "bueno", "nada"}
+    if topic and topic.lower() not in _junk and len(topic) >= 4:
         if lang == "es":
             if tone == "rival":
-                line += f" La última vez quedamos en «{topic}». No lo repitas."
+                line += f" La última vez quedó pendiente: «{topic}». Ya veremos cómo termina hoy."
             else:
                 line += f" La última vez me hablaste de «{topic}». ¿Cómo va eso?"
         else:
             if tone == "rival":
-                line += f" Last time we left it at \"{topic}\". Don't repeat it."
+                line += f" Last time we left this hanging: \"{topic}\". We'll see how it ends today."
             else:
                 line += f" Last time you told me about \"{topic}\". How's that going?"
     return line

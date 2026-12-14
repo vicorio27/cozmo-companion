@@ -87,6 +87,7 @@ OBSERVE_EMPTY = {
 
 USER_IDLE_GRACE = 15.0  # seconds of user inactivity before the pet acts
 SING_RANDOM_CHANCE = 0.15  # per pet action: burst into a rude song out of nowhere
+EXPLORE_CHANCE = 0.45  # per pet action: physically explore (scan/turn/drive)
 
 
 class PetMode:
@@ -215,6 +216,12 @@ class PetMode:
         if info and info.get("name") and time.time() - float(info.get("person_ts", 0) or 0) < 180:
             self._robot.submit(self._wrap(self._seek_owner))
             return f"busca a {info.get('name')} 🧭"
+        # Physical exploration is the default idle behavior (owner's spec:
+        # look at things and explore a bit): scan, turn and drive a short
+        # stretch, so pet mode feels like wandering, not just talking.
+        if emotion not in ("tired", "sad", "scared") and random.random() < EXPLORE_CHANCE:
+            self._robot.submit(self._wrap(self._explore_move))
+            return "explora moviéndose 🧭"
         # Random singing burst: Cozmo just starts singing a rude song on his
         # own (not when tired/sad/scared). The song itself runs on the hub
         # via the hook so it can rotate voice presets line by line.
@@ -250,7 +257,7 @@ class PetMode:
             options = [
                 ("baila de alegría", self._robot.dance),
                 ("hace una animación", self._safe_anim("anim_pounce_success_01")),
-                ("da un paseo corto", lambda: self._robot.drive(80.0, 80.0, 1.0)),
+                ("da un paseo corto", self._short_drive),
             ]
             if phrase:
                 options.append((f"dice «{phrase}»", say_phrase))
@@ -329,6 +336,69 @@ class PetMode:
         description, action = random.choice(options)
         self._robot.submit(self._wrap(action))
         return description
+
+    def _blocked(self) -> bool:
+        """True when moving is unsafe right now (held, cliff edge, falling)."""
+        try:
+            tel = self._robot.telemetry() or {}
+        except Exception:  # noqa: BLE001
+            return True
+        return bool(tel.get("picked_up") or tel.get("cliff") or tel.get("falling"))
+
+    def _short_drive(self) -> None:
+        """One short drive forward, only when safely off the charger."""
+        try:
+            tel = self._robot.telemetry() or {}
+        except Exception:  # noqa: BLE001
+            return
+        if tel.get("on_charger") or self._blocked():
+            return
+        self._robot.drive(70.0, 70.0, 0.9)
+
+    def _explore_move(self) -> None:
+        """Physically explore: scan surroundings, turn, drive a short
+        stretch, scan again. On the charger he cannot leave the dock, so
+        he only scans with head turns (still visibly exploring). Cliff /
+        pickup checks run between every step.
+        """
+        try:
+            tel = self._robot.telemetry() or {}
+        except Exception:  # noqa: BLE001
+            tel = {}
+        if tel.get("on_charger"):
+            for pos in (0.75, 0.25, 0.6, 0.35):
+                if self._blocked():
+                    return
+                try:
+                    self._robot.move_head(pos)
+                except Exception:  # noqa: BLE001
+                    pass
+                time.sleep(0.45)
+            return
+        try:
+            self._robot.look_around()
+        except Exception:  # noqa: BLE001
+            pass
+        if self._blocked():
+            return
+        try:
+            self._robot.turn(random.choice([-1, 1]) * random.uniform(30, 90))
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(0.3)
+        if self._blocked():
+            return
+        try:
+            self._robot.drive(55.0, 55.0, round(random.uniform(0.7, 1.4), 2))
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(0.3)
+        if self._blocked():
+            return
+        try:
+            self._robot.look_around()
+        except Exception:  # noqa: BLE001
+            pass
 
     def _seek_owner(self) -> None:
         """Turn toward the owner, keep his face centered, wave and invite play."""
