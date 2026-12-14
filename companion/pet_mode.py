@@ -101,12 +101,14 @@ class PetMode:
         max_interval: float = 45.0,
         savage: bool = False,
         owner_info: Optional[Callable[[], dict]] = None,
+        sing_hook: Optional[Callable[[], None]] = None,
     ) -> None:
         self._robot = robot
         self._emotions = emotions
         self.lang = lang
         self.savage = savage
         self._owner_info = owner_info
+        self._sing_hook = sing_hook
         self._cube_routine_idx = 0
         self._on_action = on_action
         self._min = min_interval
@@ -272,8 +274,15 @@ class PetMode:
                     pass
                 self._robot.say(pick_joke(self.lang, savage=self.savage))
 
+            def _sing() -> None:
+                if self._sing_hook:
+                    self._sing_hook()
+                else:
+                    _joke()
+
             surprises = [
                 ("cuenta un chiste 😄", _joke),
+                ("canta una canción 🎤", _sing),
                 ("fiesta de luces 🪩", _party),
                 ("echa un cumplido 💬", lambda: self._robot.say(random.choice(COMPLIMENTS.get(self.lang, COMPLIMENTS["en"])))),
             ]

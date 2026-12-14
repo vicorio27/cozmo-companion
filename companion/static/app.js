@@ -37,7 +37,7 @@ const I18N = {
     connect: "Conectar", disconnect: "Desconectar",
     camera: "Cámara", cam_on: "Activar", cam_off: "Apagar",
     movement: "Movimiento", drive_hint: "Mantén pulsado o usa WASD / flechas",
-    lift: "Brazo", head: "Cabeza", dance: "Bailar", look: "Explorar", lights: "Luces",
+    lift: "Brazo", head: "Cabeza", dance: "Bailar", look: "Explorar", lights: "Luces", sing: "Cantar",
     chat: "Conversación", chat_ph: "Escríbele algo a Cozmo...",
     cmd_ph: "Comando: «cozmo avanza 2», «baila»...",
     cmd_help_title: "📋 Comandos que puedes decir — toca uno para usarlo:",
@@ -64,7 +64,7 @@ const I18N = {
     photos_title: "Fotos de Cozmo",
     cubes_title: "🧱 Cubos", cube_search: "Buscar cubo", cube_approach: "Acercarse",
     cube_push: "Empujar", cube_pickup: "Levantar", cube_play: "¡A jugar con el cubo!",
-    cube_line: "En línea", cube_bring: "Traer", cube_stack: "Apilar",
+    cube_line: "En línea", cube_bring: "Traer", cube_stack: "Apilar", cube_nolights: "Sin luces",
     cube_state_unknown: "Sin cubo visto", cube_state_seen: "Cubo visto hace", cube_state_carrying: "🧱 ¡En pinzas!",
     cube_game: "⚡ Quick Tap",
     diary_title: "📖 Diario de Cozmo", diary_refresh: "Recargar diario",
@@ -104,7 +104,7 @@ const I18N = {
     connect: "Connect", disconnect: "Disconnect",
     camera: "Camera", cam_on: "Enable", cam_off: "Disable",
     movement: "Movement", drive_hint: "Hold or use WASD / arrow keys",
-    lift: "Lift", head: "Head", dance: "Dance", look: "Look around", lights: "Lights",
+    lift: "Lift", head: "Head", dance: "Dance", look: "Look around", lights: "Lights", sing: "Sing",
     chat: "Conversation", chat_ph: "Say something to Cozmo...",
     cmd_ph: "Command: \"cozmo forward 2\", \"dance\"...",
     cmd_help_title: "📋 Commands you can say — tap one to use it:",
@@ -129,7 +129,7 @@ const I18N = {
     photos_title: "Cozmo's photos",
     cubes_title: "🧱 Cubes", cube_search: "Find cube", cube_approach: "Approach",
     cube_push: "Push", cube_pickup: "Pick up", cube_play: "Play with the cube!",
-    cube_line: "Line up", cube_bring: "Bring", cube_stack: "Stack",
+    cube_line: "Line up", cube_bring: "Bring", cube_stack: "Stack", cube_nolights: "No lights",
     cube_state_unknown: "No cube seen", cube_state_seen: "Cube seen", cube_state_carrying: "🧱 In its lift!",
     cube_game: "⚡ Quick Tap",
     diary_title: "📖 Cozmo's diary", diary_refresh: "Reload diary",
@@ -181,6 +181,7 @@ const HELP_TEXTS = {
     anim_refresh: "Vuelve a cargar la lista de animaciones desde los recursos de pycozmo.",
     eyes: "Cambia la expresión de los ojos de Cozmo en su pantalla OLED (el color azul del panel es decorativo).",
     dance: "Cozmo baila una animación de fiesta. También baila cuando detecta tu risa o sonrisas.",
+    sing: "Cozmo canta una canción corta grosera con humor negro verso a verso (voz rotando por verso). También por voz: «canta una canción».",
     look: "Explorar: Cozmo mira alrededor girando la cabeza (y el cuerpo si no está en el cargador).",
     pet: "Mascota autónoma: Cozmo actúa solo cada 18–45 s (baila, cuenta chistes, te ve llegar, juega con cubos). Ojo: esto NO es el modo de conversación Libre del micrófono.",
     narrate: "Narración: Cozmo va diciendo en voz alta lo que hace (recoge, se asusta, se duerme…).",
@@ -210,6 +211,7 @@ const HELP_TEXTS = {
     cube_line_h: "Rutina en línea: empuja el cubo tres veces seguidas (verifica cada empuje) para dejarlo alineado frente a Cozmo.",
     cube_bring_h: "Rutina traer: levanta el cubo, gira 180° y lo trae de vuelta hacia donde estaba Cozmo al empezar.",
     cube_stack_h: "Rutina apilar: levanta un cubo y busca otro para ponerlo encima. Es un intento con verificación visual; si no sale, lo deja en el suelo.",
+    cube_nolights_h: "Modo sin luces: Cozmo busca y juega con los cubos tal como están (caras claras/colores), sin intentar encenderlos por Bluetooth. Útil si el cubo no prende. Quick Tap aquí no corre: ese juego es de luces.",
     cube_game_h: "Quick Tap: el cubo parpadea colores; tócalo solo cuando NO esté rojo. 8 rondas con puntuación y burla final. Cubo encendido y cerca (BLE).",
     photos_refresh_h: "Vuelve a cargar la galería de fotos tomadas con la cámara.",
     diary_refresh_h: "Vuelve a cargar el diario: interacciones, eventos y personas que Cozmo recuerda.",
@@ -238,6 +240,7 @@ const HELP_TEXTS = {
     anim_refresh: "Reloads the animation list from the pycozmo resources.",
     eyes: "Changes Cozmo's eye expression on his OLED face (the panel blue color is decorative).",
     dance: "Cozmo dances a party animation. He also dances when he detects your laughter or smiles.",
+    sing: "Cozmo sings a short rude dark-humour song line by line (rotating voice per line). Also by voice: 'sing a song'.",
     look: "Explore: Cozmo looks around turning his head (and body if he is off the charger).",
     pet: "Autonomous Pet: Cozmo acts on his own every 18–45 s (dances, jokes, spots you arriving, plays with cubes). Note: this is NOT the Hands-free microphone mode.",
     narrate: "Narration: Cozmo says out loud what he is doing (picking up, startled, falling asleep…).",
@@ -267,6 +270,7 @@ const HELP_TEXTS = {
     cube_line_h: "Line routine: pushes the cube three times in a row (verifying each nudge) to leave it lined up in front of Cozmo.",
     cube_bring_h: "Bring routine: picks the cube up, turns 180° and carries it back toward where Cozmo started.",
     cube_stack_h: "Stack routine: picks one cube up and looks for another to place it on. Best-effort with visual verification; if it fails, he sets it down.",
+    cube_nolights_h: "No-lights mode: Cozmo finds and plays with the cubes as they are (pale faces/colors), without trying to light them over Bluetooth. Handy if a cube won't light up. Quick Tap doesn't run here: that game is all about lights.",
     cube_game_h: "Quick Tap: the cube flashes colors; tap it only when it is NOT red. 8 rounds with scoring and a final mock. Cube powered and near (BLE).",
     photos_refresh_h: "Reloads the gallery of photos taken with the camera.",
     diary_refresh_h: "Reloads the diary: interactions, events and people Cozmo remembers.",
@@ -629,6 +633,8 @@ function onStatus(s) {
 
   // Cube state (seen recently / in its lift)
   const cube = s.cube || {};
+  const nlBtn = $("btn-cube-nolights");
+  if (nlBtn) nlBtn.classList.toggle("active", !!s.cube_no_lights);
   const cubeEl = $("cube-state");
   if (cubeEl) {
     cubeEl.classList.toggle("charging", !!cube.carrying);
@@ -918,7 +924,7 @@ function updateConnUI() {
 }
 
 function enableControls(on) {
-  ["btn-camera", "btn-photo", "btn-record", "btn-faces", "btn-objects", "btn-learn-face", "btn-dance", "btn-look", "btn-stop",
+  ["btn-camera", "btn-photo", "btn-record", "btn-faces", "btn-objects", "btn-learn-face", "btn-dance", "btn-sing", "btn-look", "btn-stop",
    "btn-cube-search", "btn-cube-approach", "btn-cube-push", "btn-cube-pickup", "btn-cube-play", "btn-cube-game",
    "btn-cube-line", "btn-cube-bring", "btn-cube-stack",
    "slider-lift", "slider-head", "color-picker",
@@ -1245,6 +1251,7 @@ $("btn-forget-face").addEventListener("click", () => {
 });
 $("btn-wake").addEventListener("click", () => send({ action: "wake", enabled: !state.wake_mode }));
 $("btn-dance").addEventListener("click", () => send({ action: "dance" }));
+$("btn-sing").addEventListener("click", () => send({ action: "sing" }));
 $("btn-cube-search").addEventListener("click", () => send({ action: "cube_search" }));
 $("btn-cube-approach").addEventListener("click", () => send({ action: "cube_approach" }));
 $("btn-cube-push").addEventListener("click", () => send({ action: "cube_push" }));
@@ -1253,6 +1260,8 @@ $("btn-cube-play").addEventListener("click", () => send({ action: "cube_play" })
 $("btn-cube-line").addEventListener("click", () => send({ action: "cube_line" }));
 $("btn-cube-bring").addEventListener("click", () => send({ action: "cube_bring" }));
 $("btn-cube-stack").addEventListener("click", () => send({ action: "cube_stack" }));
+$("btn-cube-nolights").addEventListener("click", () =>
+  send({ action: "cube_no_lights", enabled: !state.cube_no_lights }));
 $("btn-cube-game").addEventListener("click", () => send({ action: "cube_game" }));
 $("btn-look").addEventListener("click", () => send({ action: "look" }));
 $("btn-stop").addEventListener("click", () => send({ action: "stop" }));
@@ -1390,6 +1399,7 @@ const CMD_GROUPS = [
     group: { es: "Social y estado", en: "Social & status" },
     items: [
       { label: { es: "👋 Saluda", en: "👋 Greet" }, cmd: { es: "cozmo saluda", en: "cozmo greet people" } },
+      { label: { es: "🎤 Canta algo grosero", en: "🎤 Sing something rude" }, cmd: { es: "canta una canción", en: "sing a song" } },
       { label: { es: "🔌 Sal del cargador", en: "🔌 Leave charger" }, cmd: { es: "cozmo sal del cargador", en: "cozmo leave the charger" } },
       { label: { es: "💬 ¿Cómo estás?", en: "💬 How are you?" }, cmd: { es: "cozmo cómo estás", en: "cozmo how are you" } },
       { label: { es: "🔍 Googlea algo", en: "🔍 Google something" }, cmd: { es: "googlea la capital de Francia", en: "google the capital of France" } },
@@ -1617,6 +1627,7 @@ const WZ = {
     testSad: "😢 Triste",
     testDance: "💃 Bailar",
     testPhoto: "📸 Foto",
+    testSing: "🎤 Cantar",
     testMicOn: "🎤 Probar mi micrófono",
     testMicOff: "⏹ Detener micrófono",
     testPetLabel: "🐾 Modo mascota",
@@ -1683,6 +1694,7 @@ const WZ = {
     testSad: "😢 Sad",
     testDance: "💃 Dance",
     testPhoto: "📸 Photo",
+    testSing: "🎤 Sing",
     testMicOn: "🎤 Test my microphone",
     testMicOff: "⏹ Stop microphone",
     testPetLabel: "🐾 Pet mode",
@@ -1897,6 +1909,7 @@ function renderWizardStep() {
       <div class="wizard-row">
         <button class="btn" data-wztest="dance">${W.testDance}</button>
         <button class="btn" data-wztest="photo">${W.testPhoto}</button>
+        <button class="btn" data-wztest="sing">${W.testSing}</button>
       </div>
       <div class="wizard-row">
         <button class="btn btn-primary" id="wz-mic-test">${W.testMicOn}</button>
@@ -1909,6 +1922,7 @@ function renderWizardStep() {
         const what = btn.dataset.wztest;
         if (what === "dance") send({ action: "dance" });
         else if (what === "photo") send({ action: "photo" });
+        else if (what === "sing") send({ action: "sing" });
         else send({ action: "emotion", name: what });
       });
     });

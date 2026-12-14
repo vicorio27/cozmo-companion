@@ -197,6 +197,9 @@ class Robot:
         self.tts_lang = "es"
         self.tts_voice = os.environ.get("COZMO_TTS_VOICE") or None
         self.tts_preset = os.environ.get("COZMO_TTS_PRESET", "cozmo")
+        # No-lights cube mode: skip BLE wake/lights entirely and play by eye
+        # only (for cubes whose LEDs/battery won't light up).
+        self.cube_no_lights = os.environ.get("COZMO_CUBE_NO_LIGHTS", "0") == "1"
         self._tts_warned = False
         # Echo guard: while Cozmo is speaking, ignore microphone input.
         self._speaking_until = 0.0
@@ -1239,16 +1242,17 @@ class Robot:
         """Combo play: wake cube lights (BLE) -> gaze-find -> approach ->
         verified push/pickup -> celebrate. Outcomes: carrying | played |
         found (seen but not verifiably moved) | not_found."""
-        try:
-            if self._cube_id is None:
-                self.connect_cube(timeout=6.0)
-            if self._cube_id is not None:
-                self.set_cube_lights("cyan")
-                time.sleep(0.4)
-        except Exception:  # noqa: BLE001
-            pass
+        if not self.cube_no_lights:
+            try:
+                if self._cube_id is None:
+                    self.connect_cube(timeout=6.0)
+                if self._cube_id is not None:
+                    self.set_cube_lights("cyan")
+                    time.sleep(0.4)
+            except Exception:  # noqa: BLE001
+                pass
         cand = self.find_cube()
-        if not cand:
+        if not cand and not self.cube_no_lights:
             # Maybe it was asleep when we looked: retry BLE wake + lights, then look again.
             try:
                 if self._cube_id is None:
@@ -1295,14 +1299,15 @@ class Robot:
         """
         if kind not in ("line", "bring", "stack"):
             return self.play_with_cube()
-        try:
-            if self._cube_id is None:
-                self.connect_cube(timeout=8.0)
-            if self._cube_id is not None:
-                self.set_cube_lights("cyan")
-                time.sleep(0.4)
-        except Exception:  # noqa: BLE001
-            pass
+        if not self.cube_no_lights:
+            try:
+                if self._cube_id is None:
+                    self.connect_cube(timeout=8.0)
+                if self._cube_id is not None:
+                    self.set_cube_lights("cyan")
+                    time.sleep(0.4)
+            except Exception:  # noqa: BLE001
+                pass
         if kind == "line":
             pushes = 0
             for _ in range(3):

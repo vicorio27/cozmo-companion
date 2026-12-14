@@ -53,7 +53,7 @@ from .perception import FaceDetector, ObjectDetector, faces_available, objects_a
 from .pet_mode import PetMode
 from .recorder import VideoRecorder
 from .robot import AUTO_RETURN_VOLTAGE, HEARTBEAT_TIMEOUT_SECS, Robot, dock_staging_pose, same_pose_origin, should_auto_return
-from .social import pick_angry, pick_greeting, pick_joke, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock
+from .social import pick_angry, pick_greeting, pick_joke, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock, pick_song
 from .stt import VoskListener, stt_available
 from .tts import list_voices, preset_list, tts_available
 
@@ -455,6 +455,7 @@ class Hub:
             ),
             savage=config.personality == "unleashed",
             owner_info=self._pet_vision_info,
+            sing_hook=lambda: self._run_coro(self._sing_song()),
         )
 
         # Speech recognition follows the panel language when a Vosk model for
@@ -467,6 +468,7 @@ class Hub:
         self._pending_lang_offer: Optional[str] = None
         self._pending_lang_offer_ts = 0.0
         self._angry_face_idx = 0
+        self._singing = False
         # Dual listening: during a listening window the other language's Vosk
         # model transcribes the same mic audio in parallel (PC-side only —
         # Cozmo's battery is unaffected), so speech in the "wrong" language
@@ -861,6 +863,7 @@ class Hub:
             ),
             "heartbeat_count": self.robot.heartbeat_count,
             "cube": self.robot.cube_info(),
+            "cube_no_lights": bool(getattr(self.robot, "cube_no_lights", False)),
             "robot_available": self.robot.available,
             "battery": self.robot.battery_voltage(),
             "battery_pct": self.robot.battery_percent(),
@@ -1463,6 +1466,36 @@ class Hub:
         self.robot.submit(self._safe(self.robot.dance))
         await self.log_to_ui("🎉 ¡Ja, ja! A bailar de la risa" if self.lang == "es" else "🎉 Ha, ha! Time to dance laughing", "ok")
 
+    async def _sing_song(self) -> None:
+        """Sing a short dark-humour rude song line by line (rotating presets)."""
+        if not self._require_robot():
+            return
+        if self._singing:
+            await self.log_to_ui("🎤 Ya estoy cantando, espera…" if self.lang == "es" else "🎤 Already singing, hang on…", "warn")
+            return
+        self._singing = True
+        try:
+            song = pick_song(self.lang)
+            self.emotions.set("excited", reason="singing", force=True)
+            if self.robot.connected:
+                self.robot.submit(self._safe(self.robot.set_face, "smug"))
+            title = f"🎤 {song['title']}"
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": title})
+            self.memory.add(KIND_COZMO, title, lang=self.lang, emotion="excited")
+            self._speak_async(title, preset="robot")
+            await asyncio.sleep(3.0)
+            presets = ("cozmo", "robot", "normal", "deep")
+            for i, line in enumerate(song["lines"]):  # type: ignore[arg-type]
+                await self.broadcast({"type": "chat", "role": "cozmo", "text": str(line)})
+                self.memory.add(KIND_COZMO, str(line), lang=self.lang, emotion="excited")
+                self._speak_async(str(line), preset=presets[i % len(presets)])
+                await asyncio.sleep(min(max(len(str(line)) * 0.09, 2.0), 7.0) + 1.2)
+        except Exception:  # noqa: BLE001 - singing must never crash the hub
+            log.exception("Singing failed")
+        finally:
+            self._singing = False
+            self._push_current_face()
+
     async def _listen_for_name(self) -> None:
         """Enable push-to-talk once Cozmo finished speaking (no barge-in cut)."""
         if self.wake_mode or not self.stt:
@@ -1916,6 +1949,14 @@ class Hub:
         if not self._require_robot():
             return
         es = self.lang == "es"
+        if getattr(self.robot, "cube_no_lights", False):
+            line = (
+                "Modo sin luces: Quick Tap necesita las luces del cubo. Lo busco a ojo en los otros modos."
+                if es else "No-lights mode: Quick Tap needs the cube's lights. I'll look for it by eye in the other modes."
+            )
+            await self.log_to_ui(f"🧱 {line}", "warn")
+            self._speak_async(line)
+            return
         self._cube_active = True
         self.emotions.set("excited", reason="quick tap", force=True)
         loop = asyncio.get_running_loop()
@@ -2495,12 +2536,12 @@ class Hub:
         if phrase:
             self._speak_async(phrase)
 
-    def _speak_async(self, text: str, lang: Optional[str] = None) -> None:
+    def _speak_async(self, text: str, lang: Optional[str] = None, preset: Optional[str] = None) -> None:
         """Queue speech and keep the status 'speaking' flag true while pending.
 
-        ``lang`` speaks this one line in another language (e.g. a switch
-        offer in the language the user just used) without changing the
-        robot's global TTS language.
+        ``lang``/``preset`` speak this one line in another language/voice
+        character (e.g. a switch offer, or a sung verse) without changing
+        the robot's global TTS settings.
         """
         if not self.robot.connected or not (text or "").strip():
             return
@@ -2508,13 +2549,18 @@ class Hub:
 
         def task() -> None:
             prev_lang = self.robot.tts_lang
+            prev_preset = self.robot.tts_preset
             if lang:
                 self.robot.tts_lang = lang
+            if preset:
+                self.robot.tts_preset = preset
             try:
                 self.robot.say(text)
             finally:
                 if lang and self.robot.tts_lang == lang:
                     self.robot.tts_lang = prev_lang
+                if preset and self.robot.tts_preset == preset:
+                    self.robot.tts_preset = prev_preset
                 self._pending_speech = max(0, self._pending_speech - 1)
                 if self._pending_speech == 0:
                     self.robot.stop_animation_stream()
@@ -2644,6 +2690,8 @@ class Hub:
             r.submit(self._safe(r.move_head, 0.0))
         elif cmd.action == "say":
             r.submit(self._safe(r.say, cmd.text))
+        elif cmd.action == "sing":
+            asyncio.create_task(self._sing_song())
         elif cmd.action.startswith("cube_"):
             await self._cube_action(cmd.action.split("_", 1)[1])
         elif cmd.action == "lights":
@@ -2802,6 +2850,24 @@ class Hub:
             asyncio.create_task(self._go_to_pose(msg.get("x"), msg.get("y"), msg.get("angle")))
         elif action == "go_home":
             asyncio.create_task(self._go_home())
+        elif action == "cube_no_lights":
+            enabled = bool(msg.get("enabled"))
+            self.robot.cube_no_lights = enabled
+            if enabled:
+                line = (
+                    "🔦 Modo sin luces del cubo activado: lo busco y juego sin encenderlo."
+                    if self.lang == "es" else
+                    "🔦 Cube no-lights mode on: I'll find and play without lighting it."
+                )
+            else:
+                line = (
+                    "🔦 Modo sin luces del cubo desactivado."
+                    if self.lang == "es" else "🔦 Cube no-lights mode off."
+                )
+            await self.log_to_ui(line, "info")
+            await self.broadcast(self.status())
+        elif action == "sing":
+            asyncio.create_task(self._sing_song())
         elif action == "cube_game":
             asyncio.create_task(self._cube_game_quicktap())
         elif action.startswith("cube_"):

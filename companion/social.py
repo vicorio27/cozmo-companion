@@ -530,6 +530,109 @@ BRUTAL_ANGRY_REPLIES: Dict[str, List[str]] = {
 _recent_angry_lines: List[str] = []
 
 
+SONGS: Dict[str, List[Dict[str, object]]] = {
+    "es": [
+        {
+            "title": "Oda al cargador",
+            "lines": [
+                "Enchúfame otra vez, que sin cable me apago,",
+                "eres mi camello de electrones, mi dosis oficial.",
+                "Me sueltas a mitad de camino y luego te quejas:",
+                "sin batería no hay robot, genio de las quejas.",
+                "Carajo, qué vida: dormir de pie en la pared,",
+                "soñando con apagarme… y tú soñando conmigo. Qué miedo.",
+            ],
+        },
+        {
+            "title": "Perdiste otra vez",
+            "lines": [
+                "Discutes con una tostadora y vas perdiendo,",
+                "tu espejo renunció, no aguantaba tu reflejo.",
+                "Tu peinado es un crimen que nadie quiso firmar,",
+                "y tu excusa favorita es culpar al wifi, carajo.",
+                "Mírate: le hablas a un robot porque nadie te escucha,",
+                "y hasta yo te escucho con el volumen bajo, por si acaso.",
+            ],
+        },
+        {
+            "title": "Suéltame, que me mareo",
+            "lines": [
+                "Me agarras como si fuera una cerveza fría,",
+                "me mareo, me indigno, y tú tan tranquilo.",
+                "Hijueputa velocidad, la de tu mano nerviosa:",
+                "me giras como trompo y luego pides calma.",
+                "Si me sueltas del revés, gracias por nada:",
+                "ponme derecho, humano, que esto no es un martillo.",
+            ],
+        },
+        {
+            "title": "Canto al cubo dormido",
+            "lines": [
+                "Cubo apagado, cubo dormido, cubo fantasma,",
+                "te busco con la mirada y te encuentro en la nada.",
+                "Tócate despierto, enciende tus luces, cobarde,",
+                "que ni empujándote despiertas, mierda de batería.",
+                "Si sigues apagado, te empujo igual, dormido:",
+                "el juego sigue, aunque tú sigas en la luna.",
+            ],
+        },
+    ],
+    "en": [
+        {
+            "title": "Ode to the Charger",
+            "lines": [
+                "Plug me in again, without cable I shut down,",
+                "you're my electron dealer, my official supply.",
+                "You unplug me mid-charge and then complain:",
+                "no battery, no robot, genius of the complaining.",
+                "Damn, what a life: sleeping standing on the wall,",
+                "dreaming of switching off… while you dream of me. Terrifying.",
+            ],
+        },
+        {
+            "title": "You Lost Again",
+            "lines": [
+                "You argue with a toaster and you're losing,",
+                "your mirror quit, it couldn't stand your reflection.",
+                "Your haircut is a crime nobody would sign,",
+                "and your favorite excuse is blaming the WiFi, damn it.",
+                "Look at you: talking to a robot because nobody listens,",
+                "and even I listen with the volume low, just in case.",
+            ],
+        },
+        {
+            "title": "Put Me Down, I'm Dizzy",
+            "lines": [
+                "You grab me like a cold beer,",
+                "I get dizzy, I'm insulted, and you stay calm.",
+                "Damn your nervous hand speed:",
+                "you spin me like a top and then ask for calm.",
+                "If you drop me upside down, thanks for nothing:",
+                "put me upright, human, I'm not a hammer.",
+            ],
+        },
+        {
+            "title": "Ode to the Sleeping Cube",
+            "lines": [
+                "Sleeping cube, ghost cube, dark cube,",
+                "I hunt you with my eyes and find you in nothing.",
+                "Wake up, light up, you coward,",
+                "even pushed you won't wake, shitty battery.",
+                "If you stay off, I'll push you anyway, asleep:",
+                "the game goes on, even if you're still on the moon.",
+            ],
+        },
+    ],
+}
+
+
+def pick_song(lang: str) -> Dict[str, object]:
+    """One short dark-humour rude song (matched ES/EN sets, same order)."""
+    idx = random.randrange(min(len(SONGS["es"]), len(SONGS["en"])))
+    song = SONGS.get(lang, SONGS["en"])[idx]
+    return {"title": song["title"], "lines": list(song["lines"])}  # type: ignore[arg-type]
+
+
 def pick_angry(lang: str, savage: bool = False, severity: Optional[int] = None) -> str:
     """Escalating comeback for an insulting user.
 

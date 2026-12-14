@@ -408,8 +408,8 @@ def detect_cube_jpeg(jpeg_bytes: bytes) -> Optional[dict]:
         return None
     hsv = cv2.cvtColor(color, cv2.COLOR_BGR2HSV)
     sat, val = hsv[:, :, 1], hsv[:, :, 2]
-    # Pale unlit faces (gray > 140) or the saturated pip colors on them.
-    mask = np.where(((sat > 70) & (val > 60)) | (frame > 140), 255, 0).astype(np.uint8)
+    # Pale unlit faces (gray > 110) or the saturated pip colors on them.
+    mask = np.where(((sat > 70) & (val > 60)) | (frame > 110), 255, 0).astype(np.uint8)
     return _best_cube_quad(mask, width, height, lit=False)
 
 
