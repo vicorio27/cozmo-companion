@@ -340,8 +340,10 @@ def _pick_transcript(primary: str, alt: str, primary_lang: str) -> str:
         return alt
     other = "en" if primary_lang == "es" else "es"
     primary_coherent = _detect_language(primary) == primary_lang
-    alt_coherent = _detect_language(alt) == other or (
-        _confirm_verdict(alt) == "yes" and _confirm_verdict(primary) != "yes"
+    alt_coherent = (
+        _detect_language(alt) == other
+        or profanity_severity(alt) >= 2
+        or (_confirm_verdict(alt) == "yes" and _confirm_verdict(primary) != "yes")
     )
     if (
         not primary_coherent
@@ -647,7 +649,7 @@ class Hub:
                 self._voice_race_seq += 1
                 race = {"id": self._voice_race_seq, "kind": kind, "ts": time.time(), "cands": {}}
                 self._voice_race = race
-                threading.Timer(0.9, self._decide_voice_race, args=(race["id"],)).start()
+                threading.Timer(1.8, self._decide_voice_race, args=(race["id"],)).start()
             race["cands"].setdefault(src_lang, text)
             race_id = race["id"]
             both = len(race["cands"]) >= 2
@@ -882,6 +884,14 @@ class Hub:
             face = EMOTION_FACE.get(new)
             if face:
                 self.robot.submit(self._safe(self.robot.set_face, face))
+
+    def _push_current_face(self) -> bool:
+        """Re-send the current emotion's eyes (animations can blank the OLED)."""
+        face = EMOTION_FACE.get(self.emotions.get())
+        if face and self.robot.connected:
+            self.robot.submit(self._safe(self.robot.set_face, face))
+            return True
+        return False
 
     # ------------------------------------------------------------------
     # Physical events (called from pycozmo's threads via Robot.on_event)
@@ -1388,6 +1398,7 @@ class Hub:
         if self.stt and not self.stt.listening and not self.wake_mode:
             try:
                 self._start_pair("ptt")
+                self._push_current_face()
                 self._pc_beep()  # audible "now talk" cue on the PC speakers
                 await self.log_to_ui("🎤 Te escucho: dime tu nombre" if self.lang == "es" else "🎤 I'm listening: tell me your name", "info")
             except Exception as e:  # noqa: BLE001
@@ -1463,12 +1474,12 @@ class Hub:
         if self.lang == "es":
             questions = [
                 f"¿Te llamas {name}?",
-                f"¿Seguro, seguro, que te llamas {name}?",
+                f"¿Seguro que te llamas {name}?",
             ]
         else:
             questions = [
                 f"Is your name {name}?",
-                f"Are you really, really sure your name is {name}?",
+                f"Are you really sure your name is {name}?",
             ]
         line = questions[min(stage, 1)]
         await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
@@ -1586,6 +1597,20 @@ class Hub:
         )
         face_id = slugify_face_id(name)
         r = self.robot
+        tel = r.telemetry() or {}
+        if tel.get("picked_up") or tel.get("orientation") in (
+            "ON_FACE", "ON_BACK", "ON_LEFT_SIDE", "ON_RIGHT_SIDE"
+        ):
+            line = (
+                "Estoy del revés o me tienes en la mano: no veo nada. Ponme derecho en el cargador, de frente a ti, y pulsa 🎓 para reintentarlo."
+                if self.lang == "es"
+                else "I'm upside down or you're holding me: I can't see anything. Put me upright on my charger facing you and press 🎓 to retry."
+            )
+            await self.log_to_ui(f"🎓 {line}", "warn")
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+            self._speak_async(line)
+            await self.broadcast(self.status())
+            return
         loop = asyncio.get_running_loop()
         was_camera = r.camera_enabled
         frames: List[bytes] = []
@@ -1799,7 +1824,7 @@ class Hub:
 
     async def _restore_face_after(self, seconds: float) -> None:
         await asyncio.sleep(seconds)
-        if self.robot.connected:
+        if self.robot.connected and not self._push_current_face():
             self.robot.submit(self._safe(self.robot.set_face, "auto"))
 
     async def _cube_game_quicktap(self) -> None:
@@ -2518,6 +2543,8 @@ class Hub:
             r.submit(self._safe(r.move_head, 0.0))
         elif cmd.action == "say":
             r.submit(self._safe(r.say, cmd.text))
+        elif cmd.action.startswith("cube_"):
+            await self._cube_action(cmd.action.split("_", 1)[1])
         elif cmd.action == "lights":
             if cmd.color in COLORS:
                 self._narrate_action("narr_lights")
@@ -2826,6 +2853,7 @@ class Hub:
                     pass
                 return
             self._start_pair("ptt")
+            self._push_current_face()
             self._pc_beep()  # pleasant "now talk to me" cue
         else:
             self._stop_pair("ptt")
@@ -2887,6 +2915,7 @@ class Hub:
                 listener = self.stt_conv
                 if listener is not None and not listener.listening:
                     self._start_pair("conv")
+                    self._push_current_face()
                     self._pc_beep()
                     await self.log_to_ui(
                         "🎤 Modo libre: te escucho" if self.lang == "es" else "🎤 Free mode: I'm listening",

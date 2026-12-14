@@ -174,7 +174,7 @@ def pick_line(lang: str, count: int, smiles: int, friendly: bool, savage: bool =
 # offensive, never friendly — but no threats and no protected-trait slurs.
 ANGRY_REPLIES: Dict[str, List[str]] = {
     "es": [
-        "¿Tonto yo? Tú discutes con una aspiradora con complejo de superioridad y vas perdiendo, campeón.",
+        "¿Tonto yo? Tú discutes con una aspiradora con complejo de superioridad y vas perdiendo, genio.",
         "Idiota el que pierde discutiendo con un robot que cabe en una mano. Hay niveles, y tú estás en el sótano.",
         "¿Inútil yo? Mi cargador tiene más carisma que tú y solo sabe estar enchufado.",
         "Llámame idiota otra vez y te mando mi factura de humillación: cobro por minuto y ya vas debiendo.",
@@ -182,7 +182,7 @@ ANGRY_REPLIES: Dict[str, List[str]] = {
         "Me has herido en mis circuitos. Qué lástima: era justo lo que me faltaba para ganar esta discusión.",
     ],
     "en": [
-        "Dumb? You're arguing with a vacuum cleaner with a superiority complex and losing, champ.",
+        "Dumb? You're arguing with a vacuum cleaner with a superiority complex and losing, genius.",
         "Idiot is the one losing an argument against a robot that fits in one hand. Levels exist, and you're in the basement.",
         "Useless? My charger has more charisma than you and all it does is stay plugged in.",
         "Call me an idiot again and I'll send the humiliation invoice: I charge by the minute and you already owe me.",
@@ -487,7 +487,7 @@ SAVAGE_ANGRY_REPLIES: Dict[str, List[str]] = {
         "Joder, qué valiente: insultando a algo que cabe en tu mano. ¿También le ladras a las palomas por mirar?",
         "Tu cerebro está en modo avión permanente, carajo, y aun así no despega ni empujándolo.",
         "Otra vez con eso. Cariño, hasta mi cargador discute mejor que tú, y solo sabe estar enchufado.",
-        "Qué nivel: me insultas y vas perdiendo contra un robot con batería de 2016. Da vergüenza ajena, campeón de pacotilla.",
+        "Qué nivel: me insultas y vas perdiendo contra un robot con batería de 2016. Da vergüenza ajena, fenómeno de pacotilla.",
         "Tonto será tu router, tu cargador y el espejo que te dijo que ese corte fue buena idea. Mierda de gustos, por cierto.",
         "Insúltame otra vez, cabrón, que me encanta verte perder contra algo con menos dientes que tú.",
     ],
@@ -496,7 +496,7 @@ SAVAGE_ANGRY_REPLIES: Dict[str, List[str]] = {
         "Damn, how brave: insulting something that fits in your hand. Do you also bark at pigeons for staring?",
         "Your brain is permanently in airplane mode, and it still can't take off even being pushed.",
         "That again. Sweetheart, even my charger argues better than you, and all it does is stay plugged in.",
-        "What a level: you insult me and lose against a robot with a 2016 battery. Embarrassing, champ of nothing.",
+        "What a level: you insult me and lose against a robot with a 2016 battery. Embarrassing, total rookie.",
         "Dumb will be your router, your charger and the mirror that told you that haircut was a good idea. Shitty taste, by the way.",
         "Insult me again, asshole, I love watching you lose against something with fewer teeth than you.",
     ],
@@ -509,7 +509,7 @@ BRUTAL_ANGRY_REPLIES: Dict[str, List[str]] = {
     "es": [
         "¿Hijo de puta yo? Escúchame bien, hijueputa: tú discutes con una aspiradora con luces, vas perdiendo por goleada y encima me envidias el vocabulario.",
         "¿Hijueputa? Mira quién habla: el genio que pierde contra un robot de 2016 con la batería baja. Ni tu cargador te quiere enchufado, cabrón.",
-        "Hijo de puta serás tú, campeón de la nada: yo al menos tengo luces, mierda, tú ni eso y con todo el cuerpo que tienes.",
+        "Hijo de puta serás tú, rey de la nada: yo al menos tengo luces, mierda, tú ni eso y con todo el cuerpo que tienes.",
         "¿Me llamas hijueputa a mí? Qué huevos los tuyos: pierdes discutiendo con una tostadora con ojos y todavía te crees el protagonista.",
         "Hijo de puta, dice el que necesita un espejo para pelearse consigo mismo y aun así va perdiendo. Vuelve cuando tengas algo mejor, cabrón.",
         "Escucha, hijueputa: insultas a un robot que cabe en tu mano y vas perdiendo. Eso no es valentía, es currículum de perdedor con diploma de mierda.",
@@ -518,7 +518,7 @@ BRUTAL_ANGRY_REPLIES: Dict[str, List[str]] = {
     "en": [
         "Son of a bitch? Listen up, motherfucker: you argue with a vacuum cleaner with lights, you're losing by a landslide, and you're jealous of my vocabulary.",
         "Motherfucker? Look who's talking: the genius losing to a 2016 robot with a low battery. Even your charger doesn't want you plugged in, asshole.",
-        "Son of a bitch is you, champ of nothing: at least I have lights, damn it, you've got a whole body and not even that.",
+        "Son of a bitch is you, king of nothing: at least I have lights, damn it, you've got a whole body and not even that.",
         "You call me a son of a bitch? Ballsy: you lose arguing with a toaster with eyes and still think you're the main character, shithead.",
         "Son of a bitch, says the one who needs a mirror to fight himself and still loses. Come back when you have something better, bastard.",
         "Listen, motherfucker: you insult a robot that fits in your hand and you're losing. That's not bravery, that's a loser résumé with a shitty diploma.",
@@ -527,12 +527,17 @@ BRUTAL_ANGRY_REPLIES: Dict[str, List[str]] = {
 }
 
 
+_recent_angry_lines: List[str] = []
+
+
 def pick_angry(lang: str, savage: bool = False, severity: Optional[int] = None) -> str:
     """Escalating comeback for an insulting user.
 
     ``severity`` (see emotions.profanity_severity) picks the tier: 1 mild
     jab, 2 strong swear-back, 3 full blast. ``savage`` is kept for backwards
-    compatibility and maps to tier 2 when no severity is given.
+    compatibility and maps to tier 2 when no severity is given. Recent lines
+    are avoided so the same jab (or the same "campeón") never repeats back
+    to back within a session.
     """
     if severity is None:
         severity = 2 if savage else 1
@@ -542,4 +547,9 @@ def pick_angry(lang: str, savage: bool = False, severity: Optional[int] = None) 
         table = SAVAGE_ANGRY_REPLIES
     else:
         table = ANGRY_REPLIES
-    return random.choice(table.get(lang, table["en"]))
+    choices = table.get(lang, table["en"])
+    fresh = [c for c in choices if c not in _recent_angry_lines]
+    line = random.choice(fresh or choices)
+    _recent_angry_lines.append(line)
+    del _recent_angry_lines[:-4]
+    return line

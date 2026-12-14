@@ -86,6 +86,11 @@ KEYWORDS: Dict[str, Tuple[str, ...]] = {
     "lift_down": ("baja brazo", "brazo abajo", "lift down", "lower lift"),
     "head_up": ("cabeza arriba", "levanta cabeza", "head up", "look up"),
     "head_down": ("cabeza abajo", "baja cabeza", "head down", "look down"),
+    "cube_search": ("busca el cubo", "busca cubo", "find the cube", "find cube"),
+    "cube_approach": ("acércate al cubo", "acercate al cubo", "ve al cubo", "approach the cube", "go to the cube"),
+    "cube_push": ("empuja el cubo", "empuja cubo", "push the cube", "push cube"),
+    "cube_pickup": ("levanta el cubo", "levanta cubo", "pick up the cube", "pick up cube", "pickup cube"),
+    "cube_play": ("juega con el cubo", "jugar con el cubo", "play with the cube", "play with cube"),
 }
 
 ACTIVATION_WORDS = ("cozmo", "cosmo", "robot", "ok")
@@ -141,6 +146,11 @@ class Command:
             "lift_down": {"es": "bajar brazo", "en": "lift down"},
             "head_up": {"es": "cabeza arriba", "en": "head up"},
             "head_down": {"es": "cabeza abajo", "en": "head down"},
+            "cube_search": {"es": "buscar el cubo", "en": "find the cube"},
+            "cube_approach": {"es": "acercarse al cubo", "en": "approach the cube"},
+            "cube_push": {"es": "empujar el cubo", "en": "push the cube"},
+            "cube_pickup": {"es": "levantar el cubo", "en": "pick up the cube"},
+            "cube_play": {"es": "jugar con el cubo", "en": "play with the cube"},
             "say": {"es": f"decir «{self.text}»", "en": f"say «{self.text}»"},
             "lights": {"es": f"luces {self.color}", "en": f"lights {self.color}"},
         }
