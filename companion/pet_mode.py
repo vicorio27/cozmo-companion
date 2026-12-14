@@ -87,7 +87,7 @@ OBSERVE_EMPTY = {
 
 USER_IDLE_GRACE = 8.0  # seconds of user inactivity before the pet acts
 SING_RANDOM_CHANCE = 0.15  # per pet action: burst into a rude song out of nowhere
-EXPLORE_CHANCE = 0.45  # per pet action: physically explore (scan/turn/drive)
+EXPLORE_CHANCE = 0.6  # per pet action: physically wander/search for action
 
 
 class PetMode:
@@ -222,9 +222,11 @@ class PetMode:
             info = self._owner_info() if self._owner_info else None
         except Exception:  # noqa: BLE001
             info = None
-        if info and info.get("name") and time.time() - float(info.get("person_ts", 0) or 0) < 180:
-            self._robot.submit(self._wrap(self._seek_owner))
-            return f"busca a {info.get('name')} 🧭"
+        if info and int(info.get("faces", 0) or 0) >= 1 and not info.get("not_human") and time.time() - float(info.get("ts", 0) or 0) < 90:
+            # Someone is in view: follow and center them, then identify who
+            # (known owner by name, or an unknown person) before doing more.
+            self._robot.submit(self._wrap(self._track_person))
+            return f"sigue a {info.get('name') or 'una persona'} 👁️"
         # Base leash: if a docked base pose is marked and exploration took
         # him >60 cm away, head home instead of wandering off getting lost
         # (go-home = staging point + blind reverse onto the charger). The
@@ -425,11 +427,25 @@ class PetMode:
             return
         self._robot.turn(degrees)
 
+    def _base_too_far(self) -> bool:
+        """True when a marked base exists and he wandered >60 cm from it."""
+        try:
+            bi = self._base_info() if self._base_info else None
+        except Exception:  # noqa: BLE001
+            return False
+        if not bi or not bi.get("marked") or bi.get("on_charger"):
+            return False
+        dist = bi.get("distance_mm")
+        return dist is not None and float(dist) > 600
+
     def _explore_move(self) -> None:
-        """Physically explore: scan surroundings, turn, drive a short
-        stretch, scan again. On the charger he cannot leave the dock, so
-        he only scans with head turns (still visibly exploring). Cliff /
-        pickup checks run between every step.
+        """Really wander: segmented walking with turns, head bobbing and
+        stop-and-scan pauses, hunting for action — not just looking around.
+
+        Off-charger he walks several short stretches (each ~0.55 s at
+        50 mm/s) with cliff/pickup/base-leash checks between segments, so
+        an excursion covers real ground over ~10-20 s. On the charger he
+        cannot leave the dock, so he head-scans (still visibly searching).
         """
         try:
             tel = self._robot.telemetry() or {}
@@ -438,72 +454,136 @@ class PetMode:
         if tel.get("on_charger"):
             self._head_scan()
             return
-        try:
-            self._robot.look_around()
-        except Exception:  # noqa: BLE001
-            pass
-        if self._blocked():
-            return
-        try:
-            self._robot.turn(random.choice([-1, 1]) * random.uniform(30, 90))
-        except Exception:  # noqa: BLE001
-            pass
-        time.sleep(0.3)
-        if self._blocked():
-            return
-        try:
-            self._robot.drive(55.0, 55.0, round(random.uniform(0.7, 1.4), 2))
-        except Exception:  # noqa: BLE001
-            pass
-        time.sleep(0.3)
-        if self._blocked():
-            return
-        try:
-            self._robot.look_around()
-        except Exception:  # noqa: BLE001
-            pass
-
-    def _seek_owner(self) -> None:
-        """Turn toward the owner, keep his face centered, wave and invite play."""
-        info = self._owner_info() if self._owner_info else {}
-        info = info or {}
-        name = info.get("name") or "Alejo"
-        try:
-            angle = float(info.get("angle") or 0)
-        except (TypeError, ValueError):
-            angle = 0.0
-        if abs(angle) > 5:
+        steps = random.randint(3, 5)
+        for i in range(steps):
+            if self._blocked():
+                return
+            if self._base_too_far():
+                if self._home_hook:
+                    self._home_hook()
+                return
+            if i > 0:
+                self._safe_turn(random.choice([-1, 1]) * random.uniform(25, 70))
+                if self._blocked():
+                    return
+                time.sleep(0.25)
+            for _seg in range(2):
+                if self._blocked() or self._base_too_far():
+                    return
+                try:
+                    self._robot.drive(50.0, 50.0, 0.55)
+                except Exception:  # noqa: BLE001
+                    return
+                time.sleep(0.25)
+            # Walking bob + a mid-wander stop-and-scan halfway through.
             try:
-                _tel = self._robot.telemetry() or {}
-                if not _tel.get("on_charger") and not self._blocked():
-                    self._robot.turn(max(-35.0, min(35.0, angle)))
-                    time.sleep(0.3)
+                self._robot.move_head(0.65 if i % 2 == 0 else 0.35)
             except Exception:  # noqa: BLE001
                 pass
-        try:
-            cy = float(info.get("cy") or 0.5)
-        except (TypeError, ValueError):
-            cy = 0.5
-        try:
-            self._robot.move_head(max(0.15, min(0.95, 0.95 - cy * 0.7)))
-        except Exception:  # noqa: BLE001
-            pass
-        # Attention gesture: raise the lift arm toward the person, kept LOW
-        # (0.32) so the arm never crosses the face camera — higher raises
-        # caused firmware "I can't see anything" protests.
-        try:
-            self._robot.move_lift(0.32)
-        except Exception:  # noqa: BLE001
-            pass
-        if self.lang == "es":
-            line = f"{name}, te veo. ¿Jugamos? Di sí si quieres jugar conmigo."
+            if i == 1 and not self._blocked():
+                try:
+                    self._safe_look()
+                except Exception:  # noqa: BLE001
+                    pass
+            time.sleep(0.2)
+
+    def _track_person(self) -> None:
+        """Follow and center whoever is in view, then identify them.
+
+        Turns/head-pitches in small corrections until the face is centered;
+        if unrecognized and safely off the charger, creeps closer for a
+        better recognition attempt; then says who it is: the known owner by
+        name (with a low lift wave + play invite), an unknown person, or
+        that he lost sight of them. A detected face is a person — objects
+        without faces are handled by the on-demand object detector.
+        """
+        def fresh() -> dict:
+            try:
+                return (self._owner_info() or {}) if self._owner_info else {}
+            except Exception:  # noqa: BLE001
+                return {}
+
+        info = fresh()
+        if int(info.get("faces", 0) or 0) < 1 or info.get("not_human"):
+            return
+        for _ in range(4):
+            info = fresh()
+            if int(info.get("faces", 0) or 0) < 1:
+                break
+            try:
+                angle = float(info.get("angle") or 0)
+            except (TypeError, ValueError):
+                angle = 0.0
+            try:
+                cy = float(info.get("cy") or 0.5)
+            except (TypeError, ValueError):
+                cy = 0.5
+            if abs(angle) > 6:
+                self._safe_turn(max(-35.0, min(35.0, angle)))
+                time.sleep(0.3)
+            try:
+                self._robot.move_head(max(0.15, min(0.95, 0.95 - cy * 0.7)))
+            except Exception:  # noqa: BLE001
+                pass
+            time.sleep(0.35)
+            if abs(angle) <= 6:
+                break
+        info = fresh()
+        name = info.get("name")
+        faces_now = int(info.get("faces", 0) or 0)
+        # Unknown face: creep a little closer so recognition gets a better
+        # shot (only safely off the charger, never through a cliff/block).
+        if not name and faces_now >= 1 and not self._blocked():
+            try:
+                telNow = self._robot.telemetry() or {}
+            except Exception:  # noqa: BLE001
+                telNow = {}
+            if not telNow.get("on_charger"):
+                try:
+                    self._robot.drive(45.0, 45.0, 0.5)
+                except Exception:  # noqa: BLE001
+                    pass
+                time.sleep(1.2)
+                info = fresh()
+                name = info.get("name")
+                faces_now = int(info.get("faces", 0) or 0)
+        if name:
+            # Attention gesture kept LOW (0.32) so the arm never crosses the
+            # face camera ("I can't see anything" protests at higher raises).
+            try:
+                self._robot.move_lift(0.32)
+            except Exception:  # noqa: BLE001
+                pass
+            line = (
+                f"{name}, te veo. Eres tú, ¿no? ¿Jugamos? Di sí si quieres jugar conmigo."
+                if self.lang == "es" else
+                f"{name}, I see you. It's you, right? Shall we play? Say yes if you want to play with me."
+            )
+            self._robot.say(line)
+            try:
+                self._robot.move_lift(0.15)
+            except Exception:  # noqa: BLE001
+                pass
+        elif faces_now >= 1:
+            line = (
+                "Veo a una persona frente a mí, pero todavía no la reconozco. "
+                "Si eres mi dueño, acércate un poco o deja que memorice tu cara."
+                if self.lang == "es" else
+                "I see a person in front of me, but I don't recognize them yet. "
+                "If you're my owner, come a little closer or let me memorize your face."
+            )
+            self._robot.say(line)
         else:
-            line = f"{name}, I see you. Shall we play? Say yes if you want to play with me."
-        self._robot.say(line)
-        try:
-            self._robot.move_lift(0.15)
-        except Exception:  # noqa: BLE001
-            pass
+            line = (
+                "Te perdí de vista. Vuelve a entrar en mi cámara si quieres que te siga."
+                if self.lang == "es" else
+                "I lost sight of you. Come back into my camera if you want me to follow you."
+            )
+            self._robot.say(line)
+
+    # Backwards-compatible alias (older call sites/tests).
+    def _seek_owner(self) -> None:
+        self._track_person()
 
     def _observe(self) -> None:
         """Look around and say what he sees (or that he sees nothing)."""

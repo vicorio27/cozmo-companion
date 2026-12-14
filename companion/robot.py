@@ -17,6 +17,7 @@ import logging
 import os
 import queue
 import random
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -103,6 +104,16 @@ def should_auto_return(voltage, telemetry, marked_pose, current_pose,
         + (float(current_pose.get("y", 0.0)) - float(marked_pose.get("y", 0.0))) ** 2
     ) ** 0.5
     return distance <= GOTO_MAX_DISTANCE_MM
+SAY_FACE_CYCLE = ("smug", "happy", "excited", "focused")
+SAY_ANGRY_FACE_CYCLE = ("angry", "focused", "smug", "confused")
+
+
+def split_sentences(text: str):
+    """Split speech into sentences at . ! ? boundaries (keeps punctuation)."""
+    parts = re.split(r"(?<=[.!?])\s+", (text or "").strip())
+    return [p.strip() for p in parts if p and p.strip()]
+
+
 SPEAK_SECS_PER_CHAR = 0.08
 
 # Cozmo's speaker volume (0..65535). SAPI TTS tends to be quiet at the default.
@@ -233,6 +244,7 @@ class Robot:
         self._face_pkt = None
         self._face_sent_at = 0.0
         self._face_expression = "auto"
+        self._say_face_idx = 0
 
         # Raw lift value from RobotState. Firmware 2458 reports the lift ANGLE
         # in radians under the "lift_height_mm" field, unlike older builds.
@@ -851,7 +863,36 @@ class Robot:
             except Exception:  # noqa: BLE001
                 pass
 
+    def _next_sentence_face(self) -> str:
+        """Next expression for sentence-by-sentence speech (per '.' change)."""
+        with self._lock:
+            current = self._face_expression
+            idx = self._say_face_idx
+            self._say_face_idx += 1
+        cycle = SAY_ANGRY_FACE_CYCLE if current == "angry" else SAY_FACE_CYCLE
+        return cycle[idx % len(cycle)]
+
     def say(self, text: str) -> bool:
+        """Speak sentence by sentence, changing expression at every point.
+
+        Each '.' (or !/?) boundary rotates the OLED expression — playful
+        smug/happy/excited/focused normally, angrier variants while the
+        current face is angry — so long replies are acted, not flat.
+        """
+        sentences = split_sentences(text)
+        if not sentences:
+            return False
+        spoken = False
+        for i, sentence in enumerate(sentences):
+            if i > 0:
+                try:
+                    self.set_face(self._next_sentence_face())
+                except Exception:  # noqa: BLE001 - a face must never stop speech
+                    pass
+            spoken = self._say_one(sentence) or spoken
+        return spoken
+
+    def _say_one(self, text: str) -> bool:
         """Speak text through Cozmo's speaker (blocks until speech ends).
 
         Uses ``say_text`` when the pycozmo build provides it; otherwise

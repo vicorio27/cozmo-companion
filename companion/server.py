@@ -469,6 +469,20 @@ def _greeting_face_variant(person: Optional[dict]):
     return _FRIEND_GREET_CYCLE[count % len(_FRIEND_GREET_CYCLE)]
 
 
+_NOT_HUMAN_PHRASES = (
+    "no es un humano", "no es una persona", "no es humano", "no es persona",
+    "no es un ser humano", "no es humana", "es un objeto", "no es real",
+    "no es una persona real", "not a human", "not human", "is an object",
+    "not a person", "fake person",
+)
+
+
+def _is_not_human_correction(text: str) -> bool:
+    """True when the user corrects a face identification («no es un humano»)."""
+    normalized = _normalize(text)
+    return any(phrase in normalized for phrase in _NOT_HUMAN_PHRASES)
+
+
 def _confirm_verdict(text: str) -> Optional[str]:
     """'yes'/'no' for short confirmation utterances, else None."""
     tokens = _normalize(text).split()
@@ -621,6 +635,7 @@ class Hub:
         self._last_laugh_ts = 0.0
         self._laugh_pending = False
         self._pet_watch_until = 0.0
+        self._not_human_until = 0.0
         self._camera_boost_until = 0.0
         self._phone_models: Dict[str, object] = {}
         # Conversational mode: "button" (push-to-talk) or "free" (hands-free
@@ -1173,6 +1188,24 @@ class Hub:
     async def handle_chat(self, text: str, speak: bool = True) -> None:
         text = (text or "").strip()
         if not text:
+            return
+        # "No es un humano" correction: stop tracking that face and resume
+        # searching/exploring (pet mode checks this flag before tracking).
+        if _is_not_human_correction(text):
+            self._not_human_until = time.time() + 300
+            self.memory.add(
+                KIND_USER, text, lang=self.lang,
+                emotion=self.emotions.get(), person_id=self._current_person_id,
+            )
+            line = (
+                "Entendido: eso no es un humano. Sigo explorando. 🔍"
+                if self.lang == "es" else
+                "Got it: that's not a human. Back to exploring. 🔍"
+            )
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+            self.memory.add(KIND_COZMO, line, lang=self.lang, emotion="curious")
+            if speak and self.robot.connected:
+                self._speak_async(line)
             return
         # Google mode: the next utterance is the search query.
         if self._awaiting_google:
@@ -3930,10 +3963,16 @@ class Hub:
         """Latest vision state for pet mode: who/where the owner (or anyone) is."""
         info: Dict[str, object] = dict(self._last_faces_info)
         rec = self._last_recognized or {}
-        info["name"] = rec.get("name")
-        info["angle"] = rec.get("angle")
-        info["cy"] = rec.get("cy")
+        _rec_fresh = bool(rec) and time.time() - float(rec.get("ts", 0) or 0) < 180
+        info["name"] = rec.get("name") if _rec_fresh else None
+        if info.get("angle") is None:
+            info["angle"] = rec.get("angle")
+        if info.get("cy") is None:
+            info["cy"] = rec.get("cy")
         info["person_ts"] = rec.get("ts", 0.0)
+        info["not_human"] = bool(
+            self._face_present and time.time() < self._not_human_until
+        )
         info["ts"] = max(float(info.get("ts", 0.0) or 0.0), float(rec.get("ts", 0.0) or 0.0))
         return info
 
@@ -3946,7 +3985,22 @@ class Hub:
         """
         if faces:
             self._face_absent_checks = 0
-            self._last_faces_info = {"faces": len(faces), "ts": time.time()}
+            # Track the first face even when unrecognized: pet mode follows
+            # and centers ANYone in view to identify them.
+            try:
+                _ang0 = turn_angle_for_face(faces[0], width)
+            except Exception:  # noqa: BLE001
+                _ang0 = None
+            _cy0 = 0.5
+            try:
+                _fx0, _fy0, _fw0, _fh0 = faces[0]
+                if width:
+                    _cy0 = max(0.0, min(1.0, ((_fy0 + _fh0 / 2) / (width * 0.75))))
+            except Exception:  # noqa: BLE001
+                pass
+            self._last_faces_info = {
+                "faces": len(faces), "ts": time.time(), "angle": _ang0, "cy": _cy0,
+            }
             if not self._face_present:
                 self._face_present = True
                 await self.log_to_ui(self.t("face_seen"), "ok")
@@ -3985,7 +4039,10 @@ class Hub:
                             tone=person.get("tone") if person else None,
                             last_topic=person.get("last_topic") if person else None,
                         )
-                    if not person:
+                    if not person and not self.pet.running:
+                        # While pet mode runs, never hijack the moment with a
+                        # name interrogation/mic opening: the pet itself
+                        # tracks and identifies whoever is in view.
                         line = self._with_name_question(line)
                     if person:
                         _cy = 0.5
@@ -4020,6 +4077,7 @@ class Hub:
             if self._face_absent_checks >= 4:
                 self._face_present = False
                 self._current_person_id = None
+                self._not_human_until = 0.0
 
     async def _status_loop(self) -> None:
         while True:
