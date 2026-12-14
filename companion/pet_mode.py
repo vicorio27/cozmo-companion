@@ -86,6 +86,7 @@ OBSERVE_EMPTY = {
 }
 
 USER_IDLE_GRACE = 15.0  # seconds of user inactivity before the pet acts
+SING_RANDOM_CHANCE = 0.15  # per pet action: burst into a rude song out of nowhere
 
 
 class PetMode:
@@ -138,6 +139,17 @@ class PetMode:
         with self._lock:
             self._running = False
         log.info("Pet mode stopped")
+
+    def sing_now(self) -> bool:
+        """Sing right now through the pet song hook (pet-mode sing test)."""
+        if not self._sing_hook:
+            return False
+        try:
+            self._sing_hook()
+            return True
+        except Exception as e:  # noqa: BLE001
+            log.warning("pet sing_now failed: %s", e)
+            return False
 
     # ------------------------------------------------------------------
 
@@ -203,6 +215,16 @@ class PetMode:
         if info and info.get("name") and time.time() - float(info.get("person_ts", 0) or 0) < 180:
             self._robot.submit(self._wrap(self._seek_owner))
             return f"busca a {info.get('name')} 🧭"
+        # Random singing burst: Cozmo just starts singing a rude song on his
+        # own (not when tired/sad/scared). The song itself runs on the hub
+        # via the hook so it can rotate voice presets line by line.
+        if (
+            self._sing_hook
+            and emotion not in ("tired", "sad", "scared")
+            and random.random() < SING_RANDOM_CHANCE
+        ):
+            self._sing_hook()
+            return "canta una canción al azar 🎤"
 
         def say_phrase() -> None:
             self._robot.say(phrase)

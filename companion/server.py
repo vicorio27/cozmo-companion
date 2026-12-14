@@ -53,7 +53,7 @@ from .perception import FaceDetector, ObjectDetector, faces_available, objects_a
 from .pet_mode import PetMode
 from .recorder import VideoRecorder
 from .robot import AUTO_RETURN_VOLTAGE, HEARTBEAT_TIMEOUT_SECS, Robot, dock_staging_pose, same_pose_origin, should_auto_return
-from .social import pick_angry, pick_greeting, pick_joke, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock, pick_song
+from .social import bollos_setup, parse_spoken_number, pick_angry, pick_greeting, pick_joke, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock, pick_song, random_bollos_target
 from .stt import VoskListener, stt_available
 from .tts import list_voices, preset_list, tts_available
 
@@ -531,6 +531,11 @@ class Hub:
         self._last_face_greet = 0.0
         self._awaiting_name = False
         self._awaiting_name_ts = 0.0
+        self._bollos_active = False
+        self._bollos_awaiting = False
+        self._bollos_future = None
+        self._awaiting_google = False
+        self._awaiting_google_ts = 0.0
         self._awaiting_confirm_name: Optional[str] = None
         self._awaiting_confirm_ts = 0.0
         self._confirm_stage = 0
@@ -1075,6 +1080,37 @@ class Hub:
         text = (text or "").strip()
         if not text:
             return
+        # Google mode: the next utterance is the search query.
+        if self._awaiting_google:
+            if time.time() - self._awaiting_google_ts > 120:
+                self._awaiting_google = False
+            else:
+                _gcmd = parse(text)
+                if _gcmd is not None and _gcmd.action.startswith("mode_"):
+                    self._awaiting_google = False  # mode switch wins; fall through
+                else:
+                    self._awaiting_google = False
+                    self.memory.add(
+                        KIND_USER, text, lang=self.lang,
+                        emotion=self.emotions.get(), person_id=self._current_person_id,
+                    )
+                    await self.execute_command(Command("search", text=text.strip(), raw=text))
+                    return
+        # Bollos joke: a number inside the 5 s window sets the count target.
+        if self._bollos_awaiting:
+            _n = parse_spoken_number(text)
+            if _n is not None:
+                self._bollos_awaiting = False
+                _fut = self._bollos_future
+                self.memory.add(
+                    KIND_USER, text, lang=self.lang,
+                    emotion=self.emotions.get(), person_id=self._current_person_id,
+                )
+                if _fut is not None and not _fut.done():
+                    _fut.set_result(_n)
+                return
+            # Not a number: falls through to normal chat; the countdown
+            # still fires when the 5 s window expires.
         # Name confirmation: Cozmo repeats the heard name and asks sí/no.
         if (
             self._awaiting_confirm_name
@@ -1496,6 +1532,122 @@ class Hub:
             self._singing = False
             self._push_current_face()
 
+    async def _bollos_countdown(self, target: int) -> None:
+        """Spoken 3-2-1 countdown, then announce the random pick."""
+        es = self.lang == "es"
+        intro = "Sin número… ¡cuenta regresiva!" if es else "No number… countdown!"
+        await self.broadcast({"type": "chat", "role": "cozmo", "text": intro})
+        self.memory.add(KIND_COZMO, intro, lang=self.lang, emotion="excited")
+        self._speak_async(intro)
+        await self._wait_speech_done(10)
+        for label in ("3", "2", "1"):
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": label})
+            self._speak_async(label)
+            await self._wait_speech_done(5)
+            await asyncio.sleep(0.25)
+        pick = (
+            f"El número al azar es el {target}. ¡A contar!"
+            if es else f"The random number is {target}. Counting!"
+        )
+        await self.broadcast({"type": "chat", "role": "cozmo", "text": pick})
+        self.memory.add(KIND_COZMO, pick, lang=self.lang, emotion="excited")
+        self._speak_async(pick)
+        await self._wait_speech_done(10)
+
+    async def _count_aloud(self, target: int) -> None:
+        """Count 1..target out loud, one short utterance per number."""
+        es = self.lang == "es"
+        for i in range(1, target + 1):
+            text = str(i)
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": text})
+            self._speak_async(text)
+            await self._wait_speech_done(4)
+            await asyncio.sleep(0.15)
+        line = (
+            f"¡Hasta {target}! Ni un bollo más, ni un bollo menos. 🧌"
+            if es else f"Up to {target}! Not one clump more, not one less. 🧌"
+        )
+        await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+        self.memory.add(KIND_COZMO, line, lang=self.lang, emotion="happy")
+        self._speak_async(line)
+        await self._wait_speech_done(12)
+
+    async def _bollos_joke(self) -> None:
+        """Interactive hairy-dwarf joke.
+
+        Cozmo asks how many clumps the dwarf pulled out, listens 5 s for a
+        number (voice or typed); with no number he counts down 3-2-1, picks
+        a random number and counts up to it out loud.
+        """
+        if not self._require_robot():
+            return
+        if self._bollos_active:
+            await self.log_to_ui(
+                "🧌 Ya estoy con ese chiste, espera…" if self.lang == "es"
+                else "🧌 Already doing that joke, hang on…", "warn",
+            )
+            return
+        self._bollos_active = True
+        try:
+            setup = bollos_setup(self.lang)
+            self.emotions.set("excited", reason="bollos joke", force=True)
+            if self.robot.connected:
+                self.robot.submit(self._safe(self.robot.set_face, "smug"))
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": setup})
+            self.memory.add(KIND_COZMO, setup, lang=self.lang, emotion="excited")
+            self._speak_async(setup)
+            await self._wait_speech_done(20)
+            fut = asyncio.get_running_loop().create_future()
+            self._bollos_future = fut
+            self._bollos_awaiting = True
+            started_ptt = False
+            if (
+                self.stt and not self.wake_mode
+                and self.conv_mode != "free" and not self.stt.listening
+            ):
+                try:
+                    self._start_pair("ptt")
+                    self._push_current_face()
+                    self._pc_beep()
+                    started_ptt = True
+                except Exception:  # noqa: BLE001
+                    pass
+            await self.log_to_ui(
+                "🎤 Te escucho: dime un número" if self.lang == "es"
+                else "🎤 I'm listening: give me a number", "info",
+            )
+            try:
+                number = await asyncio.wait_for(asyncio.shield(fut), timeout=5.0)
+            except asyncio.TimeoutError:
+                number = None
+            finally:
+                self._bollos_awaiting = False
+                self._bollos_future = None
+                if not fut.done():
+                    fut.cancel()
+                if started_ptt:
+                    self._stop_pair("ptt")
+            if number is None:
+                number = random_bollos_target()
+                await self._bollos_countdown(number)
+            else:
+                line = (
+                    f"¡{number}! Cuento hasta ahí…"
+                    if self.lang == "es" else f"{number}! Counting up to it…"
+                )
+                await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+                self.memory.add(KIND_COZMO, line, lang=self.lang, emotion="excited")
+                self._speak_async(line)
+                await self._wait_speech_done(10)
+            await self._count_aloud(number)
+        except Exception:  # noqa: BLE001 - a joke must never crash the hub
+            log.exception("Bollos joke failed")
+        finally:
+            self._bollos_active = False
+            self._bollos_awaiting = False
+            self._bollos_future = None
+            self._push_current_face()
+
     async def _listen_for_name(self) -> None:
         """Enable push-to-talk once Cozmo finished speaking (no barge-in cut)."""
         if self.wake_mode or not self.stt:
@@ -1513,6 +1665,27 @@ class Hub:
                 await self.log_to_ui("🎤 Te escucho: dime tu nombre" if self.lang == "es" else "🎤 I'm listening: tell me your name", "info")
             except Exception as e:  # noqa: BLE001
                 log.warning("Could not start listening for name: %s", e)
+
+    async def _open_mic_after_speech(self, log_line: str) -> None:
+        """Wait for Cozmo to finish, then open push-to-talk (button mode).
+
+        In free mode the conversation loop reopens the mic by itself; in
+        wake mode it is already listening. Used after mode questions such
+        as the Google-mode "what should I look up?".
+        """
+        if self.wake_mode or not self.stt:
+            return
+        await self._wait_speech_done(20)
+        if self.conv_mode == "free" or self.wake_mode:
+            return
+        if self.stt and not self.stt.listening:
+            try:
+                self._start_pair("ptt")
+                self._push_current_face()
+                self._pc_beep()
+                await self.log_to_ui(log_line, "info")
+            except Exception as e:  # noqa: BLE001
+                log.warning("Could not open mic after speech: %s", e)
 
     async def _wait_speech_done(self, timeout: float = 15.0) -> None:
         deadline = time.time() + timeout
@@ -2642,6 +2815,56 @@ class Hub:
                     log.warning("Search answer failed: %s", e)
             return
 
+        # Voice mode switches ("cambia a modo conversación/mascota/juego…").
+        # These work like the panel toggles, robot connected or not.
+        if cmd.action in (
+            "mode_conv_free", "mode_conv_button", "mode_wake",
+            "mode_pet_on", "mode_pet_off", "mode_google", "mode_game",
+        ):
+            es = self.lang == "es"
+            if cmd.action == "mode_conv_free":
+                self._set_conv_mode("free")
+                line = "Modo conversación activado: manos libres, te escucho solo. 🎤" if es else "Conversation mode on: hands-free, I'll listen on my own. 🎤"
+            elif cmd.action == "mode_conv_button":
+                self._set_conv_mode("button")
+                line = "Modo conversación por botón: pulsa Hablar en cada turno. 🎤" if es else "Push-to-talk conversation mode: press Talk each turn. 🎤"
+            elif cmd.action == "mode_wake":
+                self._toggle_wake(True)
+                line = "Modo wake activado: di «Cozmo» y habla. 🗣️" if es else "Wake mode on: say 'Cozmo' and talk. 🗣️"
+            elif cmd.action == "mode_pet_on":
+                self._toggle_pet(True)
+                line = "Modo mascota activado 🐾 Actúo solo cada rato." if es else "Pet mode on 🐾 I'll act on my own every so often."
+            elif cmd.action == "mode_pet_off":
+                self._toggle_pet(False)
+                line = "Modo mascota apagado. ✋" if es else "Pet mode off. ✋"
+            elif cmd.action == "mode_google":
+                self._awaiting_google = True
+                self._awaiting_google_ts = time.time()
+                line = "Modo búsqueda en Google 🔍 ¿Qué busco?" if es else "Google search mode 🔍 What should I look up?"
+                await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+                self.memory.add(KIND_COZMO, line, lang=self.lang, emotion="curious")
+                self._speak_async(line)
+                asyncio.create_task(self._open_mic_after_speech(
+                    "🎤 Te escucho: dime qué buscar" if es else "🎤 I'm listening: tell me what to look up"
+                ))
+                return
+            else:  # mode_game
+                if not self._require_robot():
+                    return
+                line = "Modo juego 🎮 ¡A por los cubos!" if es else "Game mode 🎮 Let's go for the cubes!"
+                await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+                self.memory.add(KIND_COZMO, line, lang=self.lang, emotion="excited")
+                self.emotions.set("excited", reason="game mode", force=True)
+                self._speak_async(line)
+                await self._wait_speech_done(10)
+                await self._cube_action("play")
+                return
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+            self.memory.add(KIND_COZMO, line, lang=self.lang, emotion="curious")
+            self._speak_async(line)
+            await self.broadcast(self.status())
+            return
+
         if not self._require_robot():
             return
 
@@ -2692,6 +2915,8 @@ class Hub:
             r.submit(self._safe(r.say, cmd.text))
         elif cmd.action == "sing":
             asyncio.create_task(self._sing_song())
+        elif cmd.action == "bollos_joke":
+            asyncio.create_task(self._bollos_joke())
         elif cmd.action.startswith("cube_"):
             await self._cube_action(cmd.action.split("_", 1)[1])
         elif cmd.action == "lights":
@@ -2868,6 +3093,21 @@ class Hub:
             await self.broadcast(self.status())
         elif action == "sing":
             asyncio.create_task(self._sing_song())
+        elif action == "bollos_joke":
+            asyncio.create_task(self._bollos_joke())
+        elif action == "pet_sing_test":
+            # Wizard sing test goes through pet mode (owner's spec): pet on,
+            # then Cozmo sings right away via the pet song hook. Random pet
+            # singing (SING_RANDOM_CHANCE) keeps happening on its own too.
+            if self._require_robot():
+                if not self.pet.running:
+                    self._toggle_pet(True)
+                await self.log_to_ui(
+                    "🐾 Prueba de canto en modo mascota: ¡a cantar!" if self.lang == "es"
+                    else "🐾 Pet-mode sing test: time to sing!", "ok",
+                )
+                if not self.pet.sing_now():
+                    asyncio.create_task(self._sing_song())
         elif action == "cube_game":
             asyncio.create_task(self._cube_game_quicktap())
         elif action.startswith("cube_"):

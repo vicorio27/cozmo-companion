@@ -481,6 +481,102 @@ def pick_joke(lang: str, savage: bool = False) -> str:
     return random.choice(table.get(lang, table["en"]))
 
 
+# Interactive joke: Cozmo asks how many clumps the hairy dwarf pulled out,
+# listens 5 s for a number, otherwise counts down 3-2-1, picks a random
+# number and counts up to it out loud (the absurd punchline is the count).
+BOLLOS_JOKE: Dict[str, str] = {
+    "es": (
+        "Chiste: un enano muy peludo se metió la mano al culo… "
+        "¿Cuántos bollos se sacó? Dime un número en 5 segundos y cuento hasta ahí."
+    ),
+    "en": (
+        "Joke: a very hairy dwarf stuck his hand up his ass… "
+        "How many clumps did he pull out? Give me a number in 5 seconds and I'll count up to it."
+    ),
+}
+
+
+def bollos_setup(lang: str) -> str:
+    """The interactive hairy-dwarf joke setup line."""
+    return BOLLOS_JOKE.get(lang, BOLLOS_JOKE["en"])
+
+
+def random_bollos_target() -> int:
+    """Random fallback count target when nobody answers in 5 s."""
+    return random.randint(2, 9)
+
+
+_NUMBER_WORDS: Dict[str, int] = {
+    # ES
+    "un": 1, "uno": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5,
+    "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "once": 11,
+    "doce": 12, "trece": 13, "catorce": 14, "quince": 15, "dieciseis": 16,
+    "diecisiete": 17, "dieciocho": 18, "diecinueve": 19, "veinte": 20,
+    "veintiuno": 21, "veintidos": 22, "veintitres": 23, "veinticuatro": 24,
+    "veinticinco": 25, "veintiseis": 26, "veintisiete": 27, "veintiocho": 28,
+    "veintinueve": 29, "treinta": 30, "cuarenta": 40, "cincuenta": 50,
+    "sesenta": 60, "setenta": 70, "ochenta": 80, "noventa": 90,
+    "cien": 99, "ciento": 99, "docena": 12,
+    # EN
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+    "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+    "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
+    "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20,
+    "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70,
+    "eighty": 80, "ninety": 90, "hundred": 99, "dozen": 12,
+}
+_TENS_WORDS = {
+    "veinte": 20, "treinta": 30, "cuarenta": 40, "cincuenta": 50,
+    "sesenta": 60, "setenta": 70, "ochenta": 80, "noventa": 90,
+    "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60,
+    "seventy": 70, "eighty": 80, "ninety": 90,
+}
+_UNIT_WORDS = {
+    "uno": 1, "un": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5,
+    "seis": 6, "siete": 7, "ocho": 8, "nueve": 9,
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+    "seven": 7, "eight": 8, "nine": 9,
+}
+
+
+def parse_spoken_number(text: str) -> Optional[int]:
+    """First number (digits or ES/EN words, incl. compounds) in ``text``.
+
+    Returns None when no usable number is present (``cero``/``zero`` alone
+    or no number at all). Result is clamped to 1..99 so the spoken count
+    stays bearable.
+    """
+    import re as _re
+    import unicodedata as _ud
+
+    cleaned = _ud.normalize("NFKD", (text or "").lower())
+    cleaned = cleaned.encode("ascii", "ignore").decode("ascii")
+    cleaned = _re.sub(r"[^a-z0-9 ]+", " ", cleaned)
+    tokens = [t for t in cleaned.split() if t]
+    if not tokens:
+        return None
+    joined = set(tokens)
+    if joined & {"cero", "zero"} and not any(t.isdigit() for t in tokens):
+        # zero alone means "no count": require an actual positive number too.
+        if not (joined & (set(_NUMBER_WORDS) - {"cero", "zero"})):
+            return None
+    # Compounds first: "veinte y dos" / "twenty three".
+    for i, tok in enumerate(tokens):
+        if tok in _TENS_WORDS:
+            nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
+            if nxt == "y" and i + 2 < len(tokens):
+                nxt = tokens[i + 2]
+            if nxt in _UNIT_WORDS:
+                return max(1, min(99, _TENS_WORDS[tok] + _UNIT_WORDS[nxt]))
+    for tok in tokens:
+        if tok.isdigit():
+            value = int(tok)
+            return max(1, min(99, value)) if value > 0 else None
+        if tok in _NUMBER_WORDS:
+            return max(1, min(99, _NUMBER_WORDS[tok]))
+    return None
+
+
 SAVAGE_ANGRY_REPLIES: Dict[str, List[str]] = {
     "es": [
         "¿Insulto yo? Tú eres el que discute con una aspiradora con luces y va perdiendo. Qué mierda de estrategia, cabrón.",

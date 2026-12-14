@@ -95,6 +95,14 @@ KEYWORDS: Dict[str, Tuple[str, ...]] = {
     "cube_bring": ("trae el cubo", "tráeme el cubo", "traeme el cubo", "bring the cube", "fetch the cube"),
     "cube_stack": ("apila los cubos", "apilar cubos", "apila el cubo", "stack the cubes", "stack cubes"),
     "sing": ("canta una canción", "canta una cancion", "canta algo", "canta por favor", "cántame", "cantame", "canta una", "sing a song", "sing something", "sing me", "sing a rude"),
+    "bollos_joke": ("cuenta el chiste del enano", "chiste del enano", "enano peludo", "cuantos bollos", "cuántos bollos", "bollos se saco", "bollos se sacó", "how many clumps", "hairy dwarf"),
+    # Voice mode switches: "cambia a modo conversación/mascota/juego…"
+    "mode_conv_free": ("modo conversación", "modo conversacion", "modo manos libres", "manos libres", "modo libre", "conversation mode", "hands-free mode", "hands free mode"),
+    "mode_conv_button": ("modo por botón", "modo por boton", "modo botón", "modo boton", "push-to-talk", "push to talk", "button mode"),
+    "mode_wake": ("modo wake", "wake mode"),
+    "mode_pet_on": ("modo mascota", "activa mascota", "enciende mascota", "pet mode"),
+    "mode_pet_off": ("sal de modo mascota", "sal del modo mascota", "apaga mascota", "desactiva mascota", "pet off", "stop pet mode"),
+    "mode_game": ("modo juego", "modo de juego", "game mode"),
 }
 
 ACTIVATION_WORDS = ("cozmo", "cosmo", "robot", "ok")
@@ -159,6 +167,14 @@ class Command:
             "cube_bring": {"es": "traer el cubo", "en": "bring the cube"},
             "cube_stack": {"es": "apilar los cubos", "en": "stack the cubes"},
             "sing": {"es": "cantar una canción grosera", "en": "sing a rude song"},
+            "bollos_joke": {"es": "contar el chiste del enano peludo", "en": "tell the hairy dwarf joke"},
+            "mode_conv_free": {"es": "modo conversación (manos libres)", "en": "conversation mode (hands-free)"},
+            "mode_conv_button": {"es": "modo conversación por botón", "en": "push-to-talk mode"},
+            "mode_wake": {"es": "modo wake (decir «Cozmo»)", "en": "wake-word mode"},
+            "mode_pet_on": {"es": "modo mascota", "en": "pet mode"},
+            "mode_pet_off": {"es": "salir del modo mascota", "en": "leave pet mode"},
+            "mode_game": {"es": "modo juego (cubos)", "en": "game mode (cubes)"},
+            "mode_google": {"es": "modo búsqueda en Google", "en": "Google search mode"},
             "say": {"es": f"decir «{self.text}»", "en": f"say «{self.text}»"},
             "lights": {"es": f"luces {self.color}", "en": f"lights {self.color}"},
         }
@@ -231,6 +247,27 @@ def parse(text: str) -> Optional[Command]:
     # Cozmo's WiFi anyway), then answers from the local LLM if available.
     if is_camera_request(text):
         return Command("camera_on", raw=raw)
+
+    # "Google mode" entry: bare "modo google" asks what to search (the hub
+    # then listens for the query); with a trailing query it searches directly.
+    for _trig in ("modo google", "google mode", "modo búsqueda", "modo busqueda", "modo buscador"):
+        if _trig in text:
+            rest = text.replace(_trig, " ").strip()
+            for _ in range(4):
+                stripped = rest
+                for _filler in ("cambia a", "activa", "enciende", "cambia", "pon", "entra en", "el", "a", "the", "por favor", "please"):
+                    if rest == _filler:
+                        stripped = ""
+                        break
+                    if rest.startswith(_filler + " "):
+                        stripped = rest[len(_filler):].strip()
+                        break
+                if stripped == rest:
+                    break
+                rest = stripped
+            if rest:
+                return Command("search", text=rest, raw=raw)
+            return Command("mode_google", raw=raw)
 
     search_phrases = [
         "busca en google", "busca en internet", "en google", "en internet",

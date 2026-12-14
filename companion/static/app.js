@@ -181,9 +181,9 @@ const HELP_TEXTS = {
     anim_refresh: "Vuelve a cargar la lista de animaciones desde los recursos de pycozmo.",
     eyes: "Cambia la expresión de los ojos de Cozmo en su pantalla OLED (el color azul del panel es decorativo).",
     dance: "Cozmo baila una animación de fiesta. También baila cuando detecta tu risa o sonrisas.",
-    sing: "Cozmo canta una canción corta grosera con humor negro verso a verso (voz rotando por verso). También por voz: «canta una canción».",
+    sing: "Cozmo canta una canción corta grosera con humor negro verso a verso (voz rotando por verso). También por voz: «canta una canción». En modo mascota también canta al azar de vez en cuando, sin que nadie se lo pida.",
     look: "Explorar: Cozmo mira alrededor girando la cabeza (y el cuerpo si no está en el cargador).",
-    pet: "Mascota autónoma: Cozmo actúa solo cada 18–45 s (baila, cuenta chistes, te ve llegar, juega con cubos). Ojo: esto NO es el modo de conversación Libre del micrófono.",
+    pet: "Mascota autónoma: Cozmo actúa solo cada 18–45 s (baila, cuenta chistes, canta al azar, te ve llegar, juega con cubos). Ojo: esto NO es el modo de conversación Libre del micrófono.",
     narrate: "Narración: Cozmo va diciendo en voz alta lo que hace (recoge, se asusta, se duerme…).",
     lights: "Luces traseras: toca un color para encender la mochila de ese color.",
     color_custom: "Elige cualquier color personalizado para la luz trasera.",
@@ -240,9 +240,9 @@ const HELP_TEXTS = {
     anim_refresh: "Reloads the animation list from the pycozmo resources.",
     eyes: "Changes Cozmo's eye expression on his OLED face (the panel blue color is decorative).",
     dance: "Cozmo dances a party animation. He also dances when he detects your laughter or smiles.",
-    sing: "Cozmo sings a short rude dark-humour song line by line (rotating voice per line). Also by voice: 'sing a song'.",
+    sing: "Cozmo sings a short rude dark-humour song line by line (rotating voice per line). Also by voice: 'sing a song'. In pet mode he also sings randomly every now and then, unprompted.",
     look: "Explore: Cozmo looks around turning his head (and body if he is off the charger).",
-    pet: "Autonomous Pet: Cozmo acts on his own every 18–45 s (dances, jokes, spots you arriving, plays with cubes). Note: this is NOT the Hands-free microphone mode.",
+    pet: "Autonomous Pet: Cozmo acts on his own every 18–45 s (dances, jokes, sings at random, spots you arriving, plays with cubes). Note: this is NOT the Hands-free microphone mode.",
     narrate: "Narration: Cozmo says out loud what he is doing (picking up, startled, falling asleep…).",
     lights: "Backpack lights: tap a color to light the backpack in that color.",
     color_custom: "Pick any custom color for the backpack light.",
@@ -1400,6 +1400,10 @@ const CMD_GROUPS = [
     items: [
       { label: { es: "👋 Saluda", en: "👋 Greet" }, cmd: { es: "cozmo saluda", en: "cozmo greet people" } },
       { label: { es: "🎤 Canta algo grosero", en: "🎤 Sing something rude" }, cmd: { es: "canta una canción", en: "sing a song" } },
+      { label: { es: "🧌 Chiste del enano", en: "🧌 Hairy dwarf joke" }, cmd: { es: "cuenta el chiste del enano", en: "tell the hairy dwarf joke" } },
+      { label: { es: "🎛️ Modo conversación", en: "🎛️ Conversation mode" }, cmd: { es: "modo conversación", en: "conversation mode" } },
+      { label: { es: "🐾 Modo mascota", en: "🐾 Pet mode" }, cmd: { es: "modo mascota", en: "pet mode" } },
+      { label: { es: "🎮 Modo juego", en: "🎮 Game mode" }, cmd: { es: "modo juego", en: "game mode" } },
       { label: { es: "🔌 Sal del cargador", en: "🔌 Leave charger" }, cmd: { es: "cozmo sal del cargador", en: "cozmo leave the charger" } },
       { label: { es: "💬 ¿Cómo estás?", en: "💬 How are you?" }, cmd: { es: "cozmo cómo estás", en: "cozmo how are you" } },
       { label: { es: "🔍 Googlea algo", en: "🔍 Google something" }, cmd: { es: "googlea la capital de Francia", en: "google the capital of France" } },
@@ -1627,7 +1631,7 @@ const WZ = {
     testSad: "😢 Triste",
     testDance: "💃 Bailar",
     testPhoto: "📸 Foto",
-    testSing: "🎤 Cantar",
+    testSing: "🎤 Cantar (mascota)",
     testMicOn: "🎤 Probar mi micrófono",
     testMicOff: "⏹ Detener micrófono",
     testPetLabel: "🐾 Modo mascota",
@@ -1694,7 +1698,7 @@ const WZ = {
     testSad: "😢 Sad",
     testDance: "💃 Dance",
     testPhoto: "📸 Photo",
-    testSing: "🎤 Sing",
+    testSing: "🎤 Sing (pet mode)",
     testMicOn: "🎤 Test my microphone",
     testMicOff: "⏹ Stop microphone",
     testPetLabel: "🐾 Pet mode",
@@ -1922,7 +1926,7 @@ function renderWizardStep() {
         const what = btn.dataset.wztest;
         if (what === "dance") send({ action: "dance" });
         else if (what === "photo") send({ action: "photo" });
-        else if (what === "sing") send({ action: "sing" });
+        else if (what === "sing") send({ action: "pet_sing_test" });
         else send({ action: "emotion", name: what });
       });
     });
