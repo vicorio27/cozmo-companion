@@ -361,6 +361,23 @@ def _pick_transcript(primary: str, alt: str, primary_lang: str) -> str:
         return primary
     if not primary:
         return alt
+    # Short-amiguity guards: a one-word primary that is a known control word
+    # («cambio», «salir», yes/no) must never be replaced by the other model's
+    # hallucinated stopword soup (EN small Vosk turned «cambio» into a whole
+    # invented English sentence and triggered a bogus language offer).
+    _p_toks = _normalize(primary).split()
+    _a_toks = _normalize(alt).split()
+    _other_lang = "en" if primary_lang == "es" else "es"
+    if len(_p_toks) == 1 and _p_toks[0] in (
+        KEYWORD_TURN_WORDS | KEYWORD_EXIT_WORDS | _YES_TOKENS | _NO_TOKENS
+    ):
+        return primary
+    if (
+        len(_p_toks) <= 2
+        and len(_a_toks) >= len(_p_toks) + 8
+        and _detect_language(primary) != _other_lang
+    ):
+        return primary
     other = "en" if primary_lang == "es" else "es"
     primary_coherent = _detect_language(primary) == primary_lang
     alt_coherent = (
@@ -516,6 +533,8 @@ class Hub:
             savage=config.personality == "unleashed",
             owner_info=self._pet_vision_info,
             sing_hook=lambda: self._run_coro(self._sing_song()),
+            home_hook=lambda: self._run_coro(self._go_home()),
+            base_info=self._pet_base_info,
         )
 
         # Speech recognition follows the panel language when a Vosk model for
@@ -1273,6 +1292,10 @@ class Hub:
                         if speak and self.robot.connected:
                             self._speak_async(line, lang=detected)
                     return
+                if _detect_language(text) == self.lang:
+                    # Hablando claro en el idioma actual: la oferta caduca ya,
+                    # sin dejar a Cozmo "esperando un sí/no" en silencio.
+                    self._pending_lang_offer = None
         # Semantic camera request typed in chat ("look at me", "activa tu cámara"…)
         if is_camera_request(text):
             line = (
@@ -3880,6 +3903,28 @@ class Hub:
             except Exception:  # noqa: BLE001
                 log.exception("camera loop error")
             await asyncio.sleep(interval)
+
+    def _pet_base_info(self) -> Dict[str, object]:
+        """Marked docked base vs current pose, for the pet-mode base leash."""
+        marked = self._marked_pose
+        if not marked:
+            return {"marked": False}
+        try:
+            tel = self.robot.telemetry() or {}
+        except Exception:  # noqa: BLE001
+            tel = {}
+        pose = tel.get("pose") or {}
+        distance = None
+        if pose and same_pose_origin(marked, pose):
+            distance = (
+                (float(pose.get("x", 0.0)) - float(marked.get("x", 0.0))) ** 2
+                + (float(pose.get("y", 0.0)) - float(marked.get("y", 0.0))) ** 2
+            ) ** 0.5
+        return {
+            "marked": True,
+            "distance_mm": distance,
+            "on_charger": bool(tel.get("on_charger")),
+        }
 
     def _pet_vision_info(self) -> Dict[str, object]:
         """Latest vision state for pet mode: who/where the owner (or anyone) is."""

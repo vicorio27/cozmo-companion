@@ -104,6 +104,8 @@ class PetMode:
         savage: bool = False,
         owner_info: Optional[Callable[[], dict]] = None,
         sing_hook: Optional[Callable[[], None]] = None,
+        home_hook: Optional[Callable[[], None]] = None,
+        base_info: Optional[Callable[[], dict]] = None,
     ) -> None:
         self._robot = robot
         self._emotions = emotions
@@ -111,6 +113,8 @@ class PetMode:
         self.savage = savage
         self._owner_info = owner_info
         self._sing_hook = sing_hook
+        self._home_hook = home_hook
+        self._base_info = base_info
         self._cube_routine_idx = 0
         self._on_action = on_action
         self._min = min_interval
@@ -191,9 +195,8 @@ class PetMode:
             tel = self._robot.telemetry() or {}
         except Exception:  # noqa: BLE001
             tel = {}
-        if tel.get("picked_up") or tel.get("orientation") in (
-            "ON_FACE", "ON_BACK", "ON_LEFT_SIDE", "ON_RIGHT_SIDE"
-        ):
+        _orientation = str(tel.get("orientation") or "")
+        if tel.get("picked_up") or (_orientation and _orientation != "ON_THREADS"):
             line = (
                 "Estoy del revés o me tienes en la mano: ponme derecho para seguir explorando."
                 if self.lang == "es" else
@@ -222,6 +225,20 @@ class PetMode:
         if info and info.get("name") and time.time() - float(info.get("person_ts", 0) or 0) < 180:
             self._robot.submit(self._wrap(self._seek_owner))
             return f"busca a {info.get('name')} 🧭"
+        # Base leash: if a docked base pose is marked and exploration took
+        # him >60 cm away, head home instead of wandering off getting lost
+        # (go-home = staging point + blind reverse onto the charger). The
+        # server also auto-returns on sustained low battery.
+        try:
+            _bi = self._base_info() if self._base_info else None
+        except Exception:  # noqa: BLE001
+            _bi = None
+        if _bi and _bi.get("marked") and not _bi.get("on_charger"):
+            _dist = _bi.get("distance_mm")
+            if _dist is not None and float(_dist) > 600:
+                if self._home_hook:
+                    self._home_hook()
+                return "volviendo a su base 🏠"
         # Physical exploration is the default idle behavior (owner's spec:
         # look at things and explore a bit): scan, turn and drive a short
         # stretch, so pet mode feels like wandering, not just talking.
@@ -243,28 +260,35 @@ class PetMode:
             self._robot.say(phrase)
 
         options = []
+        # On the charger, movement options are not even offered: picking one
+        # and then no-op'ing it (safe_* guards) looks like "he does nothing".
+        # Head scans, dances (lights/head), speech and songs stay visible.
+        _on_charger = bool(tel.get("on_charger"))
         if emotion == "bored":
             options = [
                 ("explora por aburrimiento", self._safe_look),
-                ("pide atención", self._safe_anim("anim_bored_01")),
                 ("baila para llamar la atención", self._robot.dance),
             ]
+            if not _on_charger:
+                options.append(("pide atención", self._safe_anim("anim_bored_01")))
             if phrase:
                 options.append((f"dice «{phrase}»", say_phrase))
         elif emotion == "curious":
-            options = [
-                ("explora los alrededores", self._safe_look),
-                ("mira a un lado", lambda: self._safe_turn(random.uniform(20, 60))),
-                ("mira al otro lado", lambda: self._safe_turn(-random.uniform(20, 60))),
-            ]
+            options = [("explora los alrededores", self._safe_look)]
+            if not _on_charger:
+                options += [
+                    ("mira a un lado", lambda: self._safe_turn(random.uniform(20, 60))),
+                    ("mira al otro lado", lambda: self._safe_turn(-random.uniform(20, 60))),
+                ]
             if phrase:
                 options.append((f"dice «{phrase}»", say_phrase))
         elif emotion in ("happy", "excited"):
-            options = [
-                ("baila de alegría", self._robot.dance),
-                ("hace una animación", self._safe_anim("anim_pounce_success_01")),
-                ("da un paseo corto", self._short_drive),
-            ]
+            options = [("baila de alegría", self._robot.dance)]
+            if not _on_charger:
+                options += [
+                    ("hace una animación", self._safe_anim("anim_pounce_success_01")),
+                    ("da un paseo corto", self._short_drive),
+                ]
             if phrase:
                 options.append((f"dice «{phrase}»", say_phrase))
         elif emotion == "tired":
@@ -280,16 +304,17 @@ class PetMode:
             if phrase:
                 options.append((f"dice «{phrase}»", say_phrase))
         elif emotion == "scared":
-            options = [
-                ("retrocede con cuidado", lambda: self._short_drive(-60.0, 0.5)),
-                (None, None),
-            ]
+            options = [("baja la cabeza", lambda: self._robot.move_head(0.2))]
+            if not _on_charger:
+                options.append(("retrocede con cuidado", lambda: self._short_drive(-60.0, 0.5)))
+            options.append((None, None))
         elif emotion == "angry":
-            options = [
-                ("se queja", self._safe_anim("anim_reacttoblock_frustrated_01")),
-                ("gira la espalda", lambda: self._safe_turn(-40.0)),
-                (None, None),
-            ]
+            options = [(None, None)]
+            if not _on_charger:
+                options += [
+                    ("se queja", self._safe_anim("anim_reacttoblock_frustrated_01")),
+                    ("gira la espalda", lambda: self._safe_turn(-40.0)),
+                ]
             if phrase:
                 options.append((f"dice «{phrase}»", say_phrase))
 
@@ -463,10 +488,11 @@ class PetMode:
             self._robot.move_head(max(0.15, min(0.95, 0.95 - cy * 0.7)))
         except Exception:  # noqa: BLE001
             pass
-        # Attention gesture: raise the lift arm toward the person (stays
-        # below the face camera), then ask if they want to play.
+        # Attention gesture: raise the lift arm toward the person, kept LOW
+        # (0.32) so the arm never crosses the face camera — higher raises
+        # caused firmware "I can't see anything" protests.
         try:
-            self._robot.move_lift(0.5)
+            self._robot.move_lift(0.32)
         except Exception:  # noqa: BLE001
             pass
         if self.lang == "es":
@@ -501,6 +527,15 @@ class PetMode:
 
     def _safe_anim(self, name: str) -> Callable[[], None]:
         def run() -> None:
+            # Animations can move the body; on the dock that triggers cliff
+            # reflexes and tips him over. Safety net behind choose-time
+            # filtering.
+            try:
+                telNow = self._robot.telemetry() or {}
+            except Exception:  # noqa: BLE001
+                return
+            if telNow.get("on_charger") or self._blocked():
+                return
             self._robot.play_anim(name)
         return run
 
