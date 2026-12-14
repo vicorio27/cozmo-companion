@@ -353,23 +353,10 @@ class ObjectDetector:
         return detections, (width, height)
 
 
-def detect_cube_jpeg(jpeg_bytes: bytes) -> Optional[dict]:
-    """Best-effort glowing-cube detector for Cozmo's cube-play modes.
-
-    The lit cube faces emit bright patches; look for a bright quadrilateral
-    blob of plausible size. Returns {cx, cy (0..1), area_ratio, box} for the
-    largest candidate, or None. Callers verify on a second frame.
-    """
-    if not HAS_CV2 or not jpeg_bytes:
-        return None
-    frame = cv2.imdecode(np.frombuffer(jpeg_bytes, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
-    if frame is None:
-        return None
-    height, width = frame.shape[:2]
+def _best_cube_quad(mask, width: int, height: int, lit: bool) -> Optional[dict]:
     frame_area = float(width * height)
-    blurred = cv2.GaussianBlur(frame, (5, 5), 0)
-    _ret, bright = cv2.threshold(blurred, 185, 255, cv2.THRESH_BINARY)
-    contours, _hier = cv2.findContours(bright, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    blurred = cv2.GaussianBlur(mask, (5, 5), 0)
+    contours, _hier = cv2.findContours(blurred, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     best = None
     for cnt in contours:
         area = cv2.contourArea(cnt)
@@ -390,10 +377,40 @@ def detect_cube_jpeg(jpeg_bytes: bytes) -> Optional[dict]:
             "cy": (y + h / 2) / height,
             "area_ratio": ratio,
             "box": (int(x), int(y), int(w), int(h)),
+            "lit": lit,
         }
         if best is None or ratio > best["area_ratio"]:
             best = cand
     return best
+
+
+def detect_cube_jpeg(jpeg_bytes: bytes) -> Optional[dict]:
+    """Best-effort cube detector for Cozmo's cube-play modes.
+
+    Pass 1 (lit): bright glowing face patches (grayscale > 185).
+    Pass 2 (unlit): the cube's pale faces / saturated pip colors in room
+    light — a switched-off cube must still be findable by gaze. Returns
+    {cx, cy (0..1), area_ratio, box, lit} for the largest candidate, or
+    None. Callers verify on a second frame.
+    """
+    if not HAS_CV2 or not jpeg_bytes:
+        return None
+    frame = cv2.imdecode(np.frombuffer(jpeg_bytes, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
+    if frame is None:
+        return None
+    height, width = frame.shape[:2]
+    _ret, bright = cv2.threshold(frame, 185, 255, cv2.THRESH_BINARY)
+    best = _best_cube_quad(bright, width, height, lit=True)
+    if best is not None:
+        return best
+    color = cv2.imdecode(np.frombuffer(jpeg_bytes, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if color is None:
+        return None
+    hsv = cv2.cvtColor(color, cv2.COLOR_BGR2HSV)
+    sat, val = hsv[:, :, 1], hsv[:, :, 2]
+    # Pale unlit faces (gray > 140) or the saturated pip colors on them.
+    mask = np.where(((sat > 70) & (val > 60)) | (frame > 140), 255, 0).astype(np.uint8)
+    return _best_cube_quad(mask, width, height, lit=False)
 
 
 def turn_angle_for_face(face: FaceBox, frame_width: int, max_angle: float = 35.0) -> Optional[float]:

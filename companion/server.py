@@ -377,6 +377,21 @@ def _pick_transcript(primary: str, alt: str, primary_lang: str) -> str:
     return primary
 
 
+_LAUGH_RE_TEXT = re.compile(r"(?:\b(?:ja|je|ji|jo|ju|he|ha|hi)\b[\s,]*){2,}|jaj+|jeje+|risas?\b")
+
+
+def _is_laugh_text(text: str) -> bool:
+    """True for laughter transcripts, including Vosk's mangled 'ajá'."""
+    if _LAUGH_RE_TEXT.search((text or "").lower()):
+        return True
+    squashed = re.sub(r"[^a-z]", "", _normalize(text))
+    if squashed in ("aja", "aha"):
+        return True
+    return len(squashed) >= 4 and bool(
+        re.fullmatch(r"(?:aja|aha|ja|je|ji|jo|ju|ha|he|hi|ho|hu|aj|ah)+", squashed)
+    )
+
+
 def _confirm_verdict(text: str) -> Optional[str]:
     """'yes'/'no' for short confirmation utterances, else None."""
     tokens = _normalize(text).split()
@@ -2342,7 +2357,7 @@ class Hub:
 
     async def _on_voice_final(self, text: str) -> None:
         if self.robot.is_speaking or self._pending_speech > 0:
-            if self._LAUGH_RE.search(text.lower()):
+            if _is_laugh_text(text):
                 self._laugh_pending = True
                 log.info("Laugh heard while speaking: will laugh back afterwards")
             else:
@@ -2358,7 +2373,7 @@ class Hub:
         # Shared laughter: if the human laughs, Cozmo laughs and dances too.
         # (Camera wake-up by voice is semantic-only, handled as a command below:
         #  "look at me" / "turn your camera on" - never any random word.)
-        if self._LAUGH_RE.search(text.lower()):
+        if _is_laugh_text(text):
             await self._laugh_reaction()
             return
         await self.broadcast({"type": "chat", "role": "user", "text": text, "via": "voice"})
@@ -2372,7 +2387,7 @@ class Hub:
     async def _on_wake_utterance(self, text: str) -> None:
         """Continuous listening: only react when the wake word is present."""
         if self.robot.is_speaking or self._pending_speech > 0:
-            if self._LAUGH_RE.search(text.lower()):
+            if _is_laugh_text(text):
                 self._laugh_pending = True
                 log.info("Laugh heard while speaking (wake): will laugh afterwards")
             return
