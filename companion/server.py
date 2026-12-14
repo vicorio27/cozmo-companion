@@ -968,6 +968,8 @@ class Hub:
                 self.emotions.set("curious", reason="picked up")
                 await self.log_to_ui(self.t("evt_picked_up"))
                 self._event_say("evt_picked_up_say")
+                # Dizzy = red backpack light while held (emotion color returns on put-down).
+                r.submit(self._safe(r.set_lights, (255, 0, 0)))
                 r.submit(self._safe(r.move_head, 1.0))
                 r.submit(self._safe(r.play_anim, "anim_dizzy_pickup_02"))
             else:
