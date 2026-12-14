@@ -935,7 +935,7 @@ class Hub:
                 await self.log_to_ui(self.t("evt_picked_up"))
                 self._event_say("evt_picked_up_say")
                 r.submit(self._safe(r.move_head, 1.0))
-                r.submit(self._safe(r.play_anim, "anim_dizzy_pickup"))
+                r.submit(self._safe(r.play_anim, "anim_dizzy_pickup_02"))
             else:
                 self.emotions.set("happy", reason="put down")
                 await self.log_to_ui(self.t("evt_put_down"), "ok")
@@ -1590,6 +1590,7 @@ class Hub:
         was_camera = r.camera_enabled
         frames: List[bytes] = []
         added = 0
+        picked_during = False
         try:
             if not was_camera:
                 await loop.run_in_executor(None, r.set_camera, True)
@@ -1676,6 +1677,10 @@ class Hub:
                 ]
                 await self._wait_speech_done(timeout=12)  # let the name joke finish first
                 for pose_idx, (instr_es, instr_en, head) in enumerate(poses):
+                    if (r.telemetry() or {}).get("picked_up"):
+                        picked_during = True
+                        log.info("Guided enrollment aborted: robot picked up mid-capture")
+                        break
                     instr = instr_es if self.lang == "es" else instr_en
                     if savage_pose:
                         instr += jab_es[pose_idx] if self.lang == "es" else jab_en[pose_idx]
@@ -1707,7 +1712,7 @@ class Hub:
                             if not data:
                                 continue
                             crop, _box = await loop.run_in_executor(
-                                registry.extract_face, data
+                                None, registry.extract_face, data
                             )
                             if crop is not None:
                                 frames.append(data)
@@ -1725,7 +1730,7 @@ class Hub:
                         break
             try:
                 added = await asyncio.wait_for(
-                    loop.run_in_executor(registry.enroll, face_id, name, frames),
+                    loop.run_in_executor(None, registry.enroll, face_id, name, frames),
                     timeout=60,
                 )
             except asyncio.TimeoutError:
@@ -1772,11 +1777,20 @@ class Hub:
             # Their name lights up on Cozmo's face for a few seconds.
             r.submit(self._safe(r.set_face_text, name.upper()[:14]))
             asyncio.create_task(self._restore_face_after(6.0))
+        elif picked_during:
+            line = (
+                "¡Me levantaste a mitad de la foto! Ponme derecho en el cargador, de frente a ti, y pulsa 🎓 para reintentarlo."
+                if self.lang == "es"
+                else "You picked me up mid-photo! Put me upright on my charger facing you and press 🎓 to retry."
+            )
+            await self.log_to_ui(f"🎓 {line}", "warn")
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+            self._speak_async(line)
         else:
             line = (
-                "No te veo bien para aprenderte. Ponte de frente, con luz suave en la cara, y repite."
+                "No te veo bien para aprenderte. Ponte de frente, con luz suave en la cara, y pulsa 🎓 para reintentarlo."
                 if self.lang == "es"
-                else "I can't see you well enough to learn your face. Stand in front with soft light on your face and try again."
+                else "I can't see you well enough to learn your face. Stand in front with soft light on your face and press 🎓 to retry."
             )
             await self.log_to_ui(f"🎓 {line}", "warn")
             await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
