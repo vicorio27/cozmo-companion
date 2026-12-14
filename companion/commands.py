@@ -99,6 +99,7 @@ KEYWORDS: Dict[str, Tuple[str, ...]] = {
     # Voice mode switches: "cambia a modo conversación/mascota/juego…"
     "mode_conv_free": ("modo conversación", "modo conversacion", "modo manos libres", "manos libres", "modo libre", "conversation mode", "hands-free mode", "hands free mode"),
     "mode_conv_button": ("modo por botón", "modo por boton", "modo botón", "modo boton", "push-to-talk", "push to talk", "button mode"),
+    "mode_conv_keyword": ("modo palabra clave", "modo por palabra clave", "modo cambio", "modo turnos", "modo keyword", "keyword mode", "turn mode"),
     "mode_wake": ("modo wake", "wake mode"),
     "mode_pet_on": ("modo mascota", "activa mascota", "enciende mascota", "pet mode"),
     "mode_pet_off": ("sal de modo mascota", "sal del modo mascota", "apaga mascota", "desactiva mascota", "pet off", "stop pet mode"),
@@ -170,6 +171,7 @@ class Command:
             "bollos_joke": {"es": "contar el chiste del enano peludo", "en": "tell the hairy dwarf joke"},
             "mode_conv_free": {"es": "modo conversación (manos libres)", "en": "conversation mode (hands-free)"},
             "mode_conv_button": {"es": "modo conversación por botón", "en": "push-to-talk mode"},
+            "mode_conv_keyword": {"es": "modo conversación por palabra clave (cambio)", "en": "keyword-turn conversation mode (over)"},
             "mode_wake": {"es": "modo wake (decir «Cozmo»)", "en": "wake-word mode"},
             "mode_pet_on": {"es": "modo mascota", "en": "pet mode"},
             "mode_pet_off": {"es": "salir del modo mascota", "en": "leave pet mode"},

@@ -392,6 +392,66 @@ def _is_laugh_text(text: str) -> bool:
     )
 
 
+KEYWORD_TURN_WORDS = {"cambio", "over"}
+KEYWORD_EXIT_WORDS = {"salir", "sal", "terminar", "termina", "detener", "basta", "stop", "exit", "quit"}
+
+
+def _keyword_turn(text: str, buffer: str = ""):
+    """One utterance in keyword-turn conversation mode.
+
+    Returns ``(ready, full_text, new_buffer, exited)``: the human's turn is
+    only complete when an utterance ENDS with the turn keyword («cambio» /
+    "over"); earlier fragments accumulate in ``buffer`` so pauses inside a
+    long turn do not trigger a reply. A lone exit word («salir») leaves the
+    mode. Accents are preserved in the returned text.
+    """
+    raw_tokens = re.findall(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+|\d+", text or "")
+
+    def _norm(tok: str) -> str:
+        return unicodedata.normalize("NFKD", tok.lower()).encode("ascii", "ignore").decode("ascii")
+
+    if not raw_tokens:
+        return (False, "", buffer, False)
+    if len(raw_tokens) == 1 and _norm(raw_tokens[0]) in KEYWORD_EXIT_WORDS:
+        return (False, "", "", True)
+    ends_turn = _norm(raw_tokens[-1]) in KEYWORD_TURN_WORDS
+    core = raw_tokens[:-1] if ends_turn else raw_tokens
+    combined = ((buffer + " ") if buffer else "") + " ".join(core)
+    combined = re.sub(r"\s+", " ", combined).strip()
+    if ends_turn:
+        return (bool(combined), combined, "", False)
+    return (False, "", combined, False)
+
+
+_RIVAL_GREET_CYCLE = [
+    ("excited", "smug"), ("happy", "happy"), ("excited", "smug"),
+    ("happy", "excited"), ("angry", "angry"),
+]
+_FRIEND_GREET_CYCLE = [
+    ("happy", "happy"), ("excited", "smug"),
+    ("happy", "happy"), ("excited", "excited"),
+]
+
+
+def _greeting_face_variant(person: Optional[dict]):
+    """(emotion, face) for a recognition greeting: playful by default.
+
+    Rival-tone people usually get the mischievous smug face (only 1 in 5
+    greetings is properly angry, never always angry); friends rotate
+    happy/smug/excited. Rotation keys off meet_count so consecutive
+    greetings differ.
+    """
+    if not person:
+        return None
+    try:
+        count = int(person.get("meet_count") or 0)
+    except (TypeError, ValueError):
+        count = 0
+    if person.get("tone") == "rival":
+        return _RIVAL_GREET_CYCLE[count % len(_RIVAL_GREET_CYCLE)]
+    return _FRIEND_GREET_CYCLE[count % len(_FRIEND_GREET_CYCLE)]
+
+
 def _confirm_verdict(text: str) -> Optional[str]:
     """'yes'/'no' for short confirmation utterances, else None."""
     tokens = _normalize(text).split()
@@ -448,10 +508,10 @@ class Hub:
             on_action=lambda desc: self.broadcast_ts(
                 {"type": "log", "level": "info", "message": f"🐾 {desc}"}
             ),
-            min_interval=_pet_interval("COZMO_PET_MIN_SECS", 18.0),
+            min_interval=_pet_interval("COZMO_PET_MIN_SECS", 10.0),
             max_interval=max(
-                _pet_interval("COZMO_PET_MIN_SECS", 18.0),
-                _pet_interval("COZMO_PET_MAX_SECS", 45.0),
+                _pet_interval("COZMO_PET_MIN_SECS", 10.0),
+                _pet_interval("COZMO_PET_MAX_SECS", 25.0),
             ),
             savage=config.personality == "unleashed",
             owner_info=self._pet_vision_info,
@@ -552,6 +612,7 @@ class Hub:
             _pause = 1.5
         self.conv_pause = max(0.3, min(5.0, _pause))
         self.conv_mode = "button"
+        self._keyword_buffer = ""
         self.stt_conv: Optional[VoskListener] = None
         self._conv_task = None
         self._conv_skip_pause = False
@@ -945,6 +1006,20 @@ class Hub:
             face = EMOTION_FACE.get(new)
             if face:
                 self.robot.submit(self._safe(self.robot.set_face, face))
+
+    def _apply_greeting_face(self, person: Optional[dict]) -> None:
+        """Recognition greeting face: playful/mischievous by default.
+
+        Rivals get the smug (travieso) face most greetings instead of the
+        angry face every time; the emotion underneath drives the lights.
+        """
+        variant = _greeting_face_variant(person)
+        if not variant:
+            return
+        emotion, face = variant
+        self.emotions.set(emotion, reason="greeting", force=True)
+        if self.robot.connected:
+            self.robot.submit(self._safe(self.robot.set_face, face))
 
     def _push_current_face(self) -> bool:
         """Re-send the current emotion's eyes (animations can blank the OLED)."""
@@ -1603,7 +1678,7 @@ class Hub:
             started_ptt = False
             if (
                 self.stt and not self.wake_mode
-                and self.conv_mode != "free" and not self.stt.listening
+                and self.conv_mode not in ("free", "keyword") and not self.stt.listening
             ):
                 try:
                     self._start_pair("ptt")
@@ -1676,7 +1751,7 @@ class Hub:
         if self.wake_mode or not self.stt:
             return
         await self._wait_speech_done(20)
-        if self.conv_mode == "free" or self.wake_mode:
+        if self.conv_mode in ("free", "keyword") or self.wake_mode:
             return
         if self.stt and not self.stt.listening:
             try:
@@ -2561,8 +2636,8 @@ class Hub:
                         line = candidate
                 except Exception as e:  # noqa: BLE001
                     log.warning("Social LLM failed, using curated line: %s", e)
-            if person and person.get("tone") == "rival":
-                self.emotions.set("angry", reason="known rival", force=True)
+            if person:
+                self._apply_greeting_face(person)
             elif friendly or person:
                 self.emotions.set("happy", reason="social scan", force=True)
             elif count:
@@ -2629,6 +2704,33 @@ class Hub:
             else:
                 log.info("Ignoring mic input while Cozmo speaks: %s", text[:80])
             return
+        # Keyword-turn conversation: Cozmo only answers when the human turn
+        # ends with «cambio»/«over» (fragments accumulate meanwhile). A lone
+        # «salir» leaves the mode; mode-switch phrases always pass through.
+        if self.conv_mode == "keyword":
+            _mode_cmd = parse(text)
+            if not (_mode_cmd is not None and _mode_cmd.action.startswith("mode_")):
+                _ready, _full, _new_buffer, _exited = _keyword_turn(text, self._keyword_buffer)
+                if _exited:
+                    self._keyword_buffer = ""
+                    self._set_conv_mode("button")
+                    _line = (
+                        "Modo palabra clave apagado: vuelvo al botón. 🎤"
+                        if self.lang == "es" else "Keyword mode off: back to push-to-talk. 🎤"
+                    )
+                    await self.broadcast({"type": "chat", "role": "cozmo", "text": _line})
+                    self.memory.add(KIND_COZMO, _line, lang=self.lang, emotion="curious")
+                    self._speak_async(_line)
+                    await self.broadcast(self.status())
+                    return
+                self._keyword_buffer = _new_buffer
+                if not _ready:
+                    await self.log_to_ui(
+                        "🎤 Turno en curso… (termina con «cambio»)" if self.lang == "es"
+                        else "🎤 Turn in progress… (end with 'over')", "info",
+                    )
+                    return
+                text = _full
         last = getattr(self.robot, "last_spoken", "")
         last_at = getattr(self.robot, "last_spoken_at", 0.0)
         if last and time.time() - last_at < 8.0:
@@ -2818,13 +2920,28 @@ class Hub:
         # Voice mode switches ("cambia a modo conversación/mascota/juego…").
         # These work like the panel toggles, robot connected or not.
         if cmd.action in (
-            "mode_conv_free", "mode_conv_button", "mode_wake",
+            "mode_conv_free", "mode_conv_button", "mode_conv_keyword", "mode_wake",
             "mode_pet_on", "mode_pet_off", "mode_google", "mode_game",
         ):
             es = self.lang == "es"
             if cmd.action == "mode_conv_free":
                 self._set_conv_mode("free")
-                line = "Modo conversación activado: manos libres, te escucho solo. 🎤" if es else "Conversation mode on: hands-free, I'll listen on my own. 🎤"
+                line = (
+                    "Modo conversación activado: manos libres, te escucho solo. 🎤 "
+                    "Si prefieres hablar de corrido sin que te interrumpa, di «modo palabra clave» y termináis cada turno con «cambio»."
+                    if es else
+                    "Conversation mode on: hands-free, I'll listen on my own. 🎤 "
+                    "If you'd rather talk in flow without interruptions, say 'keyword mode' and end each turn with 'over'."
+                )
+            elif cmd.action == "mode_conv_keyword":
+                self._set_conv_mode("keyword")
+                line = (
+                    "Modo conversación por palabra clave 🔑 Habla de corrido y termina cada turno con «cambio»: yo sé que es mi turno y sigo. "
+                    "Si no terminas con «cambio», sigo escuchando sin responderte. Di «salir» para volver al botón, o «modo por botón» si prefieres pulsar. 🎤"
+                    if es else
+                    "Keyword conversation mode 🔑 Talk in flow and end each turn with 'over': I know it's my turn and I continue. "
+                    "Without 'over' I just keep listening. Say 'exit' to go back to the button, or 'push-to-talk mode' if you prefer pressing. 🎤"
+                )
             elif cmd.action == "mode_conv_button":
                 self._set_conv_mode("button")
                 line = "Modo conversación por botón: pulsa Hablar en cada turno. 🎤" if es else "Push-to-talk conversation mode: press Talk each turn. 🎤"
@@ -3248,7 +3365,7 @@ class Hub:
         if enabled:
             # Free conversation mode: the Talk button means "listen now" —
             # skip the pause and reopen the mic as soon as Cozmo finishes.
-            if self.conv_mode == "free":
+            if self.conv_mode in ("free", "keyword"):
                 self._conv_skip_pause = True
                 self._pc_beep()
                 self.broadcast_ts({"type": "log", "level": "info",
@@ -3283,14 +3400,16 @@ class Hub:
                 self.conv_pause = max(0.3, min(5.0, float(pause)))
             except (TypeError, ValueError):
                 pass
-        mode = mode if mode in ("button", "free") else self.conv_mode
-        if mode == "free" and not self._stt_available:
+        mode = mode if mode in ("button", "free", "keyword") else self.conv_mode
+        if mode in ("free", "keyword") and not self._stt_available:
             self.broadcast_ts({"type": "error", "message": self.t("stt_unavailable")})
             mode = "button"
         if mode == self.conv_mode and mode == "button":
             return
         self.conv_mode = mode
-        if mode == "free":
+        if mode == "keyword":
+            self._keyword_buffer = ""
+        if mode in ("free", "keyword"):
             # Exclusive mic ownership: stop push-to-talk and wake-word.
             self._stop_pair("ptt")
             if self.wake_mode:
@@ -3302,8 +3421,11 @@ class Hub:
                     self._conv_task = asyncio.create_task(self._conv_loop())
                 except RuntimeError:
                     pass
-            self.broadcast_ts({"type": "log", "level": "ok",
-                               "message": f"Modo libre activado (pausa {self.conv_pause:g} s)" if self.lang == "es" else f"Free conversation on (pause {self.conv_pause:g} s)"})
+            if mode == "keyword":
+                _msg = "Modo palabra clave activado: termina tu turno con «cambio»" if self.lang == "es" else "Keyword turn mode on: end your turn with 'over'"
+            else:
+                _msg = f"Modo libre activado (pausa {self.conv_pause:g} s)" if self.lang == "es" else f"Free conversation on (pause {self.conv_pause:g} s)"
+            self.broadcast_ts({"type": "log", "level": "ok", "message": _msg})
         else:
             self._stop_pair("conv")
             self._cancel_voice_race()
@@ -3313,14 +3435,14 @@ class Hub:
     async def _conv_loop(self) -> None:
         """Hands-free turn-taking: wait for speech end + pause, then listen."""
         try:
-            while self.conv_mode == "free":
+            while self.conv_mode in ("free", "keyword"):
                 await self._wait_speech_done(timeout=120)
-                if self.conv_mode != "free":
+                if self.conv_mode not in ("free", "keyword"):
                     break
                 if not self._conv_skip_pause:
                     await asyncio.sleep(self.conv_pause)
                 self._conv_skip_pause = False
-                if self.conv_mode != "free" or self._social_active:
+                if self.conv_mode not in ("free", "keyword") or self._social_active:
                     continue
                 if self._pending_speech > 0 or self.robot.is_speaking:
                     continue
@@ -3330,12 +3452,14 @@ class Hub:
                     self._push_current_face()
                     self._pc_beep()
                     await self.log_to_ui(
-                        "🎤 Modo libre: te escucho" if self.lang == "es" else "🎤 Free mode: I'm listening",
+                        ("🎤 Te escucho: termina tu turno con «cambio»" if self.conv_mode == "keyword" else "🎤 Modo libre: te escucho")
+                        if self.lang == "es" else
+                        ("🎤 I'm listening: end your turn with 'over'" if self.conv_mode == "keyword" else "🎤 Free mode: I'm listening"),
                         "info",
                     )
                 # Stay open until Cozmo speaks (mic closes during his speech,
                 # which also hard-enforces the no-interruption guardrail).
-                while self.conv_mode == "free" and not self._social_active:
+                while self.conv_mode in ("free", "keyword") and not self._social_active:
                     if self._pending_speech > 0 or self.robot.is_speaking:
                         if listener is not None and listener.listening:
                             self._stop_pair("conv")
@@ -3351,7 +3475,7 @@ class Hub:
             self.broadcast_ts({"type": "error", "message": self.t("stt_unavailable")})
             return
         if enabled:
-            if self.conv_mode == "free":
+            if self.conv_mode in ("free", "keyword"):
                 self._set_conv_mode("button")  # wake-word owns the mic now
             self._stop_pair("ptt")
             if self.stt_wake is None:
@@ -3831,8 +3955,7 @@ class Hub:
                             "cy": _cy, "ts": time.time(),
                         }
                         self.memory.record_meeting(person["face_id"])
-                        if person.get("tone") == "rival":
-                            self.emotions.set("angry", reason="known rival", force=True)
+                        self._apply_greeting_face(person)
                     self.memory.add(
                         KIND_COZMO, line, lang=self.lang,
                         emotion=self.emotions.get(),

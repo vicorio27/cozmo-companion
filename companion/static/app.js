@@ -23,6 +23,7 @@ const I18N = {
     talk_hint_idle: "🎤 Modo Por botón: pulsa 🎤 Hablar, espera la campanita 🔔 y habla. Una pulsación por turno.",
     talk_hint_listening: "🔴 Escuchando… habla ahora y haz una pausa al terminar la frase.",
     talk_hint_free: "🆓 Modo Libre: no tienes que tocar nada. Cozmo escucha solo tras su pausa — habla cuando suene el pitido.",
+    talk_hint_keyword: "🔑 Por palabra clave: habla de corrido y termina cada turno con «cambio» — ahí sabe que es su turno. Di «salir» para volver al botón.",
     talk_hint_wake: "🗣️ Wake «Cozmo» activo: di «Cozmo…» y habla. El botón Hablar está desactivado en este modo.",
     wizard_restart: "🧙 Repetir asistente de configuración", help_label: "❓ Ayuda",
     phone_mic: "📱 Micrófono del celular", phone_mic_stop: "⏹ Enviar y parar",
@@ -32,7 +33,7 @@ const I18N = {
     photo_title: "Tomar foto", record_title: "Grabar video", faces_title: "Detección de caras en vivo",
     objects_title: "Detectar objetos (YOLO)", objects_none: "🔎 Sin objetos detectados",
     chat_welcome: "¡Hola! Escríbeme algo, pulsa 🎤 Hablar o pide «busca caras».",
-    conv_label: "Conversar", conv_button: "🎤 Por botón", conv_free: "🆓 Libre", insult_dict_btn: "🤬 Palabras que reconoce",
+    conv_label: "Conversar", conv_button: "🎤 Por botón", conv_free: "🆓 Libre", conv_keyword: "🔑 Por palabra", insult_dict_btn: "🤬 Palabras que reconoce",
     conv_title: "Modo de conversación", conv_pause_title: "Pausa tras hablar Cozmo (modo libre)",
     connect: "Conectar", disconnect: "Desconectar",
     camera: "Cámara", cam_on: "Activar", cam_off: "Apagar",
@@ -45,7 +46,7 @@ const I18N = {
     boredom_label: "Aburrimiento",
     talk: "🎤 Hablar con Cozmo",
     narrate: "Narrar",
-    pet_hint: "🐾 Mascota autónoma: actúa solo cada 18–45 s, explora moviéndose y mirando, te ve llegar, cuenta chistes, rompe la rutina y juega con cubos. (Esto no es el modo de conversación Libre.)",
+    pet_hint: "🐾 Mascota autónoma: actúa solo cada 10–25 s, explora moviéndose y mirando, te ve llegar, cuenta chistes, rompe la rutina y juega con cubos. (Esto no es el modo de conversación Libre.)",
     voice_title: "Voz del PC (TTS)", voice_preset_title: "Tipo de voz",
     voice_test_title: "Probar voz", voice_auto: "Automática (idioma)",
     anim_none: "— sin animaciones —", anim_assets_missing: "Faltan recursos de pycozmo",
@@ -90,6 +91,7 @@ const I18N = {
     talk_hint_idle: "🎤 Push-to-talk: press 🎤 Talk, wait for the chime 🔔 and speak. One press per turn.",
     talk_hint_listening: "🔴 Listening… speak now, then pause when your sentence ends.",
     talk_hint_free: "🆓 Hands-free: don't touch anything. Cozmo listens on his own after his pause — speak at the beep.",
+    talk_hint_keyword: "🔑 Keyword turns: talk in flow and end each turn with 'over' — that's how he knows it's his turn. Say 'exit' to go back to the button.",
     talk_hint_wake: "🗣️ Wake \"Cozmo\" on: say \"Cozmo…\" and talk. The Talk button is disabled in this mode.",
     wizard_restart: "🧙 Replay setup wizard", help_label: "❓ Help",
     phone_mic: "📱 Phone microphone", phone_mic_stop: "⏹ Send & stop",
@@ -99,7 +101,7 @@ const I18N = {
     photo_title: "Take a photo", record_title: "Record video", faces_title: "Live face detection",
     objects_title: "Detect objects (YOLO)", objects_none: "🔎 No objects detected",
     chat_welcome: "Hi! Type to me, press 🎤 Talk or ask me to \"find faces\".",
-    conv_label: "Talk mode", conv_button: "🎤 Push-to-talk", conv_free: "🆓 Hands-free", insult_dict_btn: "🤬 Words he recognizes",
+    conv_label: "Talk mode", conv_button: "🎤 Push-to-talk", conv_free: "🆓 Hands-free", conv_keyword: "🔑 Keyword", insult_dict_btn: "🤬 Words he recognizes",
     conv_title: "Conversation mode", conv_pause_title: "Pause after Cozmo speaks (free mode)",
     connect: "Connect", disconnect: "Disconnect",
     camera: "Camera", cam_on: "Enable", cam_off: "Disable",
@@ -112,7 +114,7 @@ const I18N = {
     boredom_label: "Boredom",
     talk: "🎤 Talk to Cozmo",
     narrate: "Narrate",
-    pet_hint: "🐾 Pet autonomy: acts on his own every 18–45 s, explores moving and looking around, spots you arriving, tells jokes, breaks the routine and plays with cubes. (This is not the Hands-free conversation mode.)",
+    pet_hint: "🐾 Pet autonomy: acts on his own every 10–25 s, explores moving and looking around, spots you arriving, tells jokes, breaks the routine and plays with cubes. (This is not the Hands-free conversation mode.)",
     anim_none: "— no animations —", anim_assets_missing: "pycozmo resources missing",
     anim_play_title: "Play animation", anim_refresh_title: "Reload list",
     anim_group_face: "👁️ Eyes / face", anim_group_all: "All animations",
@@ -183,12 +185,12 @@ const HELP_TEXTS = {
     dance: "Cozmo baila una animación de fiesta. También baila cuando detecta tu risa o sonrisas.",
     sing: "Cozmo canta una canción corta grosera con humor negro verso a verso (voz rotando por verso). También por voz: «canta una canción». En modo mascota también canta al azar de vez en cuando, sin que nadie se lo pida.",
     look: "Explorar: Cozmo mira alrededor girando la cabeza (y el cuerpo si no está en el cargador).",
-    pet: "Mascota autónoma: Cozmo actúa solo cada 18–45 s (baila, cuenta chistes, canta al azar, te ve llegar, juega con cubos). Ojo: esto NO es el modo de conversación Libre del micrófono.",
+    pet: "Mascota autónoma: Cozmo actúa solo cada 10–25 s (baila, cuenta chistes, canta al azar, te ve llegar, juega con cubos). Ojo: esto NO es el modo de conversación Libre del micrófono.",
     narrate: "Narración: Cozmo va diciendo en voz alta lo que hace (recoge, se asusta, se duerme…).",
     lights: "Luces traseras: toca un color para encender la mochila de ese color.",
     color_custom: "Elige cualquier color personalizado para la luz trasera.",
     memory_clear: "Borra todo el historial de conversación guardado (diario y memoria). Las caras conocidas se conservan.",
-    conv_mode: "Aquí eliges cómo te escucha: Por botón = pulsas Hablar en cada turno (control total). Libre = no tocas nada: Cozmo escucha solo tras su pausa, con un pitido.",
+    conv_mode: "Aquí eliges cómo te escucha: Por botón = pulsas Hablar en cada turno (control total). Libre = no tocas nada: Cozmo escucha solo tras su pausa, con un pitido. Por palabra clave = hablas de corrido y terminas cada turno con «cambio»: Cozmo sabe que es su turno y responde; sin «cambio» sigue escuchando. Di «salir» para volver al botón.",
     conv_pause: "Solo se usa en modo Libre: segundos que Cozmo espera tras terminar de hablar antes de volver a escuchar. En Por botón no hace nada (por eso se ve apagado).",
     talk: "El botón grande de voz. En Por botón: pulsa, espera la campanita y habla una frase; al hacer pausa, Cozmo responde. En Libre: pulsa para saltarte la pausa y escuchar ahora. Mientras Cozmo habla, el micrófono se ignora (excepto tu risa). Si le hablás/escribís en el otro idioma, te ofrece cambiar en ese idioma: respondé «sí» y cambia todo.",
     wake: "Wake-word: escucha continua esperando que digas «Cozmo…». Mientras está activo, el botón Hablar está desactivado. Púlsalo otra vez para apagarlo.",
@@ -242,12 +244,12 @@ const HELP_TEXTS = {
     dance: "Cozmo dances a party animation. He also dances when he detects your laughter or smiles.",
     sing: "Cozmo sings a short rude dark-humour song line by line (rotating voice per line). Also by voice: 'sing a song'. In pet mode he also sings randomly every now and then, unprompted.",
     look: "Explore: Cozmo looks around turning his head (and body if he is off the charger).",
-    pet: "Autonomous Pet: Cozmo acts on his own every 18–45 s (dances, jokes, sings at random, spots you arriving, plays with cubes). Note: this is NOT the Hands-free microphone mode.",
+    pet: "Autonomous Pet: Cozmo acts on his own every 10–25 s (dances, jokes, sings at random, spots you arriving, plays with cubes). Note: this is NOT the Hands-free microphone mode.",
     narrate: "Narration: Cozmo says out loud what he is doing (picking up, startled, falling asleep…).",
     lights: "Backpack lights: tap a color to light the backpack in that color.",
     color_custom: "Pick any custom color for the backpack light.",
     memory_clear: "Deletes all saved conversation history (diary and memory). Known faces are kept.",
-    conv_mode: "Choose how he listens: Push-to-talk = you press Talk every turn (full control). Hands-free = touch nothing: Cozmo listens on his own after his pause, with a beep.",
+    conv_mode: "Choose how he listens: Push-to-talk = you press Talk every turn (full control). Hands-free = touch nothing: Cozmo listens on his own after his pause, with a beep. Keyword = talk in flow and end each turn with 'over': Cozmo knows it's his turn and replies; without 'over' he keeps listening. Say 'exit' to go back to the button.",
     conv_pause: "Only used in Hands-free: seconds Cozmo waits after he finishes speaking before listening again. Does nothing in Push-to-talk (that is why it looks dimmed).",
     talk: "The big voice button. Push-to-talk: press, wait for the chime, speak one sentence; when you pause, Cozmo answers. Hands-free: press to skip the pause and listen now. While Cozmo speaks the mic is ignored (except your laughter). If you speak/write in the other language, he offers to switch in that language: say 'yes' and everything switches.",
     wake: "Wake-word: continuous listening that waits for you to say «Cozmo…». While on, the Talk button is disabled. Click again to turn it off.",
@@ -603,10 +605,14 @@ function onStatus(s) {
     const mode = s.conv_mode || "button";
     $("conv-mode-button").classList.toggle("active", mode === "button");
     $("conv-mode-free").classList.toggle("active", mode === "free");
+    const kwBtn = $("conv-mode-keyword");
+    if (kwBtn) kwBtn.classList.toggle("active", mode === "keyword");
     $("conv-mode-button").setAttribute("aria-pressed", mode === "button" ? "true" : "false");
     $("conv-mode-free").setAttribute("aria-pressed", mode === "free" ? "true" : "false");
-    cpause.disabled = mode !== "free";
-    $("conv-pause-wrap").classList.toggle("dimmed", mode !== "free");
+    if (kwBtn) kwBtn.setAttribute("aria-pressed", mode === "keyword" ? "true" : "false");
+    const pauseApplies = mode === "free" || mode === "keyword";
+    cpause.disabled = !pauseApplies;
+    $("conv-pause-wrap").classList.toggle("dimmed", !pauseApplies);
     if (!cpause.matches(":focus") && s.conv_pause !== undefined) {
       cpause.value = String(s.conv_pause);
     }
@@ -1083,6 +1089,7 @@ function updateTalkHint() {
   if (!hint) return;
   if (state.wake_mode) hint.textContent = t("talk_hint_wake");
   else if (listening) hint.textContent = t("talk_hint_listening");
+  else if (state.conv_mode === "keyword") hint.textContent = t("talk_hint_keyword");
   else if (state.conv_mode === "free") hint.textContent = t("talk_hint_free");
   else hint.textContent = t("talk_hint_idle");
   // The big button always states what pressing it will do in the current mode.
@@ -1090,8 +1097,8 @@ function updateTalkHint() {
   if (btn) {
     if (state.wake_mode) btn.textContent = t("talk_wake_active");
     else if (btn.classList.contains("recording")) btn.textContent = t("phone_mic_stop");
-    else if (listening && state.conv_mode !== "free") btn.textContent = t("talk_stop");
-    else if (state.conv_mode === "free") btn.textContent = t("talk_listen_now");
+    else if (listening && state.conv_mode !== "free" && state.conv_mode !== "keyword") btn.textContent = t("talk_stop");
+    else if (state.conv_mode === "free" || state.conv_mode === "keyword") btn.textContent = t("talk_listen_now");
     else btn.textContent = t("talk");
   }
 }
@@ -1561,6 +1568,7 @@ function sendConvMode(mode) {
 }
 $("conv-mode-button").addEventListener("click", () => sendConvMode("button"));
 $("conv-mode-free").addEventListener("click", () => sendConvMode("free"));
+$("conv-mode-keyword")?.addEventListener("click", () => sendConvMode("keyword"));
 $("conv-pause-select").addEventListener("change", (e) => {
   localStorage.setItem("cozmo_conv_pause", e.target.value);
   sendConvMode(state.conv_mode || "button");

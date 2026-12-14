@@ -85,7 +85,7 @@ OBSERVE_EMPTY = {
     ],
 }
 
-USER_IDLE_GRACE = 15.0  # seconds of user inactivity before the pet acts
+USER_IDLE_GRACE = 8.0  # seconds of user inactivity before the pet acts
 SING_RANDOM_CHANCE = 0.15  # per pet action: burst into a rude song out of nowhere
 EXPLORE_CHANCE = 0.45  # per pet action: physically explore (scan/turn/drive)
 
@@ -131,6 +131,12 @@ class PetMode:
                 return
             self._running = True
             self._stop.clear()
+        # Backdate the idle clock so the first pet action is not held back
+        # by the idle grace (the loop's first tick may already act).
+        try:
+            self._emotions._last_interaction -= USER_IDLE_GRACE  # noqa: SLF001
+        except Exception:  # noqa: BLE001
+            pass
         self._thread = threading.Thread(target=self._loop, name="pet-mode", daemon=True)
         self._thread.start()
         log.info("Pet mode started")
@@ -196,7 +202,7 @@ class PetMode:
             self._robot.submit(self._wrap(lambda: self._robot.say(line)))
             return "pide que lo pongan derecho 🙃"
         try:
-            if self._robot.cube_fresh():
+            if self._robot.cube_fresh() and not tel.get("on_charger"):
                 kind = ("line", "bring", "stack", "play")[self._cube_routine_idx % 4]
                 self._cube_routine_idx += 1
                 desc = {
@@ -239,7 +245,7 @@ class PetMode:
         options = []
         if emotion == "bored":
             options = [
-                ("explora por aburrimiento", self._robot.look_around),
+                ("explora por aburrimiento", self._safe_look),
                 ("pide atención", self._safe_anim("anim_bored_01")),
                 ("baila para llamar la atención", self._robot.dance),
             ]
@@ -247,9 +253,9 @@ class PetMode:
                 options.append((f"dice «{phrase}»", say_phrase))
         elif emotion == "curious":
             options = [
-                ("explora los alrededores", self._robot.look_around),
-                ("mira a un lado", lambda: self._robot.turn(random.uniform(20, 60))),
-                ("mira al otro lado", lambda: self._robot.turn(-random.uniform(20, 60))),
+                ("explora los alrededores", self._safe_look),
+                ("mira a un lado", lambda: self._safe_turn(random.uniform(20, 60))),
+                ("mira al otro lado", lambda: self._safe_turn(-random.uniform(20, 60))),
             ]
             if phrase:
                 options.append((f"dice «{phrase}»", say_phrase))
@@ -275,13 +281,13 @@ class PetMode:
                 options.append((f"dice «{phrase}»", say_phrase))
         elif emotion == "scared":
             options = [
-                ("retrocede con cuidado", lambda: self._robot.drive(-60.0, -60.0, 0.5)),
+                ("retrocede con cuidado", lambda: self._short_drive(-60.0, 0.5)),
                 (None, None),
             ]
         elif emotion == "angry":
             options = [
                 ("se queja", self._safe_anim("anim_reacttoblock_frustrated_01")),
-                ("gira la espalda", lambda: self._robot.turn(-40.0)),
+                ("gira la espalda", lambda: self._safe_turn(-40.0)),
                 (None, None),
             ]
             if phrase:
@@ -345,15 +351,54 @@ class PetMode:
             return True
         return bool(tel.get("picked_up") or tel.get("cliff") or tel.get("falling"))
 
-    def _short_drive(self) -> None:
-        """One short drive forward, only when safely off the charger."""
+    def _short_drive(self, speed: float = 70.0, duration: float = 0.9) -> None:
+        """One short drive, only when safely off the charger."""
         try:
             tel = self._robot.telemetry() or {}
         except Exception:  # noqa: BLE001
             return
         if tel.get("on_charger") or self._blocked():
             return
-        self._robot.drive(70.0, 70.0, 0.9)
+        self._robot.drive(speed, speed, duration)
+
+    def _head_scan(self) -> None:
+        """Scan with head turns only (safe on the charger: no wheel motion)."""
+        for pos in (0.75, 0.25, 0.6, 0.35):
+            if self._blocked():
+                return
+            try:
+                self._robot.move_head(pos)
+            except Exception:  # noqa: BLE001
+                pass
+            time.sleep(0.45)
+
+    def _safe_look(self) -> None:
+        """Look around without ever driving/turning on the charger.
+
+        Wheel turns on the dock trigger cliff sensors and the firmware's
+        back-away reflex, which tips Cozmo over — on the charger pet mode
+        only scans with the head.
+        """
+        try:
+            tel = self._robot.telemetry() or {}
+        except Exception:  # noqa: BLE001
+            return
+        if tel.get("on_charger"):
+            self._head_scan()
+            return
+        if self._blocked():
+            return
+        self._robot.look_around()
+
+    def _safe_turn(self, degrees: float) -> None:
+        """Turn in place only off-charger and unblocked (see _safe_look)."""
+        try:
+            tel = self._robot.telemetry() or {}
+        except Exception:  # noqa: BLE001
+            return
+        if tel.get("on_charger") or self._blocked():
+            return
+        self._robot.turn(degrees)
 
     def _explore_move(self) -> None:
         """Physically explore: scan surroundings, turn, drive a short
@@ -366,14 +411,7 @@ class PetMode:
         except Exception:  # noqa: BLE001
             tel = {}
         if tel.get("on_charger"):
-            for pos in (0.75, 0.25, 0.6, 0.35):
-                if self._blocked():
-                    return
-                try:
-                    self._robot.move_head(pos)
-                except Exception:  # noqa: BLE001
-                    pass
-                time.sleep(0.45)
+            self._head_scan()
             return
         try:
             self._robot.look_around()
@@ -411,8 +449,10 @@ class PetMode:
             angle = 0.0
         if abs(angle) > 5:
             try:
-                self._robot.turn(max(-35.0, min(35.0, angle)))
-                time.sleep(0.3)
+                _tel = self._robot.telemetry() or {}
+                if not _tel.get("on_charger") and not self._blocked():
+                    self._robot.turn(max(-35.0, min(35.0, angle)))
+                    time.sleep(0.3)
             except Exception:  # noqa: BLE001
                 pass
         try:
@@ -442,7 +482,7 @@ class PetMode:
     def _observe(self) -> None:
         """Look around and say what he sees (or that he sees nothing)."""
         try:
-            self._robot.look_around()
+            self._safe_look()
         except Exception:  # noqa: BLE001
             pass
         info = self._owner_info() if self._owner_info else {}
