@@ -548,6 +548,8 @@ class Hub:
         self._hb_warned = False
         self._hb_disconnecting = False
         self._hb_probed = False
+        self._hb_reconnect_tried = False
+        self._pickup_reacted = False
         self._last_event_say_ts = 0.0
         self._recent_greetings: List[str] = []
 
@@ -768,10 +770,19 @@ class Hub:
         return True
 
     async def _switch_language(self, lang: str) -> None:
-        """Full language switch: UI strings, TTS voice and Vosk model."""
+        """Full language switch: UI strings, TTS voice and Vosk model.
+
+        English gets the robotic TTS preset by default (unless the user
+        picked a custom one); switching back to Spanish restores the
+        default Cozmo character preset.
+        """
         self.lang = lang
         self.pet.lang = lang
         self.robot.tts_lang = lang
+        if lang == "en" and self.robot.tts_preset in (None, "cozmo", "normal"):
+            self.robot.configure_tts(preset="robot")
+        elif lang == "es" and self.robot.tts_preset == "robot":
+            self.robot.configure_tts(preset="cozmo")
         self._set_stt_language(lang)
         await self.broadcast(self.status())
 
@@ -979,6 +990,12 @@ class Hub:
 
         if name == "picked_up":
             if value:
+                # Debounce: sliding/turning him on the desk flickers picked_up
+                # briefly — only a sustained lift counts as "picked up".
+                await asyncio.sleep(1.2)
+                if not (r.telemetry() or {}).get("picked_up"):
+                    return
+                self._pickup_reacted = True
                 self._boost_camera()
                 self.emotions.set("curious", reason="picked up")
                 await self.log_to_ui(self.t("evt_picked_up"))
@@ -988,6 +1005,9 @@ class Hub:
                 r.submit(self._safe(r.move_head, 1.0))
                 r.submit(self._safe(r.play_anim, "anim_dizzy_pickup_02"))
             else:
+                if not self._pickup_reacted:
+                    return
+                self._pickup_reacted = False
                 self.emotions.set("happy", reason="put down")
                 await self.log_to_ui(self.t("evt_put_down"), "ok")
                 self._event_say("evt_put_down_say")
@@ -1018,7 +1038,14 @@ class Hub:
             if r.telemetry().get("picked_up"):
                 return
             orientation = getattr(value, "name", str(value))
-            if orientation in ("ON_FACE", "ON_BACK", "ON_LEFT_SIDE", "ON_RIGHT_SIDE"):
+            bad = ("ON_FACE", "ON_BACK", "ON_LEFT_SIDE", "ON_RIGHT_SIDE")
+            if orientation in bad:
+                # Brief tilts while sliding him sideways are not a fall:
+                # only react if he stays bad-side-down.
+                await asyncio.sleep(1.5)
+                tel = r.telemetry() or {}
+                if tel.get("picked_up") or tel.get("orientation") not in bad:
+                    return
                 self.emotions.set("scared", reason="orientation")
                 await self.log_to_ui(self.t("evt_upside_down"), "warn")
                 self._event_say("evt_upside_down_say")
@@ -1975,7 +2002,7 @@ class Hub:
             "approach": ("Voy hacia el cubo, con cuidado." if es else "Heading to the cube, carefully."),
             "push": ("A empujar ese cubo." if es else "Time to push that cube."),
             "pickup": ("Intentando recoger el cubo…" if es else "Trying to pick up the cube…"),
-            "play": ("¡A jugar con el cubo!" if es else "Let's play with the cube!"),
+            "play": ("¡A jugar con el cubo! Si no enciendo, tócame para despertarme." if es else "Let's play with the cube! If I'm not lit, tap me to wake me."),
         }
         self._cube_active = True
         self.emotions.set("curious", reason="cube play")
@@ -3497,6 +3524,7 @@ class Hub:
                     self._hb_warned = False
                     self._hb_disconnecting = False
                     self._hb_probed = False
+                    self._hb_reconnect_tried = False
                 elif self.robot.connected and hb_age is not None:
                     if hb_age > HEARTBEAT_TIMEOUT_SECS and not self._hb_warned:
                         self._hb_warned = True
@@ -3534,6 +3562,20 @@ class Hub:
                         )
                         self._forget_marked_pose()
                         self.robot.disconnect()
+                        if not self._hb_reconnect_tried:
+                            # One automatic reconnect: a WiFi roam blip shouldn't
+                            # end the session when the robot is right there.
+                            self._hb_reconnect_tried = True
+
+                            async def _reconnect_once() -> None:
+                                await asyncio.sleep(3)
+                                if not self.robot.connected:
+                                    log.info("Heartbeat lost: trying one auto-reconnect")
+                                    self.robot.connect(
+                                        on_done=lambda ok, m: self._run_coro(self._on_connect_done(ok, m))
+                                    )
+
+                            asyncio.create_task(_reconnect_once())
                 await self._maybe_warn_low_battery()
                 await self._maybe_auto_disconnect()
                 await self.broadcast(self.status())

@@ -1007,11 +1007,12 @@ class Robot:
     # ------------------------------------------------------------------
 
     def dance(self) -> None:
-        """Little victory dance: random party lights + spins + lift wiggle.
+        """Little victory dance: random party lights + lift wiggle.
 
-        On the charger the wheel spins are skipped (they drive him off the
-        dock and tip him over); lights and lift still celebrate. The stored
-        face is restored afterwards so a dizzy anim frame never sticks.
+        No wheel spins anymore: spinning in place tips him over (and the
+        lift excursion stays low so his arms never cross the face camera).
+        The stored face is restored afterwards so a dizzy anim frame never
+        sticks.
         """
         client = self._get_client()
         on_charger = bool((self.telemetry() or {}).get("on_charger"))
@@ -1033,12 +1034,8 @@ class Robot:
         th = threading.Thread(target=cycle_lights, daemon=True)
         th.start()
         try:
-            if not on_charger:
-                for _ in range(3):
-                    client.drive_wheels(lwheel_speed=100.0, rwheel_speed=-100.0, duration=0.3)
-                    time.sleep(0.15)
-                    client.drive_wheels(lwheel_speed=-100.0, rwheel_speed=100.0, duration=0.3)
-                    time.sleep(0.15)
+            if on_charger:
+                log.info("Dance on charger: party lights + lift wiggle only")
             try:
                 # Keep the lift excursion below the face camera: at full raise
                 # the arms cross its view and firmware protests "I can't see".
@@ -1169,7 +1166,8 @@ class Robot:
         cand = self._cube_cand if self.cube_fresh() else self.find_cube()
         if not cand:
             return None
-        for _ in range(4):
+        deadline = time.time() + 30
+        while time.time() < deadline:
             tel = self.telemetry()
             if tel.get("cliff") or tel.get("picked_up"):
                 break
@@ -1179,7 +1177,7 @@ class Robot:
                 time.sleep(0.3)
             if cand.get("area_ratio", 0) > 0.16:
                 break
-            self.drive(70.0, 70.0, 0.7)
+            self.drive(70.0, 70.0, 1.1 if cand.get("area_ratio", 0) < 0.08 else 0.7)
             time.sleep(0.4)
             nxt = self._cube_candidate(self._cube_fresh_frame())
             if nxt:
@@ -1245,6 +1243,17 @@ class Robot:
         except Exception:  # noqa: BLE001
             pass
         cand = self.find_cube()
+        if not cand:
+            # Maybe it was asleep when we looked: retry BLE wake + lights, then look again.
+            try:
+                if self._cube_id is None:
+                    self.connect_cube(timeout=8.0)
+                if self._cube_id is not None:
+                    self.set_cube_lights("cyan")
+                    time.sleep(0.4)
+            except Exception:  # noqa: BLE001
+                pass
+            cand = self.find_cube(timeout=25.0)
         if not cand:
             return "not_found"
         self.approach_cube()
