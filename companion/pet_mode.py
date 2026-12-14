@@ -198,8 +198,15 @@ class PetMode:
                 self._robot.set_lights((255, 0, 255))
                 self._robot.dance()
 
+            def _joke() -> None:
+                try:
+                    self._robot.set_face("smug")
+                except Exception:  # noqa: BLE001
+                    pass
+                self._robot.say(pick_joke(self.lang, savage=self.savage))
+
             surprises = [
-                ("cuenta un chiste 😄", lambda: self._robot.say(pick_joke(self.lang, savage=self.savage))),
+                ("cuenta un chiste 😄", _joke),
                 ("fiesta de luces 🪩", _party),
                 ("echa un cumplido 💬", lambda: self._robot.say(random.choice(COMPLIMENTS.get(self.lang, COMPLIMENTS["en"])))),
             ]

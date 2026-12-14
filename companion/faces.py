@@ -18,7 +18,9 @@ from .perception import FaceDetector, cv2, faces_available, np
 
 log = logging.getLogger("companion.faces")
 
-RECOGNIZE_THRESHOLD = 85.0  # LBPH distance: lower = more similar
+RECOGNIZE_THRESHOLD = 160.0  # LBPH distance: lower = more similar. Live-tuned:
+# correct guesses at arm's length / off-angle measure 120-155, so 85 rejected
+# the enrolled owner in pet-mode bursts. Single-person registry trade-off.
 FACE_SIZE = (120, 120)
 
 

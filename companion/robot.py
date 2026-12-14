@@ -16,6 +16,7 @@ import io
 import logging
 import os
 import queue
+import random
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -978,9 +979,16 @@ class Robot:
             self._last_anim_activity = time.time()
             face_pkt = self._face_pkt
         # pycozmo clears its last image when an animation ends; restore ours.
+        # Without a stored face (auto mode), clear the last anim frame instead
+        # of leaving it frozen on the OLED (e.g. dizzy-star eyes after pickup).
         if face_pkt is not None:
             try:
                 client.anim_controller.last_image_pkt = face_pkt
+            except Exception:  # noqa: BLE001
+                pass
+        else:
+            try:
+                client.anim_controller._clear_last_image_pkt()
             except Exception:  # noqa: BLE001
                 pass
         return True
@@ -999,20 +1007,56 @@ class Robot:
     # ------------------------------------------------------------------
 
     def dance(self) -> None:
-        """Little victory dance: spin + lift."""
+        """Little victory dance: random party lights + spins + lift wiggle.
+
+        On the charger the wheel spins are skipped (they drive him off the
+        dock and tip him over); lights and lift still celebrate. The stored
+        face is restored afterwards so a dizzy anim frame never sticks.
+        """
         client = self._get_client()
-        self.set_lights((255, 80, 0))
-        for _ in range(3):
-            client.drive_wheels(lwheel_speed=100.0, rwheel_speed=-100.0, duration=0.3)
-            time.sleep(0.15)
-            client.drive_wheels(lwheel_speed=-100.0, rwheel_speed=100.0, duration=0.3)
-            time.sleep(0.15)
+        on_charger = bool((self.telemetry() or {}).get("on_charger"))
+        stop = threading.Event()
+        rng = random.Random()
+        palette = [
+            (255, 0, 0), (0, 255, 0), (0, 80, 255), (255, 140, 0),
+            (180, 0, 255), (0, 220, 255), (255, 220, 0), (255, 255, 255),
+        ]
+
+        def cycle_lights() -> None:
+            while not stop.is_set():
+                try:
+                    self.set_lights(rng.choice(palette))
+                except Exception:  # noqa: BLE001
+                    pass
+                stop.wait(0.35)
+
+        th = threading.Thread(target=cycle_lights, daemon=True)
+        th.start()
         try:
-            self.move_lift(1.0)
-            time.sleep(0.3)
-            self.move_lift(0.0)
-        except Exception:  # noqa: BLE001
-            pass
+            if not on_charger:
+                for _ in range(3):
+                    client.drive_wheels(lwheel_speed=100.0, rwheel_speed=-100.0, duration=0.3)
+                    time.sleep(0.15)
+                    client.drive_wheels(lwheel_speed=-100.0, rwheel_speed=100.0, duration=0.3)
+                    time.sleep(0.15)
+            try:
+                self.move_lift(1.0)
+                time.sleep(0.3)
+                self.move_lift(0.0)
+            except Exception:  # noqa: BLE001
+                pass
+        finally:
+            stop.set()
+            th.join(timeout=1.0)
+            with self._lock:
+                face_pkt = self._face_pkt
+            try:
+                if face_pkt is not None:
+                    client.anim_controller.last_image_pkt = face_pkt
+                else:
+                    client.anim_controller._clear_last_image_pkt()
+            except Exception:  # noqa: BLE001
+                pass
 
     def look_around(self) -> None:
         """Scan the surroundings turning left and right."""
@@ -1082,6 +1126,13 @@ class Robot:
                         break
                     self.turn(30.0)
                     time.sleep(0.4)
+                    if step in (4, 8):
+                        # Gaze sweep at other heights (cube may sit low/high).
+                        try:
+                            self.move_head(0.3 if step == 4 else 0.65)
+                        except Exception:  # noqa: BLE001
+                            pass
+                        time.sleep(0.2)
                 tel = self.telemetry()
                 if tel.get("cliff") or tel.get("picked_up"):
                     return None
@@ -1137,10 +1188,12 @@ class Robot:
         return cand
 
     def push_cube(self) -> bool:
-        """Nudge the cube forward with a short gentle drive."""
+        """Nudge the cube forward; True only if it verifiably moved/stayed tracked."""
         cand = self.approach_cube()
         if not cand:
             return False
+        before_cx = cand.get("cx", 0.5)
+        before_area = cand.get("area_ratio", 0) or 0
         try:
             self.move_lift(0.12)
         except Exception:  # noqa: BLE001
@@ -1151,7 +1204,15 @@ class Robot:
             self.move_lift(0.5)
         except Exception:  # noqa: BLE001
             pass
-        return True
+        time.sleep(0.3)
+        after = self._cube_candidate(self._cube_fresh_frame())
+        if not after:
+            return False
+        moved = abs(after.get("cx", 0.5) - before_cx) > 0.05 or (
+            before_area > 0
+            and abs((after.get("area_ratio", 0) or 0) - before_area) / before_area > 0.15
+        )
+        return bool(moved)
 
     def try_pickup_cube(self) -> bool:
         """Best-effort pickup: forks down, ease in, lift; report carrying."""
@@ -1170,17 +1231,31 @@ class Robot:
         return bool(self.telemetry().get("carrying_block"))
 
     def play_with_cube(self) -> str:
-        """Combo play: find -> approach -> push/pickup -> celebrate animation."""
+        """Combo play: wake cube lights (BLE) -> gaze-find -> approach ->
+        verified push/pickup -> celebrate. Outcomes: carrying | played |
+        found (seen but not verifiably moved) | not_found."""
+        try:
+            if self._cube_id is None:
+                self.connect_cube(timeout=6.0)
+            if self._cube_id is not None:
+                self.set_cube_lights("cyan")
+                time.sleep(0.4)
+        except Exception:  # noqa: BLE001
+            pass
         cand = self.find_cube()
         if not cand:
             return "not_found"
         self.approach_cube()
         carrying = bool(self.telemetry().get("carrying_block"))
+        played = False
         if not carrying:
             if self.try_pickup_cube():
                 carrying = True
-            else:
-                self.push_cube()
+                played = True
+            elif self.push_cube():
+                played = True
+        if not carrying and not played:
+            return "found"
         for anim in ("anim_energy_cubereact_02", "anim_launch_reacttocube", "anim_energy_cubeshake_lv2"):
             try:
                 if self.play_anim(anim):

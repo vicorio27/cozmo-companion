@@ -296,9 +296,32 @@ _YES_TOKENS = {"yes", "yeah", "yep", "sure", "ok", "okay", "claro", "si", "vale"
 _NO_TOKENS = {"no", "nope", "nah", "nunca", "nel"}
 
 
+_EN_INSULT_TOKENS = {
+    "fuck", "fucking", "fucker", "motherfucker", "motherfuckers", "shit",
+    "bitch", "bastard", "asshole", "dumb", "stupid", "idiot", "idiots",
+    "dumbass", "jackass", "wanker", "twat", "cunt", "dickhead", "dipshit",
+    "shithead", "prick", "douchebag", "scumbag",
+}
+_ES_INSULT_TOKENS = {
+    "mierda", "mierdas", "carajo", "joder", "hijueputa", "puta", "putas",
+    "cabron", "tonto", "tonta", "idiota", "imbecil", "inutil", "gonorrea",
+    "malparido", "malparida", "gilipollas", "pendejo", "culero", "maricon",
+}
+
+
 def _detect_language(text: str) -> Optional[str]:
-    """Best-effort ES/EN guess from stopwords; None when too short/ambiguous."""
+    """Best-effort ES/EN guess; None when too short/ambiguous.
+
+    Stopword scoring first, but short insult phrases ("fuck you", "tonto")
+    count too: an insult token only exists in one language's vocabulary.
+    """
     tokens = _normalize(text).split()
+    if not tokens:
+        return None
+    en_insult = sum(1 for t in tokens if t in _EN_INSULT_TOKENS)
+    es_insult = sum(1 for t in tokens if t in _ES_INSULT_TOKENS)
+    if en_insult != es_insult:
+        return "en" if en_insult > es_insult else "es"
     if len(tokens) < 2:
         return None
     en = sum(1 for t in tokens if t in _EN_STOPWORDS)
@@ -427,6 +450,7 @@ class Hub:
         self._stt_langs = installed_stt_languages()
         self._pending_lang_offer: Optional[str] = None
         self._pending_lang_offer_ts = 0.0
+        self._angry_face_idx = 0
         # Dual listening: during a listening window the other language's Vosk
         # model transcribes the same mic audio in parallel (PC-side only —
         # Cozmo's battery is unaffected), so speech in the "wrong" language
@@ -1118,6 +1142,12 @@ class Hub:
             reply = pick_angry(reply_lang, severity=profanity_severity(text) or 1)
             reply = self._maybe_offer_lang_switch(reply, detected_lang)
             self.emotions.set("angry", reason="user insult")
+            if self.robot.connected:
+                # Rotate the angry eyes so repeated insults don't look identical.
+                variants = ("angry", "smug", "focused", "confused")
+                face = variants[self._angry_face_idx % len(variants)]
+                self._angry_face_idx += 1
+                self.robot.submit(self._safe(self.robot.set_face, face))
             self.memory.add(
                 KIND_COZMO, reply, lang=reply_lang, emotion="angry", person_id=person_id
             )
@@ -1971,13 +2001,15 @@ class Hub:
                 )
             else:  # play
                 outcome = await loop.run_in_executor(None, r.play_with_cube)
-                found = outcome != "not_found"
+                found = outcome in ("carrying", "played")
                 if outcome == "carrying":
                     line = "¡Jugando y con el cubo en alto! Esto sí es diversión." if es else "Playing with the cube held high! Now this is fun."
                 elif outcome == "played":
                     line = "¡A jugar! Empujé el cubo y celebré como un campeón." if es else "Playtime! I pushed the cube and celebrated like a champ."
+                elif outcome == "found":
+                    line = "Lo encontré, pero no pude empujarlo ni levantarlo, humano." if es else "I found it, but I couldn't push or pick it up, human."
                 else:
-                    line = "Quería jugar, pero no hay ningún cubo a la vista." if es else "I wanted to play, but there's no cube in sight."
+                    line = "Quería jugar, pero no hay ningún cubo a la vista. Enciéndelo tocándolo y ponlo delante de mí." if es else "I wanted to play, but there's no cube in sight. Tap it on and put it in front of me."
             self.emotions.set("happy" if found else "sad", reason="cube play", force=True)
             await self.log_to_ui(f"🧱 {line}", "ok" if found else "warn")
             self.memory.add(
@@ -3383,6 +3415,7 @@ class Hub:
                     if self.pet.running and random.random() < 0.45:
                         # Free mode sees you → joke first, routine broken.
                         line = pick_joke(self.lang, savage=savage)
+                        self.robot.submit(self._safe(self.robot.set_face, "smug"))
                     else:
                         line = self._greeting_line(
                             savage=savage,

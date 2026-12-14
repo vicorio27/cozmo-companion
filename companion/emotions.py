@@ -158,7 +158,7 @@ SEVERE_TOKENS = {
     "hijueputa", "hijodeputa", "puta", "putas",
     "motherfucker", "motherfuckers",
     "gonorrea", "malparido", "malparida", "gilipollas",
-    "twat", "cunt",
+    "twat", "cunt", "maricon", "maricones",
 }
 SEVERE_PHRASES = [
     "hijo de puta", "hija de puta", "hijo de la gran puta",
