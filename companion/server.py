@@ -2634,8 +2634,13 @@ class Hub:
         elif action == "get_status":
             await ws.send_text(json.dumps(self.status(), ensure_ascii=False))
         elif action == "connect":
-            await self.log_to_ui(self.t("connecting"))
-            r.connect(on_done=lambda ok, m: self._run_coro(self._on_connect_done(ok, m)))
+            if r.connected and r.link_ok:
+                # Already linked: re-connecting would tear down a healthy
+                # link first and then often fail discovery (robot asleep).
+                await ws.send_text(json.dumps(self.status(), ensure_ascii=False))
+            else:
+                await self.log_to_ui(self.t("connecting"))
+                r.connect(on_done=lambda ok, m: self._run_coro(self._on_connect_done(ok, m)))
         elif action == "disconnect":
             self._current_person_id = None
             self._face_present = False
