@@ -1580,7 +1580,7 @@ const WZ = {
     stepOf: (a, b) => `Paso ${a} de ${b}`,
     welcomeEmoji: "🤖",
     welcomeTitle: "¡Bienvenido a Cozmo Companion!",
-    welcomeText: "Te configuro todo en un par de minutos: cómo hablarle a Cozmo, qué voz/modelo usar, tu primera conexión y los cubos. Al final te hago un tour rápido por cada botón, como en las apps de banco. 🏦",
+    welcomeText: "Te configuro todo en un par de minutos: idioma, cómo hablarle a Cozmo, su voz y personalidad, modelo de IA, tu primera conexión, una prueba completa probándolo todo contigo (luces, emociones, baile, foto, micrófono y cubos) y el tour por cada botón, como en las apps de banco. 🏦",
     welcomeNote: "Puedes saltarlo cuando quieras (arriba a la derecha) y repetirlo desde ⚙️ Ajustes.",
     languageLabel: "🌐 Idioma de la interfaz:",
     langEsDesc: "Toda la interfaz y lo que dice Cozmo, en español.",
@@ -1595,6 +1595,21 @@ const WZ = {
     presetLabel: "🎭 Tipo de voz:",
     listenBtn: "🔊 Escuchar",
     voiceNote: "La voz suena en los altavoces del PC. «Automática» elige según el idioma.",
+    personalityLabel: "🎭 Personalidad de Cozmo:",
+    narrateLabel: "🗣️ Narración",
+    narrateDesc: "Cozmo dice en voz alta lo que va a hacer (subir el brazo, buscar el cubo…).",
+    testTitle: "🔧 Probar a Cozmo",
+    testDesc: "Toca cada botón y mira qué hace: emociones y luces, baile, foto y tu micrófono (habla y mira la transcripción abajo, en el idioma que elegiste).",
+    testHappy: "😊 Feliz",
+    testAngry: "😠 Enojado",
+    testSad: "😢 Triste",
+    testDance: "💃 Bailar",
+    testPhoto: "📸 Foto",
+    testMicOn: "🎤 Probar mi micrófono",
+    testMicOff: "⏹ Detener micrófono",
+    testPetLabel: "🐾 Modo mascota",
+    testPetDesc: "Cozmo actúa solo cada tanto: te ve llegar, cuenta chistes y juega con cubos. No es el modo de conversación libre.",
+    testNoRobot: "Si Cozmo no está conectado, los botones no harán nada este paso; la configuración igual queda guardada como tu default.",
     iaTitle: "🧠 Modelo de IA — corre en tu PC, no en Cozmo",
     iaNote: "⚠️ `pip install -r requirements.txt` NO descarga modelos de IA: va aparte con Ollama (`ollama pull phi3`, o el rápido LFM2 de la guía). Aquí eliges entre los que ya tienes instalados:",
     iaTestLabel: "💬 Prueba de concepto — dile algo a Cozmo:",
@@ -1623,7 +1638,7 @@ const WZ = {
       ["📸 Fotos de Cozmo", "Todo lo que captura queda aquí en miniatura: fotos 📸, escaneos y descubrimientos. Clic en una para verla en grande."],
     ],
     finalTitle: "🎉 ¡Todo listo!",
-    finalText: "Tu configuración quedó guardada en este navegador. Puedes cambiar voz, modelo, modo de conversación y personalidad cuando quieras desde la tarjeta de Conversación. ¡A jugar con Cozmo! 🤖",
+    finalText: "Tus defaults quedaron guardados: idioma (con su modelo de voz reconocido), modo de conversación, voz y tipo de voz, personalidad, modelo de IA y narración. Cozmo arranca con ellos cada vez que lo prendés; podés cambiarlos cuando quieras desde la tarjeta de Conversación. ¡A jugar con Cozmo! 🤖",
     restartBtn: "🧙 Repetir asistente",
   },
   en: {
@@ -1631,7 +1646,7 @@ const WZ = {
     stepOf: (a, b) => `Step ${a} of ${b}`,
     welcomeEmoji: "🤖",
     welcomeTitle: "Welcome to Cozmo Companion!",
-    welcomeText: "I'll set everything up in a couple of minutes: how to talk to Cozmo, which voice/model to use, your first connection and the cubes. At the end I'll give you a quick tour of every button, like in banking apps. 🏦",
+    welcomeText: "I'll set everything up in a couple of minutes: language, how to talk to Cozmo, his voice and personality, the AI model, your first connection, a full hands-on test with him (lights, emotions, dance, photo, microphone and cubes), and a quick tour of every button, like in banking apps. 🏦",
     welcomeNote: "You can skip anytime (top right) and reopen it from ⚙️ Settings.",
     languageLabel: "🌐 Interface language:",
     langEsDesc: "The whole interface and what Cozmo says, in Spanish.",
@@ -1646,6 +1661,21 @@ const WZ = {
     presetLabel: "🎭 Voice type:",
     listenBtn: "🔊 Listen",
     voiceNote: "The preview plays on this PC's speakers. \"Auto\" picks by language.",
+    personalityLabel: "🎭 Cozmo's personality:",
+    narrateLabel: "🗣️ Narration",
+    narrateDesc: "Cozmo says out loud what he is about to do (raise his lift, find the cube…).",
+    testTitle: "🔧 Test Cozmo",
+    testDesc: "Tap each button and see what he does: emotions and lights, dance, photo and your microphone (speak and watch the transcript below, in the language you picked).",
+    testHappy: "😊 Happy",
+    testAngry: "😠 Angry",
+    testSad: "😢 Sad",
+    testDance: "💃 Dance",
+    testPhoto: "📸 Photo",
+    testMicOn: "🎤 Test my microphone",
+    testMicOff: "⏹ Stop microphone",
+    testPetLabel: "🐾 Pet mode",
+    testPetDesc: "Cozmo acts on his own every so often: spots you arriving, tells jokes and plays with cubes. This is not hands-free conversation mode.",
+    testNoRobot: "If Cozmo isn't connected, the buttons do nothing on this step; your choices are still saved as defaults.",
     iaTitle: "🧠 AI model — runs on your PC, not on Cozmo",
     iaNote: "⚠️ `pip install -r requirements.txt` does NOT download AI models: Ollama is separate (`ollama pull phi3`, or the fast LFM2 from the guide). Pick from the ones already installed:",
     iaTestLabel: "💬 Proof of concept — say something to Cozmo:",
@@ -1674,13 +1704,14 @@ const WZ = {
       ["📸 Cozmo's photos", "Everything he captures lands here as thumbnails: 📸 photos, scans and discoveries. Click one to see it full-size."],
     ],
     finalTitle: "🎉 All set!",
-    finalText: "Your setup is saved in this browser. You can change voice, model, conversation mode and personality anytime from the Conversation card. Go play with Cozmo! 🤖",
+    finalText: "Your defaults are saved: language (with its speech-recognition model), conversation mode, voice and voice type, personality, AI model and narration. Cozmo starts with them every time you turn him on; change them anytime from the Conversation card. Go play with Cozmo! 🤖",
     restartBtn: "🧙 Replay setup wizard",
   },
 };
-const WZ_SETUP_STEPS = 5;
+const WZ_SETUP_STEPS = 6;
 const WZ_TOTAL = WZ_SETUP_STEPS + WZ.es.tour.length + 1;
 let wzStep = 0;
+let wzMicOn = false;
 let wzVoicesCache = [];
 let wzModelsCache = [];
 
@@ -1691,6 +1722,7 @@ function wzClearHighlights() {
 }
 
 function closeWizard(markDone = true) {
+  if (wzMicOn) { wzMicOn = false; send({ action: "stt", enabled: false }); }
   wzClearHighlights();
   $("wizard").style.display = "none";
   $("wizard-panel").classList.remove("tour-mode");
@@ -1737,6 +1769,7 @@ function renderWizardStep() {
   $("wizard-step-label").textContent = W.stepOf(wzStep + 1, WZ_TOTAL);
   $("wizard-progress").innerHTML = `<div class="wizard-progress-fill" style="width:${((wzStep + 1) / WZ_TOTAL) * 100}%"></div>`;
   wzClearHighlights();
+  if (wzMicOn) { wzMicOn = false; send({ action: "stt", enabled: false }); }
 
   if (wzStep === 0) {
     body.innerHTML = `<div class="wizard-bigemoji">${W.welcomeEmoji}</div><h3>${W.welcomeTitle}</h3><p>${W.welcomeText}</p>
@@ -1769,8 +1802,18 @@ function renderWizardStep() {
       </div>
       <label class="wizard-fieldlabel">${W.presetLabel}</label>
       <select id="wz-preset" class="select" data-help="voice_preset"></select>
+      <label class="wizard-fieldlabel">${W.personalityLabel}</label>
+      <select id="wz-personality" class="select" data-help="personality"></select>
+      <label class="wizard-card ${state.narrate !== false ? "sel" : ""}"><b><input type="checkbox" id="wz-narrate" ${state.narrate !== false ? "checked" : ""}> ${W.narrateLabel}</b><span>${W.narrateDesc}</span></label>
       <div class="wizard-note">${W.voiceNote}</div>`;
     fillWizardVoiceControls();
+    fillWizardPersonality();
+    $("wz-personality").addEventListener("change", (e) =>
+      send({ action: "personality", name: e.target.value }));
+    $("wz-narrate").addEventListener("change", (e) => {
+      e.target.closest(".wizard-card").classList.toggle("sel", e.target.checked);
+      send({ action: "narrate", enabled: e.target.checked });
+    });
     body.querySelectorAll('input[name="wz-conv"]').forEach((radio) => {
       radio.addEventListener("change", () => {
         body.querySelectorAll(".wizard-card").forEach((c) => c.classList.remove("sel"));
@@ -1832,6 +1875,42 @@ function renderWizardStep() {
     });
   } else if (wzStep === 4) {
     body.innerHTML = `
+      <h3>${W.testTitle}</h3>
+      <p>${W.testDesc}</p>
+      <div class="wizard-row">
+        <button class="btn" data-wztest="happy">${W.testHappy}</button>
+        <button class="btn" data-wztest="angry">${W.testAngry}</button>
+        <button class="btn" data-wztest="sad">${W.testSad}</button>
+      </div>
+      <div class="wizard-row">
+        <button class="btn" data-wztest="dance">${W.testDance}</button>
+        <button class="btn" data-wztest="photo">${W.testPhoto}</button>
+      </div>
+      <div class="wizard-row">
+        <button class="btn btn-primary" id="wz-mic-test">${W.testMicOn}</button>
+      </div>
+      <label class="wizard-card ${state.pet_mode ? "sel" : ""}"><b><input type="checkbox" id="wz-pet-on" ${state.pet_mode ? "checked" : ""}> ${W.testPetLabel}</b><span>${W.testPetDesc}</span></label>
+      <div class="wizard-note">${W.testNoRobot}</div>
+      <div class="wizard-chatlog" id="wz-chatlog"></div>`;
+    body.querySelectorAll("[data-wztest]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const what = btn.dataset.wztest;
+        if (what === "dance") send({ action: "dance" });
+        else if (what === "photo") send({ action: "photo" });
+        else send({ action: "emotion", name: what });
+      });
+    });
+    $("wz-mic-test").addEventListener("click", () => {
+      wzMicOn = !wzMicOn;
+      $("wz-mic-test").textContent = wzMicOn ? W.testMicOff : W.testMicOn;
+      send({ action: "stt", enabled: wzMicOn });
+    });
+    $("wz-pet-on").addEventListener("change", (e) => {
+      e.target.closest(".wizard-card").classList.toggle("sel", e.target.checked);
+      send({ action: "pet", enabled: e.target.checked });
+    });
+  } else if (wzStep === 5) {
+    body.innerHTML = `
       <h3>${W.cubeTitle}</h3>
       <label class="wizard-card sel"><b><input type="checkbox" id="wz-cubes-on" checked> ${W.cubeOn}</b><span>${W.cubeText}</span></label>
       <div class="wizard-row"><button class="btn btn-primary" id="wz-cube-test" data-help="cube_play_h">${W.cubeTest}</button></div>
@@ -1880,6 +1959,17 @@ function fillWizardVoiceControls() {
     }
     if (state.tts_preset) psel.value = state.tts_preset;
   }
+}
+
+function fillWizardPersonality() {
+  const psel = $("wz-personality");
+  if (!psel) return;
+  const current = state.personality || "";
+  psel.innerHTML = "";
+  for (const [key, label] of Object.entries(state.personalities || {})) {
+    psel.appendChild(new Option(label, key));
+  }
+  if (current) psel.value = current;
 }
 
 function fillWizardModelSelect() {

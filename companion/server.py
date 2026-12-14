@@ -1926,9 +1926,18 @@ class Hub:
             self._speak_async(intro)
             cube_id = await loop.run_in_executor(None, r.connect_cube)
             if cube_id is None:
+                # A sleeping cube only advertises right after a tap: ask for
+                # one out loud, give it a few seconds, then retry once.
+                self._speak_async(
+                    "No te veo por Bluetooth. ¡Tócame para despertarme!"
+                    if es else "I can't see you over Bluetooth. Tap me to wake up!"
+                )
+                await asyncio.sleep(6.0)
+                cube_id = await loop.run_in_executor(None, r.connect_cube)
+            if cube_id is None:
                 line = (
-                    "No pude conectar con el cubo. Acércalo y tócalo para despertarlo."
-                    if es else "I couldn't connect to the cube. Bring it closer and tap it to wake it."
+                    "No pude conectar con el cubo. Acércalo y tócalo para despertarlo; si no enciende ni tocándolo, su batería murió."
+                    if es else "I couldn't connect to the cube. Bring it closer and tap it to wake it; if it never lights up, its battery died."
                 )
                 await self.log_to_ui(f"🧱 {line}", "warn")
                 self._speak_async(line)
