@@ -1040,7 +1040,9 @@ class Robot:
                     client.drive_wheels(lwheel_speed=-100.0, rwheel_speed=100.0, duration=0.3)
                     time.sleep(0.15)
             try:
-                self.move_lift(1.0)
+                # Keep the lift excursion below the face camera: at full raise
+                # the arms cross its view and firmware protests "I can't see".
+                self.move_lift(0.55)
                 time.sleep(0.3)
                 self.move_lift(0.0)
             except Exception:  # noqa: BLE001
