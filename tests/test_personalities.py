@@ -41,6 +41,50 @@ class TestPersonalityPrompts(unittest.TestCase):
             line = pick_soft_angry(lang)
             self.assertIn(line, SOFT_ANGRY_REPLIES[lang])
 
+    def test_same_joke_samples_for_every_personality(self):
+        from companion.llm import PERSONALITY_SAMPLES
+        self.assertEqual(OllamaClient.personality_sample_prompt("es"), "Cuéntame un chiste")
+        self.assertEqual(OllamaClient.personality_sample_prompt("en"), "Tell me a joke")
+        for lang in ("es", "en"):
+            samples = OllamaClient.list_personality_samples(lang)
+            self.assertEqual(set(samples), set(PERSONALITIES))
+            for key, reply in samples.items():
+                self.assertEqual(reply, PERSONALITY_SAMPLES[key][lang])
+                self.assertTrue(reply.strip())
+        # Same prompt, different tone: samples are not copies of each other.
+        es = OllamaClient.list_personality_samples("es")
+        self.assertEqual(len(set(es.values())), len(PERSONALITIES))
+        self.assertNotEqual(es["unleashed"], es["default"])
+
+    def test_status_exposes_samples_and_ui_shows_them_in_setup(self):
+        from fastapi.testclient import TestClient
+        from companion.server import create_app
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "photos").mkdir()
+            (root / "recordings").mkdir()
+            config = Config()
+            config.photos_dir = root / "photos"
+            config.recordings_dir = root / "recordings"
+            config.data_dir = root / "data"
+            config.vosk_model = None
+            config.ollama_url = ""
+            app = create_app(config)
+            hub = app.state.hub
+            try:
+                status = hub.status()
+                self.assertEqual(status["personality_sample_prompt"], "Cuéntame un chiste")
+                self.assertEqual(set(status["personality_samples"]), set(PERSONALITIES))
+                html = TestClient(app).get("/").text
+                self.assertIn('id="personality-preview"', html)
+                js = TestClient(app).get("/static/app.js").text
+                self.assertIn("wz-personality-samples", js)
+                self.assertIn("renderPersonalitySamples", js)
+            finally:
+                hub._close_memories()
+                hub.pet.stop()
+                hub.robot.shutdown()
+
 
 class TestServerInsultByPersonality(unittest.TestCase):
     def _config(self, tmp: Path) -> Config:

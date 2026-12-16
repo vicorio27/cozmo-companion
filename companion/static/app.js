@@ -582,6 +582,7 @@ function onStatus(s) {
       sel.dataset.lang = lang;
     }
     sel.value = s.personality;
+    updatePersonalityPreviews(s.personality);
   }
 
   // Voice (TTS) presets and selected voice
@@ -1584,9 +1585,71 @@ function renderEmotionButtons() {
 }
 renderEmotionButtons();
 
+/* Personality previews: the SAME joke answered by every personality */
+let _personalityPreviewSig = "";
+
+function renderPersonalitySamples(container, selectedKey, selectable = true) {
+  if (!container) return;
+  const personalities = state.personalities || {};
+  const samples = state.personality_samples || {};
+  const prompt = state.personality_sample_prompt || (lang === "es" ? "Cuéntame un chiste" : "Tell me a joke");
+  container.innerHTML = "";
+  const title = document.createElement("div");
+  title.className = "personality-preview-title";
+  title.textContent = lang === "es"
+    ? `Mismo chiste («${prompt}») en cada personalidad — toca una tarjeta para elegir la que más te encaje:`
+    : `Same joke ("${prompt}") in every personality — tap a card to pick the one that fits you best:`;
+  container.appendChild(title);
+  const grid = document.createElement("div");
+  grid.className = "personality-samples-grid";
+  let rendered = 0;
+  for (const [key, label] of Object.entries(personalities)) {
+    const reply = samples[key];
+    if (!reply) continue;
+    rendered++;
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "personality-sample" + (key === selectedKey ? " sel" : "");
+    card.dataset.personality = key;
+    const nameEl = document.createElement("b");
+    nameEl.textContent = label;
+    const promptEl = document.createElement("span");
+    promptEl.className = "ps-prompt";
+    promptEl.textContent = `«${prompt}»`;
+    const replyEl = document.createElement("span");
+    replyEl.className = "ps-reply";
+    replyEl.textContent = `«${reply}»`;
+    card.append(nameEl, promptEl, replyEl);
+    if (selectable) card.addEventListener("click", () => choosePersonality(key));
+    grid.appendChild(card);
+  }
+  if (rendered) container.appendChild(grid);
+  else container.innerHTML = "";
+}
+
+function updatePersonalityPreviews(selectedKey, force = false) {
+  const key = selectedKey || state.personality || "";
+  const sig = `${lang}|${key}|${Object.keys(state.personality_samples || {}).length}|${state.personality_sample_prompt || ""}`;
+  if (!force && sig === _personalityPreviewSig) return;
+  _personalityPreviewSig = sig;
+  const mainSel = $("personality");
+  if (mainSel && document.activeElement !== mainSel) mainSel.value = key;
+  renderPersonalitySamples($("personality-preview"), key, true);
+  renderPersonalitySamples($("wz-personality-samples"), key, true);
+}
+
+function choosePersonality(key) {
+  const mainSel = $("personality");
+  if (mainSel) mainSel.value = key;
+  const wzSel = $("wz-personality");
+  if (wzSel) wzSel.value = key;
+  _personalityPreviewSig = "";
+  send({ action: "personality", name: key });
+  updatePersonalityPreviews(key, true);
+}
+
 /* Personality */
-$("personality").addEventListener("change", (e) =>
-  send({ action: "personality", name: e.target.value }));
+$("personality").addEventListener("change", (e) => choosePersonality(e.target.value));
 
 /* AI model */
 $("model-select").addEventListener("change", (e) => {
@@ -2181,12 +2244,13 @@ function renderWizardStep() {
       <select id="wz-preset" class="select" data-help="voice_preset"></select>
       <label class="wizard-fieldlabel">${W.personalityLabel}</label>
       <select id="wz-personality" class="select" data-help="personality"></select>
+      <div class="personality-preview" id="wz-personality-samples"></div>
       <label class="wizard-card ${state.narrate !== false ? "sel" : ""}"><b><input type="checkbox" id="wz-narrate" ${state.narrate !== false ? "checked" : ""}> ${W.narrateLabel}</b><span>${W.narrateDesc}</span></label>
       <div class="wizard-note">${W.voiceNote}</div>`;
     fillWizardVoiceControls();
     fillWizardPersonality();
-    $("wz-personality").addEventListener("change", (e) =>
-      send({ action: "personality", name: e.target.value }));
+    updatePersonalityPreviews(state.personality || $("wz-personality").value, true);
+    $("wz-personality").addEventListener("change", (e) => choosePersonality(e.target.value));
     $("wz-narrate").addEventListener("change", (e) => {
       e.target.closest(".wizard-card").classList.toggle("sel", e.target.checked);
       send({ action: "narrate", enabled: e.target.checked });

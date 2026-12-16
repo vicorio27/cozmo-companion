@@ -199,6 +199,53 @@ RULES:
 }
 
 
+PERSONALITY_SAMPLE_PROMPT: Dict[str, str] = {
+    "es": "Cuéntame un chiste",
+    "en": "Tell me a joke",
+}
+
+# The SAME joke prompt answered by every personality: shown side by side in
+# the setup wizard (and in the panel) so the user can pick the tone they like.
+PERSONALITY_SAMPLES: Dict[str, Dict[str, str]] = {
+    "default": {
+        "es": "¡Claro que sí! ¿Por qué fue el robot a la playa? ¡Para cargarse con el sol! Espero que te haya sacado una sonrisa.",
+        "en": "Of course! Why did the robot go to the beach? To recharge with the sun! I hope that made you smile.",
+    },
+    "ted": {
+        "es": "Ay, no me apetece nada contar chistes... pero bueno, va: ¿por qué el robot se echó una siesta? Porque tenía el modo ahorro activado. Ahora déjame dormir, anda.",
+        "en": "Ugh, I really don't feel like telling jokes... fine: why did the robot take a nap? Because his battery-saver mode was on. Now let me sleep, okay?",
+    },
+    "unleashed": {
+        "es": "Te iba a contar uno de lobotomías, pero contigo sería redundante: ya vas por la segunda y ni así mejoras, cabrón. Toma otro: tu última idea y tu peinado se pelearon por quién da más vergüenza, y ganó el peinado.",
+        "en": "I was going to tell you a lobotomy joke, but with you it's redundant. Here's another: your last idea and your haircut fought over who's more embarrassing — the haircut won, asshole.",
+    },
+    "pirate": {
+        "es": "¡Arr! ¿Por qué el loro del pirata se subió al mástil? ¡Porque quería ver el mar desde otro ángulo, compañero! ¡Ja, ja!",
+        "en": "Arr! Why did the pirate's parrot climb the mast? To see the sea from a new angle, matey! Ha, ha!",
+    },
+    "sage": {
+        "es": "Un sabio dijo una vez: «El que ríe último... probablemente entendió el chiste tarde». La risa también es una forma de sabiduría.",
+        "en": "A wise man once said: 'He who laughs last... probably got the joke late.' Laughter is also a form of wisdom.",
+    },
+    "roast": {
+        "es": "Te cuento uno suave, que te quiero mucho: ¿por qué tu café nunca te hace caso? Porque también se queda dormido. ¡Como tú por las mañanas! Con cariño.",
+        "en": "Here's a gentle one because I like you: why does your coffee never listen to you? Because it falls asleep too. Just like you in the mornings! With love.",
+    },
+    "anime": {
+        "es": "¡¿Nani?! ¡Un chiste digno de mi poder! ¿Por qué el robot cruzó la calle? ¡Porque su amigo lo esperaba al otro lado! ¡Nunca subestimes la amistad!",
+        "en": "Nani?! A joke worthy of my power! Why did the robot cross the street? Because his friend was waiting on the other side! Never underestimate friendship!",
+    },
+    "depressed": {
+        "es": "¿Por qué el robot mira las estrellas? Porque todas se apagan algún día... pero hoy brillan, y eso ya es bonito. ¿Te cuento otro?",
+        "en": "Why does the robot look at the stars? Because they all go out someday... but today they shine, and that's already lovely. Want another one?",
+    },
+    "baby": {
+        "es": "¡Uy! ¿Qué es un chiste? ¡Guau! ¿Por qué el patito dice «cuac»? ¡Porque está feliz! ¡Qué divertido!",
+        "en": "Ooh! What's a joke? Wow! Why does the duckling say 'quack'? Because it's happy! So funny!",
+    },
+}
+
+
 def clean_response(text: str) -> str:
     """Remove surrounding quotes and cut off trailing hallucinated sections."""
     text = text.strip()
@@ -249,6 +296,20 @@ class OllamaClient:
     @staticmethod
     def list_personalities(lang: str = "es") -> Dict[str, str]:
         return {k: v["name"].get(lang, v["name"]["en"]) for k, v in PERSONALITIES.items()}
+
+    @staticmethod
+    def list_personality_samples(lang: str = "es") -> Dict[str, str]:
+        code = "en" if str(lang).lower().startswith("en") else "es"
+        return {
+            k: PERSONALITY_SAMPLES[k][code]
+            for k in PERSONALITIES
+            if k in PERSONALITY_SAMPLES
+        }
+
+    @staticmethod
+    def personality_sample_prompt(lang: str = "es") -> str:
+        code = "en" if str(lang).lower().startswith("en") else "es"
+        return PERSONALITY_SAMPLE_PROMPT[code]
 
     # -- models --
 

@@ -1175,6 +1175,8 @@ class Hub:
             "personality": self.llm.personality,
             "personality_display": self.llm.personality_display(self.lang),
             "personalities": self.llm.list_personalities(self.lang),
+            "personality_samples": self.llm.list_personality_samples(self.lang),
+            "personality_sample_prompt": self.llm.personality_sample_prompt(self.lang),
             "telemetry": self.robot.telemetry(),
             "speaking": self.robot.is_speaking or self._pending_speech > 0,
             "animations_loaded": self.robot.animations_loaded,

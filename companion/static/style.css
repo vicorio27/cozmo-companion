@@ -280,6 +280,20 @@ body {
 .wizard-card.sel { border-color: var(--accent); box-shadow: 0 0 12px rgba(77, 163, 255, 0.35); }
 .wizard-card b { font-size: 1rem; }
 .wizard-card span { font-size: 0.82rem; color: var(--text-dim); line-height: 1.4; }
+.personality-preview { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.personality-preview-title { font-size: 0.78rem; color: var(--text-dim); line-height: 1.4; }
+.personality-samples-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+@media (max-width: 700px) { .personality-samples-grid { grid-template-columns: 1fr; } }
+.personality-sample {
+  border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+  background: var(--bg-input); cursor: pointer; text-align: left; color: var(--text);
+  display: flex; flex-direction: column; gap: 4px; font: inherit; width: 100%;
+}
+.personality-sample:hover { border-color: var(--accent); }
+.personality-sample.sel { border-color: var(--accent); box-shadow: 0 0 12px rgba(77, 163, 255, 0.35); }
+.personality-sample b { font-size: 0.86rem; }
+.personality-sample .ps-prompt { font-size: 0.74rem; color: var(--accent); }
+.personality-sample .ps-reply { font-size: 0.83rem; color: var(--text); line-height: 1.4; }
 .wizard-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
 .wizard-row .select { flex: 1; }
 .wizard-note {
