@@ -358,6 +358,8 @@ python run.py                # boot into hardware; open /dev and the twin starts
 
 ![Logical twin in --sim mode](docs/images/twin.png)
 
+![Twin simulation: friendship, reminders, IT news and emotional support](docs/images/twin-simulation.png)
+
 ## ⚙️ Options
 
 ```

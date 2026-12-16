@@ -355,6 +355,8 @@ python run.py                # arranca en hardware; abre /dev y el twin arranca 
 
 ![Gemelo lógico en modo --sim](docs/images/twin.png)
 
+![Simulación twin: amistad, recordatorios, noticias IT y apoyo emocional](docs/images/twin-simulation.png)
+
 ## ⚙️ Opciones
 
 ```

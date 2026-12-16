@@ -1416,6 +1416,10 @@ class Hub:
         lt = time.localtime(due_ts)
         nt = time.localtime(now)
         hhmm = time.strftime("%H:%M", lt)
+        if delta < 60:
+            secs = max(1, int(round(delta)))
+            return (f"en {secs} segundo{'s' if secs != 1 else ''}" if es
+                    else f"in {secs} second{'s' if secs != 1 else ''}")
         if delta <= 90 * 60:
             mins = max(1, int(round(delta / 60.0)))
             if mins < 60:

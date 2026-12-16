@@ -52,6 +52,7 @@ const I18N = {
     friend_facts: "cosas que recuerda", friend_places: "lugares",
     friend_no_topic: "Todavía no hemos hablado mucho; cuéntame algo de ti.",
     friend_reminders_none: "⏰ Sin recordatorios pendientes",
+    friend_news_btn: "📰 Noticias IT", friend_reminders_btn: "⏰ Recordatorios",
     friend_hint: "Pídele «recuérdame ...» y Cozmo te lo recordará; dile «recuerda que ...» y lo guardará para siempre.",
     talk: "🎤 Hablar con Cozmo",
     narrate: "Narrar",
@@ -145,6 +146,7 @@ const I18N = {
     friend_facts: "things he remembers", friend_places: "places",
     friend_no_topic: "We haven't talked much yet; tell me something about you.",
     friend_reminders_none: "⏰ No pending reminders",
+    friend_news_btn: "📰 IT news", friend_reminders_btn: "⏰ Reminders",
     friend_hint: "Ask him \"remind me ...\" and Cozmo will remind you; say \"remember that ...\" and he'll keep it forever.",
     talk: "🎤 Talk to Cozmo",
     narrate: "Narrate",
@@ -1616,6 +1618,12 @@ function renderEmotionButtons() {
 }
 renderEmotionButtons();
 
+/* Best-friend card quick actions */
+$("btn-friend-news").addEventListener("click", () =>
+  send({ action: "command", text: lang === "es" ? "léeme las noticias de tecnología" : "read me the tech news" }));
+$("btn-friend-reminders").addEventListener("click", () =>
+  send({ action: "command", text: lang === "es" ? "¿qué recordatorios tengo?" : "what reminders do I have?" }));
+
 /* Personality previews: the SAME joke answered by every personality */
 let _personalityPreviewSig = "";
 
@@ -1752,11 +1760,18 @@ const CMD_GROUPS = [
       { label: { es: "🕵️ Busca una taza", en: "🕵️ Find a cup" }, cmd: { es: "busca una taza", en: "find a cup" } },
       { label: { es: "🛑 Para de buscar", en: "🛑 Stop searching" }, cmd: { es: "para de buscar", en: "stop searching" } },
       { label: { es: "🗣️ Wake «Cozmo»", en: "🗣️ Wake \"Cozmo\"" }, cmd: { es: "modo wake", en: "wake mode" } },
-      { label: { es: "🧠 ¿Qué sabes de mí?", en: "🧠 What do you know about me?" }, cmd: { es: "¿qué sabes de mí?", en: "what do you know about me?" } },
       { label: { es: "🔌 Sal del cargador", en: "🔌 Leave charger" }, cmd: { es: "cozmo sal del cargador", en: "cozmo leave the charger" } },
       { label: { es: "💬 ¿Cómo estás?", en: "💬 How are you?" }, cmd: { es: "cozmo cómo estás", en: "cozmo how are you" } },
       { label: { es: "🔍 Googlea algo", en: "🔍 Google something" }, cmd: { es: "googlea la capital de Francia", en: "google the capital of France" } },
+    ],
+  },
+  {
+    group: { es: "Amigo y noticias", en: "Friend & news" },
+    items: [
+      { label: { es: "🧠 ¿Qué sabes de mí?", en: "🧠 What do you know about me?" }, cmd: { es: "¿qué sabes de mí?", en: "what do you know about me?" } },
       { label: { es: "📰 Noticias IT", en: "📰 IT news" }, cmd: { es: "léeme las noticias de tecnología", en: "read me the tech news" } },
+      { label: { es: "⏰ Recuérdame algo", en: "⏰ Remind me" }, cmd: { es: "recuérdame llamar a mamá en 10 minutos", en: "remind me to call mom in 10 minutes" } },
+      { label: { es: "📋 Mis recordatorios", en: "📋 My reminders" }, cmd: { es: "¿qué recordatorios tengo?", en: "what reminders do I have?" } },
     ],
   },
 ];
@@ -2053,6 +2068,7 @@ const WZ = {
       ["🕹️ Movimiento", "Cruceta o WASD/flechas para conducir (mantén pulsado), sliders de brazo y cabeza (posición real), 993 animaciones, ojos, luces traseras, bailar/explorar y 🐾 Mascota autónoma (distinto del modo de conversación Libre)."],
       ["💬 Conversación", "Bloques separados, una cosa cada uno: 🎤 Hablar (arriba eliges ¿Cómo te escucha? — Por botón, Libre sin tocar nada o Por palabra con «cambio» — y el botón grande hace lo que dice), ✍️ Escribirle, ⌨️ Órdenes con sus chips (incluye modo mascota, juego y búsqueda), y ⚙️ voz/IA/personalidad plegado. Mientras Cozmo habla el micrófono se ignora — excepto tu risa, que responde al terminar riéndose y bailando."],
       ["😊 Emociones", "El ánimo actual de Cozmo (define luces, ojos y tono). La barra es su aburrimiento si nadie le hace caso. Toca una cara para obligarlo a ponerse así… 😠 incluido."],
+      ["🤝 Cozmo y tú", "Vuestra amistad en cifras: días juntos, charlas, cosas que recuerda, lugares, último tema y recordatorios pendientes. Con los botones 📰 Noticias IT y ⏰ Recordatorios lo tienes a un clic; para crear uno dile «recuérdame ...» o usa el chip ⏰. Si estás triste o agobiado, Cozmo deja las burlas y te apoya."],
       ["🔋 Batería", "Voltaje y porcentaje en vivo más gráfica cada 30 s: verás que la cámara gasta como el doble que estar quieto. El LLM no gasta su batería: corre en tu PC."],
       ["🧱 Cubos", "Buscar, acercarse, empujar, levantar, rutinas y Quick Tap con el cubo. La etiqueta dice si lo vio hace poco o lo lleva en pinzas."],
       ["🐾 Actividad de la mascota", "Historial en vivo de lo que Cozmo ve y hace solo: narraciones, búsquedas, rutinas, paseos… y el indicador 🕵️ si está buscando un objeto o persona."],
@@ -2166,6 +2182,7 @@ const WZ = {
       ["🕹️ Movement", "D-pad or WASD/arrows to drive (hold), real lift/head sliders, 993 animations, eyes, backpack lights, dance/look and 🐾 autonomous Pet (different from the Hands-free conversation mode)."],
       ["💬 Conversation", "Separate blocks, one job each: 🎤 Talk (pick How does he listen? up top — Push-to-talk, Hands-free no-touch or Keyword with 'over' — and the big button says what it will do), ✍️ Type, ⌨️ Commands with their chips (including pet, game and search modes), and ⚙️ voice/AI/personality folded away. While Cozmo speaks the mic is ignored — except your laughter, which he answers by laughing and dancing right after."],
       ["😊 Emotions", "Cozmo's current mood (drives lights, eyes and tone). The bar is his boredom when nobody pays attention. Tap a face to force that mood… 😠 included."],
+      ["🤝 Cozmo & you", "Your friendship in numbers: days together, chats, things he remembers, places, last topic and pending reminders. The 📰 IT news and ⏰ Reminders buttons put both one click away; to create a reminder say \"remind me ...\" or use the ⏰ chip. If you're sad or stressed, Cozmo drops the teasing and supports you."],
       ["🔋 Battery", "Live voltage and percentage plus a chart every 30 s: you'll see the camera drain about twice the idle. The LLM doesn't drain his battery: it runs on your PC."],
       ["🧱 Cubes", "Find, approach, push, pick up, routines and Quick Tap with the cube. The label tells if he saw it recently or is carrying it."],
       ["🐾 Pet activity", "Live history of what Cozmo sees and does on his own: narrations, searches, routines, walks… and the 🕵️ badge when he's searching for an object or person."],
