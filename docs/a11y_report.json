@@ -1,0 +1,157 @@
+{
+  "checks": [
+    {
+      "name": "document lang is set (es)",
+      "ok": true,
+      "detail": "es"
+    },
+    {
+      "name": "skip link present",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "main landmark present",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "single h1 heading",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "no duplicate IDs",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "all images have alt",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "ARIA live regions present",
+      "ok": true,
+      "detail": "4"
+    },
+    {
+      "name": "dialog roles declared",
+      "ok": true,
+      "detail": "4"
+    },
+    {
+      "name": "focus-visible CSS rule present",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "prefers-reduced-motion CSS rule present",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "interactive targets >= 24px (except help pills)",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "no horizontal overflow at 1414px",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "interactive controls have accessible names (AX tree)",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "AA text contrast (visible text, main panel)",
+      "ok": true,
+      "detail": "0 low-contrast element(s): []"
+    },
+    {
+      "name": "first Tab focuses the skip link",
+      "ok": true,
+      "detail": "{\"cls\": \"skip-link\", \"tag\": \"A\", \"outline\": \"solid 2px\", \"focusVisible\": true}"
+    },
+    {
+      "name": "keyboard focus has visible outline",
+      "ok": true,
+      "detail": "{\"cls\": \"skip-link\", \"tag\": \"A\", \"outline\": \"solid 2px\", \"focusVisible\": true}"
+    },
+    {
+      "name": "Blackjack modal controls have accessible names",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "Blackjack modal receives focus on open",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Blackjack modal keeps keyboard focus trapped",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Esc closes Blackjack modal",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "focus returns to the Blackjack trigger",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "AA text contrast (Blackjack modal)",
+      "ok": true,
+      "detail": "0 low-contrast element(s): []"
+    },
+    {
+      "name": "voice overlay receives focus on open",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "voice overlay keeps keyboard focus trapped",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "prefers-reduced-motion disables animations",
+      "ok": true,
+      "detail": "{\"matches\": true, \"dur\": 1e-06}"
+    },
+    {
+      "name": "Esc closes voice overlay and restores focus",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "focus restored after voice overlay",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "panel reflows without horizontal scroll at 320px",
+      "ok": true,
+      "detail": "{\"sw\": 320, \"iw\": 320}"
+    },
+    {
+      "name": "Blackjack modal reflows at 320px",
+      "ok": true,
+      "detail": "{\"ovw\": 320, \"ovc\": 320, \"pw\": 304, \"vw\": 320}"
+    }
+  ],
+  "unlabeled_ax_nodes": [],
+  "contrast_failures": [],
+  "contrast_failures_blackjack": [],
+  "summary": {
+    "checks": 29,
+    "failed": 0,
+    "failures": []
+  }
+}

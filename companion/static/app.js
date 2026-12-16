@@ -29,6 +29,8 @@ const I18N = {
     voice_state_wake: "Di «Cozmo…» y habla",
     voice_state_error: "No se pudo activar el micrófono",
     skip_to_content: "Saltar al contenido",
+    anim_select_aria: "Animación", chat_input_aria: "Escribirle a Cozmo",
+    cmd_input_aria: "Orden para Cozmo", rag_search_aria: "Buscar en la memoria",
     bj_open_btn: "🃏 Blackjack",
     bj_title: "Blackjack con Cozmo", bj_sub: "Cartas virtuales o reales en el suelo",
     bj_close: "✕ Cerrar", bj_chips: "fichas", bj_wins: "ganadas", bj_losses: "perdidas", bj_streak: "racha",
@@ -160,6 +162,8 @@ const I18N = {
     voice_state_wake: "Say \"Cozmo…\" and speak",
     voice_state_error: "Couldn't enable the microphone",
     skip_to_content: "Skip to content",
+    anim_select_aria: "Animation", chat_input_aria: "Type to Cozmo",
+    cmd_input_aria: "Command for Cozmo", rag_search_aria: "Search memory",
     bj_open_btn: "🃏 Blackjack",
     bj_title: "Blackjack with Cozmo", bj_sub: "Virtual cards or real ones on the floor",
     bj_close: "✕ Close", bj_chips: "chips", bj_wins: "wins", bj_losses: "losses", bj_streak: "streak",
@@ -285,6 +289,7 @@ function applyI18n() {
   document.querySelectorAll("[data-i18n-ph]").forEach((el) => { el.placeholder = t(el.dataset.i18nPh); });
   document.querySelectorAll("[data-i18n-title]").forEach((el) => { el.title = t(el.dataset.i18nTitle); });
   document.querySelectorAll("[data-i18n-opt]").forEach((el) => { el.textContent = t(el.dataset.i18nOpt); });
+  document.querySelectorAll("[data-i18n-aria]").forEach((el) => { el.setAttribute("aria-label", t(el.dataset.i18nAria)); });
   document.querySelectorAll("[data-welcome]").forEach((el) => { el.textContent = t("chat_welcome"); });
   document.querySelectorAll(".btn-help").forEach((b) => { b.title = t("help_label"); b.setAttribute("aria-label", t("help_label")); });
   if (helpOpenBtn) renderHelpContent();
@@ -2393,7 +2398,11 @@ function toggleListen() {
   updateVoiceOverlay();
 }
 $("btn-talk").addEventListener("click", toggleListen);
-$("btn-voice-mode").addEventListener("click", enterVoiceOverlay);
+$("btn-voice-mode").addEventListener("click", () => {
+  const b = $("btn-voice-mode");
+  if (b) b.focus();
+  enterVoiceOverlay();
+});
 $("voice-exit").addEventListener("click", exitVoiceOverlay);
 $("voice-mic").addEventListener("click", toggleListen);
 $("voice-stop-speaking").addEventListener("click", () => {

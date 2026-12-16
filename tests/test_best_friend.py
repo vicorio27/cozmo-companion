@@ -292,7 +292,7 @@ class TestBestFriendServer(unittest.TestCase):
                 self.assertIn('action: "stop_speaking"', js)
                 self.assertIn("function enterVoiceOverlay", js)
                 self.assertIn("function drawVoiceWave", js)
-                self.assertIn('$("btn-voice-mode").addEventListener("click", enterVoiceOverlay)', js)
+                self.assertIn('$("btn-voice-mode").addEventListener("click"', js)
                 self.assertIn("enterVoiceOverlay();\n    playTalkChime();", js)
                 css = client.get("/static/style.css").text
                 self.assertIn("body.simple-mode", css)

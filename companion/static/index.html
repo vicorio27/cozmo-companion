@@ -111,7 +111,7 @@
       <button class="btn btn-small btn-ghost" id="btn-go-home" disabled data-i18n-title="go_home_title" title="Volver a la pose marcada">🏠</button>
     </div>
     <div class="anim-row">
-      <select id="anim-select" class="select anim-select" disabled data-help="anim_select">
+      <select id="anim-select" class="select anim-select" disabled data-help="anim_select" data-i18n-aria="anim_select_aria" aria-label="Animación">
         <option value="">—</option>
       </select>
       <button class="btn btn-small" id="btn-anim-play" disabled
@@ -214,7 +214,7 @@
     <div class="conv-sub">
       <div class="conv-sub-title" data-i18n="sec_write_title">✍️ Escribirle</div>
       <div class="chat-input-row">
-        <input type="text" id="chat-input" data-i18n-ph="chat_ph" placeholder="Escríbele algo a Cozmo...">
+        <input type="text" id="chat-input" data-i18n-ph="chat_ph" data-i18n-aria="chat_input_aria" aria-label="Escribirle a Cozmo" placeholder="Escríbele algo a Cozmo...">
         <button class="btn btn-primary" id="btn-chat-send" title="Enviar" data-help="chat_send">➤</button>
       </div>
     </div>
@@ -223,7 +223,7 @@
     <div class="conv-sub">
       <div class="conv-sub-title" data-i18n="sec_cmd_title">⌨️ Órdenes</div>
       <div class="chat-input-row">
-        <input type="text" id="cmd-input" data-i18n-ph="cmd_ph" placeholder="Comando: «cozmo avanza 2», «baila»...">
+        <input type="text" id="cmd-input" data-i18n-ph="cmd_ph" data-i18n-aria="cmd_input_aria" aria-label="Orden para Cozmo" placeholder="Comando: «cozmo avanza 2», «baila»...">
         <button class="btn" id="btn-cmd-send" data-i18n-title="cmd_send_title" title="Ejecutar comando" data-help="cmd_send">⌨️</button>
       </div>
       <div class="cmd-help">
@@ -351,7 +351,7 @@
       <button class="btn btn-small rag-filter" data-rag-kind="fact" data-i18n="rag_fact">Datos</button>
       <button class="btn btn-small rag-filter" data-rag-kind="place" data-i18n="rag_place">Lugares</button>
     </div>
-    <input type="text" id="rag-search" class="select" data-i18n-ph="rag_search_ph" placeholder="Buscar en la memoria (semántico)...">
+    <input type="text" id="rag-search" class="select" data-i18n-ph="rag_search_ph" data-i18n-aria="rag_search_aria" aria-label="Buscar en la memoria" placeholder="Buscar en la memoria (semántico)...">
     <div class="diary-list" id="rag-list">
       <p class="hint" data-i18n="rag_empty">Todavía sin recuerdos RAG: charla con Cozmo o pídele «recuerda que ...».</p>
     </div>
