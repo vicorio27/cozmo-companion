@@ -67,14 +67,14 @@ body {
 /* ---------- Layout ---------- */
 .grid {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
   padding: 14px 20px 20px;
   max-width: 1400px;
   margin: 0 auto;
 }
-@media (max-width: 1050px) { .grid { grid-template-columns: 1fr 1fr; } }
-@media (max-width: 700px)  { .grid { grid-template-columns: 1fr; } }
+@media (max-width: 1050px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px)  { .grid { grid-template-columns: minmax(0, 1fr); } }
 
 .card {
   background: var(--bg-card);
@@ -83,6 +83,7 @@ body {
   padding: 14px;
   display: flex; flex-direction: column; gap: 12px;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  min-width: 0;
 }
 .card-header { display: flex; justify-content: space-between; align-items: flex-start; }
 .card-header h2 { font-size: 0.95rem; text-transform: uppercase; letter-spacing: 1px; color: var(--text-dim); }
@@ -485,7 +486,7 @@ input[type=color] { width: 32px; height: 32px; border: none; background: none; c
 /* ---------- Log ---------- */
 .diary-card { grid-column: 1 / -1; }
 .diary-list { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; }
-.diary-item { font-size: 0.85rem; color: var(--text-dim); border-bottom: 1px solid var(--border); padding-bottom: 5px; line-height: 1.45; }
+.diary-item { font-size: 0.85rem; color: var(--text-dim); border-bottom: 1px solid var(--border); padding-bottom: 5px; line-height: 1.45; overflow-wrap: anywhere; word-break: break-word; }
 .diary-item b { color: var(--text); font-weight: 600; }
 .diary-item .diary-when { color: var(--accent); font-size: 0.75rem; white-space: nowrap; }
 .log-card { grid-column: 1 / -1; }
@@ -533,3 +534,18 @@ input[type=color] { width: 32px; height: 32px; border: none; background: none; c
 .mode-chip.on { border-color: var(--ok); color: var(--text); }
 .mode-chip.on b { color: var(--ok); }
 .mode-chip.off { opacity: 0.65; }
+
+/* ---------- Semantic RAG memory card ---------- */
+.rag-meta { font-size: 0.78rem; color: var(--text-dim); overflow-wrap: anywhere; line-height: 1.4; }
+#rag-search { width: 100%; }
+.rag-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.rag-filter.active { background: var(--accent2); border-color: var(--accent2); color: #0a1526; font-weight: 600; }
+.rag-kind {
+  display: inline-block; font-size: 0.72rem; padding: 1px 7px;
+  border-radius: 10px; margin-right: 5px; border: 1px solid var(--border);
+  color: var(--text-dim); background: var(--bg-input);
+}
+.rag-kind.fact { border-color: var(--ok); color: var(--ok); }
+.rag-kind.place { border-color: var(--accent2); color: var(--accent2); }
+.rag-kind.conversation { border-color: var(--accent); color: var(--accent); }
+.rag-score { float: right; font-size: 0.72rem; color: var(--text-dim); }

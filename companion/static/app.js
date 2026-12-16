@@ -76,6 +76,13 @@ const I18N = {
     pet_activity_title: "🐾 Actividad de la mascota", pet_activity_refresh: "Recargar actividad",
     pet_activity_empty: "Todavía sin actividad: activa 🐾 Mascota y aquí verás lo que ve y hace.",
     pet_activity_searching: "🕵️ Buscando",
+    rag_title: "🧠 Memoria RAG de Cozmo", rag_refresh: "Recargar memoria RAG",
+    rag_empty: "Todavía sin recuerdos RAG: charla con Cozmo o pídele «recuerda que ...».",
+    rag_all: "Todo", rag_conversation: "Charlas", rag_fact: "Datos", rag_place: "Lugares",
+    rag_search_ph: "Buscar en la memoria (semántico)...",
+    rag_backend_label: "Backend", rag_records_label: "recuerdos",
+    rag_local_hash: "hash local (sin descargas)", rag_ollama: "Ollama embeddings",
+    rag_kind_conversation: "Charla", rag_kind_fact: "Dato", rag_kind_place: "Lugar",
     photos_refresh: "Recargar galería",
     photos_empty: "Sin fotos todavía. Pulsa 📸 y aparecerán aquí.",
   },
@@ -148,6 +155,13 @@ const I18N = {
     pet_activity_title: "🐾 Pet activity", pet_activity_refresh: "Reload activity",
     pet_activity_empty: "No activity yet: turn on 🐾 Pet and you'll see what he sees and does here.",
     pet_activity_searching: "🕵️ Searching",
+    rag_title: "🧠 Cozmo's RAG memory", rag_refresh: "Reload RAG memory",
+    rag_empty: "No RAG memories yet: chat with Cozmo or say «remember that ...».",
+    rag_all: "All", rag_conversation: "Chats", rag_fact: "Facts", rag_place: "Places",
+    rag_search_ph: "Search memory (semantic)...",
+    rag_backend_label: "Backend", rag_records_label: "memories",
+    rag_local_hash: "local hash (no downloads)", rag_ollama: "Ollama embeddings",
+    rag_kind_conversation: "Chat", rag_kind_fact: "Fact", rag_kind_place: "Place",
     photos_refresh: "Reload gallery",
     photos_empty: "No photos yet. Press 📸 and they'll appear here.",
   },
@@ -1170,6 +1184,89 @@ async function loadPetActivity() {
 }
 $("btn-pet-activity-refresh").addEventListener("click", loadPetActivity);
 
+/* ---------------- Semantic RAG memory inspector ---------------- */
+let ragFilter = "all";
+let ragMeta = { backend: "hash", embed_model: "", dim: 0, counts: { all: 0, conversation: 0, fact: 0, place: 0 } };
+
+function ragBackendText(backend, model, dim) {
+  if (backend === "ollama") return `${t("rag_ollama")}: ${model || "?"} (${dim || "?"}d)`;
+  return `${t("rag_local_hash")} (${dim || "?"}d)`;
+}
+
+function renderRagMemory(entries) {
+  const box = $("rag-list");
+  const metaEl = $("rag-meta");
+  if (!box) return;
+  const c = ragMeta.counts || {};
+  if (metaEl) {
+    metaEl.textContent = `${t("rag_backend_label")}: ${ragBackendText(ragMeta.backend, ragMeta.embed_model, ragMeta.dim)} · ${c.all || 0} ${t("rag_records_label")} · 💬 ${c.conversation || 0} · 📝 ${c.fact || 0} · 📍 ${c.place || 0}`;
+  }
+  const list = entries || [];
+  box.innerHTML = "";
+  if (!list.length) {
+    const p = document.createElement("p");
+    p.className = "hint";
+    p.textContent = t("rag_empty");
+    box.appendChild(p);
+    return;
+  }
+  for (const e of list) {
+    const div = document.createElement("div");
+    div.className = "diary-item";
+    const when = document.createElement("span");
+    when.className = "diary-when";
+    when.textContent = e.time || new Date((e.ts || 0) * 1000).toLocaleString();
+    const badge = document.createElement("span");
+    badge.className = "rag-kind " + (e.kind || "conversation");
+    badge.textContent = t("rag_kind_" + (e.kind || "conversation")) || e.kind;
+    const body = document.createElement("span");
+    let prefix = "";
+    if (e.kind === "conversation") prefix = e.speaker === "cozmo" ? "🤖 " : "🧑 ";
+    else if (e.kind === "place") prefix = e.speaker ? `(${e.speaker}) ` : "";
+    body.textContent = prefix + (e.text || "");
+    div.append(when, badge, body);
+    if (e.score !== undefined && e.score !== null) {
+      const sc = document.createElement("span");
+      sc.className = "rag-score";
+      sc.textContent = Number(e.score).toFixed(2);
+      div.appendChild(sc);
+    }
+    box.appendChild(div);
+  }
+}
+
+async function loadRagMemory() {
+  const q = ($("rag-search")?.value || "").trim();
+  const kind = ragFilter === "all" ? "" : ragFilter;
+  let url = "/api/rag?limit=150";
+  if (kind) url += `&kind=${encodeURIComponent(kind)}`;
+  if (q) url += `&q=${encodeURIComponent(q)}`;
+  try {
+    const resp = await fetch(url);
+    const data = await resp.json();
+    ragMeta = {
+      backend: data.backend || "hash",
+      embed_model: data.embed_model || "",
+      dim: data.dim || 0,
+      counts: data.counts || { all: 0, conversation: 0, fact: 0, place: 0 },
+    };
+    renderRagMemory(data.entries || []);
+  } catch (e) { /* RAG inspector is best-effort */ }
+}
+document.querySelectorAll(".rag-filter").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    ragFilter = btn.dataset.ragKind || "all";
+    document.querySelectorAll(".rag-filter").forEach((b) => b.classList.toggle("active", b === btn));
+    loadRagMemory();
+  });
+});
+let ragSearchTimer = null;
+$("rag-search").addEventListener("input", () => {
+  clearTimeout(ragSearchTimer);
+  ragSearchTimer = setTimeout(loadRagMemory, 350);
+});
+$("btn-rag-refresh").addEventListener("click", loadRagMemory);
+
 /* ---------------- STT ---------------- */
 function updateTalkHint() {
   const hint = $("talk-hint");
@@ -1805,6 +1902,7 @@ const WZ = {
       ["🔋 Batería", "Voltaje y porcentaje en vivo más gráfica cada 30 s: verás que la cámara gasta como el doble que estar quieto. El LLM no gasta su batería: corre en tu PC."],
       ["🧱 Cubos", "Buscar, acercarse, empujar, levantar, rutinas y Quick Tap con el cubo. La etiqueta dice si lo vio hace poco o lo lleva en pinzas."],
       ["🐾 Actividad de la mascota", "Historial en vivo de lo que Cozmo ve y hace solo: narraciones, búsquedas, rutinas, paseos… y el indicador 🕵️ si está buscando un objeto o persona."],
+      ["🧠 Memoria RAG", "Aquí ves qué información ha captado Cozmo para el RAG: charlas (tú y él), datos que le pediste recordar («recuerda que ...») y lugares donde vio objetos o personas. Filtra por tipo o busca semánticamente; el backend indica si usa Ollama (bge-m3/nomic-embed-text) o el hash local sin descargas."],
       ["📸 Fotos de Cozmo", "Todo lo que captura queda aquí en miniatura: fotos 📸, escaneos y descubrimientos. Clic en una para verla en grande."],
       ["📖 Diario y memoria", "Cozmo recuerda conversaciones, personas, lugares donde vio objetos y datos que le pidas («recuerda que ...»). Pregúntale «¿qué sabes de mí?». Borrar memoria limpia todo."],
       ["🧹 Log y ajustes", "El log muestra los mensajes de esta sesión (✕ solo limpia la vista). En ⚙️ Ajustes de Conversación están voz, modelo IA, personalidad y el botón para repetir este asistente; arriba tienes Conectar, batería e idioma."],
@@ -1917,6 +2015,7 @@ const WZ = {
       ["🔋 Battery", "Live voltage and percentage plus a chart every 30 s: you'll see the camera drain about twice the idle. The LLM doesn't drain his battery: it runs on your PC."],
       ["🧱 Cubes", "Find, approach, push, pick up, routines and Quick Tap with the cube. The label tells if he saw it recently or is carrying it."],
       ["🐾 Pet activity", "Live history of what Cozmo sees and does on his own: narrations, searches, routines, walks… and the 🕵️ badge when he's searching for an object or person."],
+      ["🧠 RAG memory", "See what information Cozmo has captured for the RAG: chats (you and him), facts you asked him to remember (\"remember that ...\") and places where he saw objects or people. Filter by type or search semantically; the backend badge shows whether it uses Ollama (bge-m3/nomic-embed-text) or the local hash with no downloads."],
       ["📸 Cozmo's photos", "Everything he captures lands here as thumbnails: 📸 photos, scans and discoveries. Click one to see it full-size."],
       ["📖 Diary & memory", "Cozmo remembers conversations, people, places where he saw objects and anything you ask him to keep (\"remember that ...\"). Ask \"what do you know about me?\". Clear memory wipes it all."],
       ["🧹 Log & settings", "The log shows this session's messages (✕ only clears the view). In ⚙️ Conversation settings you'll find voice, AI model, personality and the replay-wizard button; on top: Connect, battery and language."],
@@ -2284,8 +2383,8 @@ function renderWizardStep() {
     body.innerHTML = `<h3>${title}</h3><p>${text}</p>`;
     const selectors = [
       ".camera-card", "#card-movement", ".chat-card", "#card-emotions",
-      ".battery-card", ".cube-card", "#card-pet-activity", ".photo-card",
-      ".diary-card", ".log-card",
+      ".battery-card", ".cube-card", "#card-pet-activity", "#card-rag-memory",
+      ".photo-card", ".diary-card", ".log-card",
     ];
     const target = document.querySelector(selectors[wzStep - WZ_SETUP_STEPS]);
     if (target) {
@@ -2382,6 +2481,8 @@ loadDiary();
 setInterval(loadDiary, 30000);
 loadPetActivity();
 setInterval(loadPetActivity, 30000);
+loadRagMemory();
+setInterval(loadRagMemory, 30000);
 connectWS();
 const wzParams = new URLSearchParams(location.search);
 if (!wzParams.has("nowizard") && (wzParams.has("setup") || !localStorage.getItem("cozmo_setup_done"))) {

@@ -45,6 +45,7 @@ from .emotions import (
     emotion_list,
     profanity_severity,
 )
+from .embeddings import Embedder
 from .face import expression_list
 from .faces import FaceRegistry, slugify_face_id
 from .llm import OllamaClient
@@ -552,7 +553,8 @@ class Hub:
             self.settings.get("llm_model") or config.ollama_model,
             self.settings.get("personality") or config.personality,
         )
-        self.memory = Memory(config.data_dir / "companion.db")
+        self.embedder = Embedder(config.ollama_url)
+        self.memory = Memory(config.data_dir / "companion.db", embedder=self.embedder)
         self._pet_scene_cache: dict = {}
         self._pet_scene_lock = threading.Lock()
         self._pet_voice_active = False
@@ -1489,20 +1491,31 @@ class Hub:
             lines.append("Recent things the user said: " + " | ".join(recent[-5:]))
         if query:
             try:
-                hits = self.memory.search(query, limit=5, person_id=person_id)
+                sem_hits = self.memory.semantic_search(
+                    query, limit=5, person_id=person_id
+                )
             except Exception:  # noqa: BLE001
-                hits = []
-            hits = [
-                h for h in hits
-                if _normalize(h.get("text") or "") != _normalize(query)
-            ]
-            if hits:
+                sem_hits = []
+            try:
+                lex_hits = self.memory.search(query, limit=5, person_id=person_id)
+            except Exception:  # noqa: BLE001
+                lex_hits = []
+            merged = []
+            seen_texts = set()
+            q_norm = _normalize(query)
+            for h in list(sem_hits) + list(lex_hits):
+                text = str(h.get("text") or "")
+                norm = _normalize(text)
+                if not norm or norm == q_norm or norm in seen_texts:
+                    continue
+                seen_texts.add(norm)
+                merged.append(f"[{h.get('kind') or 'memory'}] {self._shorten(text, 120)}")
+                if len(merged) >= 6:
+                    break
+            if merged:
                 lines.append(
-                    "Relevant past memories retrieved for this message: "
-                    + " | ".join(
-                        f"[{h.get('kind')}] {self._shorten(h.get('text') or '', 120)}"
-                        for h in hits
-                    )
+                    "Relevant past memories retrieved for this message "
+                    "(semantic + lexical): " + " | ".join(merged)
                 )
         try:
             places = self.memory.places(limit=8)
@@ -4737,7 +4750,7 @@ class Hub:
         except Exception:  # noqa: BLE001
             known_places = []
         scene: Dict[str, object] = {
-            "ts": now if jpeg else float(cached.get("ts", 0.0) or 0.0),
+            "ts": time.time() if jpeg else float(cached.get("ts", 0.0) or 0.0),
             "camera": bool(jpeg),
             "objects": objects,
             "faces": int(faces_info.get("faces", 0) or 0),
@@ -5178,6 +5191,22 @@ def create_app(config: Config) -> FastAPI:
     async def pet_activity():
         """What the autonomous pet has seen and done recently."""
         return {"entries": hub.memory.activity(60), "places": hub.memory.places(20)}
+
+    @app.get("/api/rag")
+    async def rag_memory(limit: int = 120, kind: str = "", q: str = ""):
+        """Inspect what Cozmo's semantic RAG memory has captured."""
+        lim = max(1, min(int(limit or 100), 300))
+        entries = hub.memory.rag_entries(
+            limit=lim, kind=kind or None, query=q or None
+        )
+        info = hub.embedder.info()
+        return {
+            "entries": entries,
+            "counts": hub.memory.rag_counts(),
+            "backend": info.get("backend"),
+            "embed_model": info.get("model"),
+            "dim": info.get("dim"),
+        }
 
     @app.websocket("/ws")
     async def websocket_endpoint(ws: WebSocket) -> None:

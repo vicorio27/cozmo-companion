@@ -15,6 +15,8 @@ import unicodedata
 from pathlib import Path
 from typing import List, Optional, Union
 
+from .embeddings import Embedder, cosine, from_blob, to_blob
+
 log = logging.getLogger("companion.memory")
 
 SCHEMA = """
@@ -58,6 +60,20 @@ CREATE TABLE IF NOT EXISTS facts (
     text TEXT NOT NULL,
     lang TEXT
 );
+CREATE TABLE IF NOT EXISTS rag_memories (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts          REAL NOT NULL,
+    kind        TEXT NOT NULL,
+    speaker     TEXT,
+    person_id   TEXT,
+    text        TEXT NOT NULL,
+    embedding   BLOB,
+    embed_model TEXT,
+    dim         INTEGER,
+    source_key  TEXT UNIQUE
+);
+CREATE INDEX IF NOT EXISTS idx_rag_kind ON rag_memories(kind);
+CREATE INDEX IF NOT EXISTS idx_rag_ts ON rag_memories(ts);
 """
 
 # Kinds stored in the table.
@@ -96,11 +112,12 @@ def clean_topic(topic: Optional[str]) -> Optional[str]:
 class Memory:
     """Thread-safe SQLite store for interactions."""
 
-    def __init__(self, db_path: Union[str, Path]) -> None:
+    def __init__(self, db_path: Union[str, Path], embedder: Optional[Embedder] = None) -> None:
         self._path = Path(db_path)
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(str(self._path), check_same_thread=False)
         self._lock = threading.Lock()
+        self._embedder = embedder or Embedder(ollama_url="")
         with self._lock:
             self._conn.executescript(SCHEMA)
             # Migration: per-person tagging for databases created before v1.3.2.
@@ -113,11 +130,21 @@ class Memory:
                     "ALTER TABLE interactions ADD COLUMN person_id TEXT"
                 )
                 self._conn.commit()
+        self._backfill_rag_if_needed()
         log.info("Memory database at %s", self._path)
 
     @property
     def path(self) -> Path:
         return self._path
+
+    @property
+    def embedder_info(self) -> dict:
+        info = dict(self._embedder.info())
+        try:
+            info["count"] = self.rag_count()
+        except Exception:  # noqa: BLE001
+            info["count"] = 0
+        return info
 
     # ------------------------------------------------------------------
     # Write
@@ -135,16 +162,24 @@ class Memory:
         text = (text or "").strip()[:MAX_TEXT_LEN]
         if not text:
             return
+        ts = time.time()
         try:
             with self._lock:
                 self._conn.execute(
                     "INSERT INTO interactions (ts, kind, text, lang, emotion, person_id) "
                     "VALUES (?, ?, ?, ?, ?, ?)",
-                    (time.time(), kind, text, lang, emotion, person_id),
+                    (ts, kind, text, lang, emotion, person_id),
                 )
                 self._conn.commit()
         except sqlite3.Error as e:
             log.warning("Could not store interaction: %s", e)
+            return
+        if kind in (KIND_USER, KIND_COZMO):
+            self._index_rag(
+                "conversation", text,
+                speaker="user" if kind == KIND_USER else "cozmo",
+                person_id=person_id, ts=ts,
+            )
 
     # ------------------------------------------------------------------
     # Read
@@ -402,6 +437,233 @@ class Memory:
             log.warning("Could not delete person: %s", e)
 
     # ------------------------------------------------------------------
+    # Semantic RAG memory (vector index over conversations, facts, places)
+    # ------------------------------------------------------------------
+
+    def _index_rag(
+        self,
+        kind: str,
+        text: str,
+        speaker: Optional[str] = None,
+        person_id: Optional[str] = None,
+        source_key: Optional[str] = None,
+        ts: Optional[float] = None,
+    ) -> None:
+        """Embed ``text`` and store it in the RAG memory table."""
+        text = (text or "").strip()[:MAX_TEXT_LEN]
+        if not text:
+            return
+        try:
+            vec = self._embedder.embed(text)
+            model = self._embedder.info().get("model")
+            dim = len(vec) if hasattr(vec, "__len__") else 0
+            blob = to_blob(vec)
+        except Exception as e:  # noqa: BLE001
+            log.debug("RAG embedding failed: %s", e)
+            blob, model, dim = b"", None, 0
+        now = float(ts or time.time())
+        try:
+            with self._lock:
+                if source_key:
+                    self._conn.execute(
+                        "INSERT INTO rag_memories (ts, kind, speaker, person_id, text, "
+                        "embedding, embed_model, dim, source_key) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                        "ON CONFLICT(source_key) DO UPDATE SET ts = excluded.ts, "
+                        "kind = excluded.kind, speaker = excluded.speaker, "
+                        "person_id = excluded.person_id, text = excluded.text, "
+                        "embedding = excluded.embedding, embed_model = excluded.embed_model, "
+                        "dim = excluded.dim",
+                        (now, kind, speaker, person_id, text, blob, model, dim, source_key),
+                    )
+                else:
+                    self._conn.execute(
+                        "INSERT INTO rag_memories (ts, kind, speaker, person_id, text, "
+                        "embedding, embed_model, dim, source_key) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+                        (now, kind, speaker, person_id, text, blob, model, dim),
+                    )
+                # Keep the conversational history bounded; places are upserted.
+                self._conn.execute(
+                    "DELETE FROM rag_memories WHERE kind != 'place' AND id NOT IN "
+                    "(SELECT id FROM rag_memories WHERE kind != 'place' "
+                    "ORDER BY id DESC LIMIT 3000)"
+                )
+                self._conn.commit()
+        except sqlite3.Error as e:
+            log.warning("Could not index RAG memory: %s", e)
+
+    def _backfill_rag_if_needed(self) -> None:
+        """Index an existing pre-RAG database once on first startup."""
+        try:
+            with self._lock:
+                count = int(
+                    self._conn.execute("SELECT COUNT(*) FROM rag_memories").fetchone()[0]
+                )
+                if count > 0:
+                    return
+                rows = self._conn.execute(
+                    "SELECT ts, kind, text, person_id FROM interactions "
+                    "WHERE kind IN (?, ?) ORDER BY ts DESC LIMIT 150",
+                    (KIND_USER, KIND_COZMO),
+                ).fetchall()
+                facts = self._conn.execute(
+                    "SELECT ts, text FROM facts ORDER BY id DESC LIMIT 50"
+                ).fetchall()
+                places = self._conn.execute(
+                    "SELECT ts, kind, name, direction FROM places"
+                ).fetchall()
+        except sqlite3.Error:
+            return
+        if not rows and not facts and not places:
+            return
+        try:
+            neural = self._embedder.probe()
+        except Exception:  # noqa: BLE001
+            neural = False
+        limit = 40 if neural else 150
+        for ts, kind, text, pid in reversed(rows[:limit]):
+            self._index_rag(
+                "conversation", text,
+                speaker="user" if kind == KIND_USER else "cozmo",
+                person_id=pid, ts=ts,
+            )
+        for ts, text in reversed(facts):
+            self._index_rag("fact", text, speaker="user", ts=ts)
+        for ts, pkind, name, direction in places:
+            text = f"{name} {direction or ''}".strip()
+            self._index_rag(
+                "place", text, speaker=pkind,
+                source_key=f"place:{pkind}:{name.lower()}", ts=ts,
+            )
+
+    def semantic_search(
+        self,
+        query: str,
+        limit: int = 5,
+        person_id: Optional[str] = None,
+        min_score: float = 0.04,
+    ) -> List[dict]:
+        """Vector cosine search over RAG memories (conversations/facts/places)."""
+        query = (query or "").strip()
+        if not query:
+            return []
+        try:
+            qvec = self._embedder.embed(query)
+        except Exception as e:  # noqa: BLE001
+            log.debug("Query embedding failed: %s", e)
+            return []
+        if not qvec:
+            return []
+        try:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT id, ts, kind, speaker, person_id, text, embedding, dim "
+                    "FROM rag_memories ORDER BY ts DESC LIMIT 1500"
+                ).fetchall()
+        except sqlite3.Error as e:
+            log.warning("Could not read RAG memories: %s", e)
+            return []
+        q_fold = self._fold(query)
+        now = time.time()
+        scored = []
+        for row in rows:
+            rid, ts, kind, speaker, pid, text, blob, dim = row
+            if person_id and pid and pid != person_id:
+                continue
+            if self._fold(text) == q_fold:
+                continue
+            vec = from_blob(blob, dim)
+            score = cosine(qvec, vec)
+            # If the embeddings came from a different model/dimension, fall
+            # back to a light lexical overlap so retrieval never goes silent.
+            if score <= 0.0:
+                q_tokens = set(self._search_tokens(query))
+                if q_tokens:
+                    words = set(self._search_tokens(text))
+                    score = 0.5 * len(q_tokens & words) / max(1, len(q_tokens))
+            if score < min_score:
+                continue
+            recency = max(0.0, 1.0 - (now - float(ts or 0.0)) / (90 * 86400)) * 0.05
+            scored.append({
+                "id": rid, "ts": ts, "kind": kind, "speaker": speaker,
+                "person_id": pid, "text": text, "score": round(score + recency, 3),
+            })
+        scored.sort(key=lambda r: r["score"], reverse=True)
+        return scored[:limit]
+
+    def rag_entries(
+        self,
+        limit: int = 120,
+        kind: Optional[str] = None,
+        query: Optional[str] = None,
+    ) -> List[dict]:
+        """RAG memory rows for the UI (optionally filtered or semantically searched)."""
+        if query and query.strip():
+            hits = self.semantic_search(query, limit=limit, min_score=0.03)
+            if kind:
+                hits = [h for h in hits if h.get("kind") == kind]
+            return [
+                {
+                    "id": h.get("id"), "ts": h["ts"],
+                    "time": time.strftime("%Y-%m-%d %H:%M", time.localtime(h["ts"] or 0)),
+                    "kind": h["kind"], "speaker": h.get("speaker"),
+                    "person_id": h.get("person_id"), "text": h["text"],
+                    "score": h.get("score"),
+                }
+                for h in hits
+            ]
+        try:
+            with self._lock:
+                if kind:
+                    rows = self._conn.execute(
+                        "SELECT id, ts, kind, speaker, person_id, text, embed_model, dim "
+                        "FROM rag_memories WHERE kind = ? ORDER BY ts DESC LIMIT ?",
+                        (kind, limit),
+                    ).fetchall()
+                else:
+                    rows = self._conn.execute(
+                        "SELECT id, ts, kind, speaker, person_id, text, embed_model, dim "
+                        "FROM rag_memories ORDER BY ts DESC LIMIT ?",
+                        (limit,),
+                    ).fetchall()
+        except sqlite3.Error as e:
+            log.warning("Could not list RAG memories: %s", e)
+            return []
+        return [
+            {
+                "id": r[0], "ts": r[1],
+                "time": time.strftime("%Y-%m-%d %H:%M", time.localtime(r[1] or 0)),
+                "kind": r[2], "speaker": r[3], "person_id": r[4], "text": r[5],
+                "embed_model": r[6], "dim": r[7],
+            }
+            for r in rows
+        ]
+
+    def rag_counts(self) -> dict:
+        counts = {"all": 0, "conversation": 0, "fact": 0, "place": 0}
+        try:
+            with self._lock:
+                for kind, n in self._conn.execute(
+                    "SELECT kind, COUNT(*) FROM rag_memories GROUP BY kind"
+                ).fetchall():
+                    if kind in counts:
+                        counts[kind] = int(n)
+                    counts["all"] += int(n)
+        except sqlite3.Error:
+            pass
+        return counts
+
+    def rag_count(self) -> int:
+        try:
+            with self._lock:
+                return int(
+                    self._conn.execute("SELECT COUNT(*) FROM rag_memories").fetchone()[0]
+                )
+        except sqlite3.Error:
+            return 0
+
+    # ------------------------------------------------------------------
     # Places memory (where objects / people were last seen)
     # ------------------------------------------------------------------
 
@@ -432,6 +694,7 @@ class Memory:
         if not kind or not name:
             return
         try:
+            ts = time.time()
             with self._lock:
                 self._conn.execute(
                     "INSERT INTO places (kind, name, direction, x, y, angle_deg, ts) "
@@ -439,11 +702,17 @@ class Memory:
                     "ON CONFLICT(kind, name) DO UPDATE SET "
                     "direction = excluded.direction, x = excluded.x, y = excluded.y, "
                     "angle_deg = excluded.angle_deg, ts = excluded.ts",
-                    (kind, name, direction, x, y, angle_deg, time.time()),
+                    (kind, name, direction, x, y, angle_deg, ts),
                 )
                 self._conn.commit()
         except sqlite3.Error as e:
             log.warning("Could not remember place: %s", e)
+            return
+        text = f"{kind}: {name} {direction or ''}".strip()
+        self._index_rag(
+            "place", text, speaker=kind,
+            source_key=f"place:{kind}:{name.lower()}", ts=ts,
+        )
 
     def last_place(self, kind: str, name: str) -> Optional[dict]:
         try:
@@ -527,10 +796,15 @@ class Memory:
                     (ts, text, lang),
                 )
                 self._conn.commit()
+                rowid = cur.lastrowid
         except sqlite3.Error as e:
             log.warning("Could not store fact: %s", e)
             return None
-        return {"id": cur.lastrowid, "ts": ts, "text": text, "lang": lang}
+        self._index_rag(
+            "fact", text, speaker="user",
+            source_key=f"fact:{rowid}", ts=ts,
+        )
+        return {"id": rowid, "ts": ts, "text": text, "lang": lang}
 
     def facts(self, limit: int = 30) -> List[dict]:
         """Newest-first explicitly remembered facts."""
@@ -563,6 +837,7 @@ class Memory:
             self._conn.execute("DELETE FROM places")
             self._conn.execute("DELETE FROM pet_activity")
             self._conn.execute("DELETE FROM facts")
+            self._conn.execute("DELETE FROM rag_memories")
             self._conn.commit()
 
     def close(self) -> None:

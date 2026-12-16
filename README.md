@@ -53,7 +53,7 @@ Tested against a physical Cozmo (firmware **DEV 2458**, serial 211834892):
 - **Offline voice commands** — Vosk + push-to-talk from the web. ES/EN parser: *"cozmo forward 2"*, *"dance"*, *"lights red"*, *"say hello"*. Anything that is not a command goes to the LLM.
 - **Emotional system** — 8 emotions (happy, sad, curious, excited, tired, bored, scared, **angry/indignant**) driving lights, eyes, animations and the LLM prompt. Gets bored if ignored and wakes up when you interact.
 - **Autonomous pet mode 🐾** (different from the *Hands-free* conversation mode) — when idle (>15 s), Cozmo acts on his own every 18–45 s (`COZMO_PET_MIN_SECS`/`COZMO_PET_MAX_SECS`) according to mood: explores, dances, asks for attention, rests. While active he also **watches with the camera**: when he sees you arrive he greets you (45 % of the time with a joke, personalized if he knows you), and about 1 in 4 actions is a **routine-breaker surprise** (joke, light party, compliment, or a full spin off-charger). If a cube was seen recently he may go play with it. While exploring he **narrates what he sees**: YOLO detects objects in the camera (chair, laptop, cup, dog…) and Cozmo comments on them out loud with direction and a funny remark, without repeating himself until the scene changes; he also narrates what he finds mid-walk. **Built-in conversation**: with a mic/Vosk, pet mode listens for "Cozmo…" without pressing Talk (`pet_voice` option). **Target search**: "find a cup", "find Alejo" — he roams and narrates until he finds it (`stop searching` cancels); when in doubt he uses **place memory** (remembers where he saw each object or person). **Routines**: sleeps at night, plays by day, rests more on the charger and heads back to his base on low battery (~22% / 3.68 V). Everything he sees and does lands in the **🐾 Pet activity** card (`/api/pet_activity`). Options live in the setup wizard's **Robot modes** step. He never interrupts an active user.
-- **Persistent memory 🧠** — SQLite stores every conversation, command and event in `data/companion.db`. Recent turns are injected as real chat messages, so **Cozmo remembers what you talked about**, even across sessions. Counter and clear button in the UI.
+- **Persistent memory + semantic RAG 🧠** — SQLite stores every conversation, command, event, fact (`remember that ...`) and place where objects/people were seen in `data/companion.db`. Besides recent turns and the person profile, **every message retrieves relevant memories** by vector similarity (semantic RAG) + lexical overlap and injects them into the LLM prompt. Embedding backend: if an embedding model is available in Ollama (`bge-m3`, `nomic-embed-text`, `multilingual-e5-small`…) or you set `COZMO_EMBED_MODEL`, it uses neural embeddings; otherwise it falls back to a **local 384-dim hash embedding with zero downloads** (words + character n-grams). The panel's **🧠 Cozmo's RAG memory** card lets you inspect everything captured (chats, facts, places), filter by kind and search semantically; counter and clear button in the UI. Endpoint: `GET /api/rag`.
 - **Voice customization 🎙️** — pick the PC TTS voice and a character preset (**Cozmo**, normal, robot, deep, chipmunk) with pitch/rate processing. Test button in the UI.
 - **Eye expressions 👁️** — 14 static faces (neutral, happy, angry, sad, sleepy, heart, wink, dizzy, surprised, confused, smug, scared, focused, excited). They persist across speech and animations.
 - **Battery care 🔋** — camera auto-off when nobody is watching, 30 fps animation stream disabled while idle, auto-disconnect after inactivity, low-battery protection, camera resolution selector and battery percentage.
@@ -83,7 +83,8 @@ Browser ←—WebSocket—→ FastAPI (Hub, asyncio)
 | `companion/server.py` | FastAPI + WebSocket hub; camera (5 fps) and status (2 s) loops; physical-event reactions; narration |
 | `companion/emotions.py` | Emotional state with `on_change` callback; ES/EN LLM prompt modifiers |
 | `companion/llm.py` | Ollama `/api/chat` client with real history + personalities |
-| `companion/memory.py` | SQLite interactions + chat history for the LLM |
+| `companion/memory.py` | SQLite: interactions, people, facts, places, activity and vectorial RAG memory |
+| `companion/embeddings.py` | Local embeddings for semantic RAG: Ollama (bge-m3/nomic-embed-text) or zero-download 384d hash |
 | `companion/pet_mode.py` | Autonomous mood-driven behavior thread |
 | `companion/perception.py` | Haar-cascade face detection + turn-to-center angle; on-demand YOLOv8 object detection (`cv2.dnn`, ONNX) |
 | `companion/faces.py` | Local LBPH face registry: enroll/recognize/forget people (`data/faces/`) |
@@ -302,7 +303,7 @@ More symptoms and fixes: [Troubleshooting](#-troubleshooting).
 
 ![Setup wizard](docs/images/wizard-en.png)
 
-**First visit opens a setup wizard** 🧙 (like a banking app): pick the **interface language** (🇪🇸/🇬🇧 — saved on the server and applied to Cozmo too), **voice, personality and narration**, choose the AI model (note: `pip install -r requirements.txt` does **not** download LLM models — Ollama is separate), make your **first connection**, test Cozmo, configure all the **robot modes** (push-to-talk / hands-free / keyword conversation, "Cozmo" wake word, pet mode with narration / jokes / cubes, search mode and game/cubes mode), test cube play, and finish with a **highlighted tour** of every card/button. Modes and defaults are saved on the PC (`data/settings.json`) and Cozmo starts with them on every launch; the browser only keeps language/model/pause as a fallback (`localStorage`). The wizard walks every module one by one (including a camera/faces/YOLO test and a tour of every card, now also Pet activity, Diary and Log) and pressing "Skip & use recommended profile" applies a complete profile in one go (acid personality, pet mode with all options, search/game enabled and the best installed local model, `lfm2-1.2b` if present). Replay it from ⚙️ settings in the Conversation card (or add `?setup=1` to the URL).
+**First visit opens a setup wizard** 🧙 (like a banking app): pick the **interface language** (🇪🇸/🇬🇧 — saved on the server and applied to Cozmo too), **voice, personality and narration**, choose the AI model (note: `pip install -r requirements.txt` does **not** download LLM models — Ollama is separate), make your **first connection**, test Cozmo, configure all the **robot modes** (push-to-talk / hands-free / keyword conversation, "Cozmo" wake word, pet mode with narration / jokes / cubes, search mode and game/cubes mode), test cube play, and finish with a **highlighted tour** of every card/button. Modes and defaults are saved on the PC (`data/settings.json`) and Cozmo starts with them on every launch; the browser only keeps language/model/pause as a fallback (`localStorage`). The wizard walks every module one by one (including a camera/faces/YOLO test and a tour of every card, now also Pet activity, RAG memory, Diary and Log) and pressing "Skip & use recommended profile" applies a complete profile in one go (acid personality, pet mode with all options, search/game enabled and the best installed local model, `lfm2-1.2b` if present). Replay it from ⚙️ settings in the Conversation card (or add `?setup=1` to the URL).
 
 Step by step:
 
@@ -358,6 +359,8 @@ Environment variables:
 | `COZMO_CUBE_NO_LIGHTS` | `0` | Cube play without lighting cubes: skip BLE wake/lights, find by pale unlit faces (`1` enables; also the 🔦 toggle in the cube card) |
 | `COZMO_TOUCH_THRESHOLD` | `3000` | Backpack touch sensitivity (`0` disables petting) |
 | `COZMO_SOCIAL_LLM` | `0` | Use the LLM for social-scan lines (slower, more varied) |
+| `COZMO_EMBED_MODEL` | auto | Ollama embedding model for semantic RAG (`bge-m3`, `nomic-embed-text`, `multilingual-e5-small`…). If unset, auto-detects an installed one; otherwise uses a local 384-dim hash with zero downloads (`off`/`hash` forces it) |
+| `COZMO_EMBED_URL` | `COZMO_OLLAMA_URL` | Ollama URL for embeddings (useful if served on another port) |
 
 ## 🎞️ Animation assets
 
@@ -501,7 +504,9 @@ cozmo-companion/
     ├── server.py
     ├── emotions.py
     ├── llm.py
+    ├── embeddings.py
     ├── memory.py
+    ├── settings.py
     ├── pet_mode.py
     ├── perception.py
     ├── recorder.py

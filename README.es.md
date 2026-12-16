@@ -50,7 +50,7 @@ Probado contra un Cozmo físico (firmware **DEV 2458**, serial 211834892):
 - **Comandos de voz offline** — Vosk + push-to-talk desde la web. Parser ES/EN: *"cozmo avanza 2"*, *"baila"*, *"luces rojas"*, *"di hola"*. Lo que no es comando va al LLM.
 - **Sistema emocional** — 8 emociones (feliz, triste, curioso, emocionado, cansado, aburrido, asustado, **indignado**) que cambian luces, ojos, animaciones y el prompt del LLM. Se aburre si lo ignoras y despierta cuando interactúas.
 - **Modo mascota autónomo 🐾** (distinto del modo de conversación *Libre*) — si está inactivo (>15 s), Cozmo actúa solo cada 18–45 s (`COZMO_PET_MIN_SECS`/`COZMO_PET_MAX_SECS`) según su ánimo: explora, baila, pide atención, descansa. Mientras está activo también **vigila con la cámara**: cuando te ve llegar te saluda (45 % de las veces con un chiste, personalizado si te conoce), y alrededor de 1 de cada 4 acciones es una **sorpresa rompe-rutina** (chiste, fiesta de luces, cumplido o giro completo fuera del cargador). Si vio un cubo hace poco, puede ir a jugar con él. Mientras explora **va narrando lo que ve**: YOLO detecta objetos en la cámara (silla, portátil, taza, perro…) y Cozmo los comenta en voz alta con dirección y comentario gracioso, sin repetirse hasta que cambia la escena; también narra lo que encuentra a mitad de un paseo. **Conversación integrada**: si hay micrófono/Vosk, en modo mascota escucha «Cozmo…» sin pulsar Hablar (opción `pet_voice`). **Búsqueda con objetivo**: «busca una taza», «busca a Alejo», «find a cup» — recorre y narra hasta encontrarlo (`para de buscar` lo cancela); si no está seguro, usa la **memoria de lugares** (recuerda dónde vio cada objeto o persona). **Rutinas**: duerme de noche, juega de día, descansa más en el cargador y vuelve a su base si la batería baja (~22 % / 3,68 V). Todo lo que ve y hace queda en la tarjeta **🐾 Actividad de la mascota** (`/api/pet_activity`). Las opciones se configuran en el paso **Modos del robot** del asistente. Nunca interrumpe a un usuario activo.
-- **Memoria persistente 🧠** — SQLite guarda cada conversación, comando y evento en `data/companion.db`. Los turnos recientes se inyectan como mensajes reales: **Cozmo recuerda de qué hablabais**, incluso entre sesiones. Contador y botón de borrado en la UI.
+- **Memoria persistente + RAG semántico 🧠** — SQLite guarda cada conversación, comando, evento, hecho (`recuerda que ...`) y lugar donde vio objetos/personas en `data/companion.db`. Además de los turnos recientes y el perfil de la persona, **en cada mensaje se recuperan recuerdos relevantes** por similitud vectorial (RAG semántico) + coincidencia léxica y se inyectan en el prompt del LLM. Backend de embeddings: si hay un modelo de embeddings en Ollama (`bge-m3`, `nomic-embed-text`, `multilingual-e5-small`…) o defines `COZMO_EMBED_MODEL`, usa embeddings neuronales; si no, cae a un **hash local de 384 dimensiones sin descargas** (palabras + n-gramas de caracteres). La tarjeta **🧠 Memoria RAG de Cozmo** del panel permite inspeccionar todo lo captado (charlas, datos, lugares), filtrar por tipo y buscar semánticamente; contador y botón de borrado en la UI. Endpoint: `GET /api/rag`.
 - **Personalización de voz 🎙️** — elige la voz TTS del PC y un preset de personaje (**Cozmo**, normal, robot, grave, ardilla) con procesado de tono/velocidad. Botón de prueba en la UI.
 - **Expresiones de ojos 👁️** — 14 caras estáticas (normal, feliz, enfadado, triste, sueño, corazón, guiño, mareado, sorprendido, confundido, presumido, asustado, concentrado, emocionado). Persisten al hablar y durante las animaciones.
 - **Cuidado de la batería 🔋** — cámara apagada si nadie mira, stream de animaciones apagado en reposo, desconexión automática por inactividad, protección de batería baja, resolución de cámara configurable y porcentaje de batería.
@@ -80,7 +80,8 @@ Navegador ←—WebSocket—→ FastAPI (Hub, asyncio)
 | `companion/server.py` | FastAPI + WebSocket hub; loops de cámara (5 fps) y estado (2 s); reacciones a eventos físicos; narración |
 | `companion/emotions.py` | Estado emocional con callback `on_change`; modificadores de prompt ES/EN |
 | `companion/llm.py` | Cliente Ollama `/api/chat` con historial real + personalidades |
-| `companion/memory.py` | SQLite: interacciones + historial de chat para el LLM |
+| `companion/memory.py` | SQLite: interacciones, personas, hechos, lugares, actividad y memoria RAG vectorial |
+| `companion/embeddings.py` | Embeddings locales para el RAG semántico: Ollama (bge-m3/nomic-embed-text) o hash 384d sin descargas |
 | `companion/pet_mode.py` | Hilo de comportamiento autónomo guiado por el ánimo |
 | `companion/perception.py` | Detección de caras con Haar cascades + ángulo para centrarse; detección de objetos YOLOv8 bajo demanda (`cv2.dnn`, ONNX) |
 | `companion/faces.py` | Registro facial local LBPH: aprender/reconocer/olvidar personas (`data/faces/`) |
@@ -299,7 +300,7 @@ Más síntomas y soluciones: [Troubleshooting](#-troubleshooting).
 
 ![Asistente de configuración](docs/images/wizard.png)
 
-**La primera visita abre un asistente de configuración** 🧙 (como la app de un banco): eliges el **idioma de la interfaz** (🇪🇸/🇬🇧 — se guarda en el servidor y también se aplica a Cozmo), **voz, personalidad y narración**, eliges el modelo de IA (ojo: `pip install -r requirements.txt` **no** descarga modelos LLM — Ollama va aparte), haces tu **primera conexión**, pruebas a Cozmo, configuras todos los **modos del robot** (conversación por botón / libre / por palabra clave, wake word «Cozmo», modo mascota con narración / chistes / cubos, modo búsqueda y modo juego/cubos), pruebas los cubos y terminas con un **tour resaltado** de cada tarjeta/botón. Los modos y defaults se guardan en el PC (`data/settings.json`) y Cozmo arranca con ellos en cada inicio; el navegador solo recuerda idioma/modelo/pausa como respaldo (`localStorage`). El asistente recorre todos los módulos uno a uno (incluida la prueba de cámara/caras/YOLO y el tour por todas las tarjetas, también Actividad de la mascota, Diario y Log) y, si pulsas «Omitir y usar perfil recomendado», aplica de golpe un perfil completo (personalidad ácida, modo mascota con todas sus opciones, búsqueda/juego activos y el mejor modelo local instalado, `lfm2-1.2b` si está). Puedes repetirlo desde ⚙️ Ajustes en la tarjeta de Conversación (o añade `?setup=1` a la URL).
+**La primera visita abre un asistente de configuración** 🧙 (como la app de un banco): eliges el **idioma de la interfaz** (🇪🇸/🇬🇧 — se guarda en el servidor y también se aplica a Cozmo), **voz, personalidad y narración**, eliges el modelo de IA (ojo: `pip install -r requirements.txt` **no** descarga modelos LLM — Ollama va aparte), haces tu **primera conexión**, pruebas a Cozmo, configuras todos los **modos del robot** (conversación por botón / libre / por palabra clave, wake word «Cozmo», modo mascota con narración / chistes / cubos, modo búsqueda y modo juego/cubos), pruebas los cubos y terminas con un **tour resaltado** de cada tarjeta/botón. Los modos y defaults se guardan en el PC (`data/settings.json`) y Cozmo arranca con ellos en cada inicio; el navegador solo recuerda idioma/modelo/pausa como respaldo (`localStorage`). El asistente recorre todos los módulos uno a uno (incluida la prueba de cámara/caras/YOLO y el tour por todas las tarjetas, también Actividad de la mascota, Memoria RAG, Diario y Log) y, si pulsas «Omitir y usar perfil recomendado», aplica de golpe un perfil completo (personalidad ácida, modo mascota con todas sus opciones, búsqueda/juego activos y el mejor modelo local instalado, `lfm2-1.2b` si está). Puedes repetirlo desde ⚙️ Ajustes en la tarjeta de Conversación (o añade `?setup=1` a la URL).
 
 Paso a paso:
 
@@ -355,6 +356,8 @@ Variables de entorno:
 | `COZMO_CUBE_NO_LIGHTS` | `0` | Juego con cubos sin encenderlos: salta el despertar BLE/luces y los busca por las caras claras apagadas (`1` lo activa; también el botón 🔦 de la tarjeta de cubos) |
 | `COZMO_TOUCH_THRESHOLD` | `3000` | Sensibilidad del sensor del lomo (`0` desactiva caricias) |
 | `COZMO_SOCIAL_LLM` | `0` | Usar el LLM para las frases sociales (más lento, más variedad) |
+| `COZMO_EMBED_MODEL` | auto | Modelo de embeddings de Ollama para el RAG semántico (`bge-m3`, `nomic-embed-text`, `multilingual-e5-small`…). Si no se define, detecta uno instalado; si no hay, usa hash local de 384d sin descargas (`off`/`hash` lo fuerza) |
+| `COZMO_EMBED_URL` | `COZMO_OLLAMA_URL` | URL de Ollama para embeddings (útil si van en otro puerto) |
 
 ## 🎞️ Recursos de animaciones
 
@@ -498,7 +501,9 @@ cozmo-companion/
     ├── server.py
     ├── emotions.py
     ├── llm.py
+    ├── embeddings.py
     ├── memory.py
+    ├── settings.py
     ├── pet_mode.py
     ├── perception.py
     ├── recorder.py
