@@ -282,12 +282,22 @@ class TestBestFriendServer(unittest.TestCase):
                 html = client.get("/").text
                 self.assertIn('id="btn-simple-mode"', html)
                 self.assertIn('id="btn-stop-speaking"', html)
+                self.assertIn('id="voice-overlay"', html)
+                self.assertIn('id="voice-wave"', html)
+                self.assertIn('id="voice-mic"', html)
+                self.assertIn('id="btn-voice-mode"', html)
                 js = client.get("/static/app.js").text
                 self.assertIn("simple-mode", js)
                 self.assertIn('action: "friend_checkin"', js)
                 self.assertIn('action: "stop_speaking"', js)
+                self.assertIn("function enterVoiceOverlay", js)
+                self.assertIn("function drawVoiceWave", js)
+                self.assertIn('$("btn-voice-mode").addEventListener("click", enterVoiceOverlay)', js)
+                self.assertIn("enterVoiceOverlay();\n    playTalkChime();", js)
                 css = client.get("/static/style.css").text
                 self.assertIn("body.simple-mode", css)
+                self.assertIn(".voice-overlay", css)
+                self.assertIn("@keyframes voiceOrbSpeak", css)
             finally:
                 hub._close_memories()
                 hub.pet.stop()

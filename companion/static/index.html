@@ -197,6 +197,7 @@
         </label>
       </div>
       <button class="btn btn-primary btn-talk-big" id="btn-talk" data-i18n="talk" style="display:none" data-help="talk">🎤 Hablar con Cozmo</button>
+      <button class="btn btn-small btn-ghost" id="btn-voice-mode" data-help="voice_mode">✨ <span data-i18n="voice_mode">Modo conversación</span></button>
       <p class="talk-hint" id="talk-hint">Modo Por botón: pulsa Hablar, espera la campanita y habla.</p>
       <div class="stt-bar" id="stt-bar" style="display:none">
         <span class="pulse"></span><span id="stt-partial">...</span>
@@ -407,6 +408,46 @@
   <div class="help-pop-kicker" data-i18n="help_label">❓ Ayuda</div>
   <div class="help-pop-title" id="help-pop-title"></div>
   <p class="help-pop-body" id="help-pop-body"></p>
+</div>
+
+<!-- MODO CONVERSACIÓN INMERSIVO -->
+<div class="voice-overlay" id="voice-overlay" aria-hidden="true" role="dialog" aria-label="Modo conversación con Cozmo">
+  <div class="voice-top">
+    <div class="voice-brand">
+      <span class="voice-brand-logo">🤖</span>
+      <div>
+        <div class="voice-brand-title">Cozmo</div>
+        <div class="voice-brand-sub" id="voice-personality">—</div>
+      </div>
+    </div>
+    <div class="voice-top-right">
+      <span class="voice-pill" id="voice-mode-pill">🎤</span>
+      <button class="btn btn-ghost voice-exit" id="voice-exit" data-i18n="voice_exit">✕ Volver al panel</button>
+    </div>
+  </div>
+  <div class="voice-stage">
+    <div class="voice-orb-wrap" id="voice-orb-wrap">
+      <div class="voice-ring ring-1"></div>
+      <div class="voice-ring ring-2"></div>
+      <div class="voice-ring ring-3"></div>
+      <div class="voice-orb" id="voice-orb">
+        <span class="voice-face" id="voice-face">🤖</span>
+      </div>
+    </div>
+    <div class="voice-state" id="voice-state">Toca el micrófono para hablar</div>
+    <div class="voice-wave-wrap">
+      <canvas id="voice-wave" height="110" aria-hidden="true"></canvas>
+    </div>
+    <div class="voice-stt" id="voice-stt"></div>
+    <div class="voice-captions" id="voice-captions"></div>
+  </div>
+  <div class="voice-controls">
+    <button class="btn voice-secondary" id="voice-stop-speaking" data-i18n="stop_speaking">⏹ Callar a Cozmo</button>
+    <button class="voice-mic-btn" id="voice-mic" aria-label="Hablar con Cozmo">
+      <span id="voice-mic-icon">🎤</span>
+    </button>
+    <div class="voice-hint" data-i18n="voice_hint">Modo conversación envolvente · Esc para salir</div>
+  </div>
 </div>
 <script src="/static/app.js"></script>
 </body>

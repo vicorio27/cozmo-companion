@@ -20,6 +20,14 @@ const I18N = {
     conv_mode_caption: "¿Cómo te escucha?", conv_pause_label: "⏱ Pausa en Libre",
     talk_listen_now: "🎤 Escuchar ahora", talk_stop: "⏹ Parar de escuchar", talk_wake_active: "🗣️ Wake «Cozmo» activo",
     stop_speaking: "⏹ Callar a Cozmo",
+    voice_mode: "Modo conversación", voice_exit: "✕ Volver al panel",
+    voice_hint: "Modo conversación envolvente · Esc para salir",
+    voice_state_idle: "Toca el micrófono para hablar",
+    voice_state_listening: "Te escucho…",
+    voice_state_speaking: "Cozmo está hablando…",
+    voice_state_thinking: "Pensando…",
+    voice_state_wake: "Di «Cozmo…» y habla",
+    voice_state_error: "No se pudo activar el micrófono",
     voice_label: "🔊 Voz del PC (así suena Cozmo)", personality_label: "🎭 Personalidad de Cozmo",
     talk_hint_idle: "🎤 Modo Por botón: pulsa 🎤 Hablar, espera la campanita 🔔 y habla. Una pulsación por turno.",
     talk_hint_listening: "🔴 Escuchando… habla ahora y haz una pausa al terminar la frase.",
@@ -115,6 +123,14 @@ const I18N = {
     conv_mode_caption: "How does he listen?", conv_pause_label: "⏱ Pause in Hands-free",
     talk_listen_now: "🎤 Listen now", talk_stop: "⏹ Stop listening", talk_wake_active: "🗣️ Wake \"Cozmo\" on",
     stop_speaking: "⏹ Shush Cozmo",
+    voice_mode: "Conversation mode", voice_exit: "✕ Back to panel",
+    voice_hint: "Immersive conversation mode · Esc to exit",
+    voice_state_idle: "Tap the mic to talk",
+    voice_state_listening: "I'm listening…",
+    voice_state_speaking: "Cozmo is speaking…",
+    voice_state_thinking: "Thinking…",
+    voice_state_wake: "Say \"Cozmo…\" and speak",
+    voice_state_error: "Couldn't enable the microphone",
     voice_label: "🔊 PC voice (how Cozmo sounds)", personality_label: "🎭 Cozmo's personality",
     talk_hint_idle: "🎤 Push-to-talk: press 🎤 Talk, wait for the chime 🔔 and speak. One press per turn.",
     talk_hint_listening: "🔴 Listening… speak now, then pause when your sentence ends.",
@@ -218,6 +234,7 @@ function applyI18n() {
   if (helpOpenBtn) renderHelpContent();
   updateTalkHint();
   applySimpleMode();
+  updateVoiceOverlay();
   $("btn-lang").textContent = lang === "es" ? "EN" : "ES";
   document.documentElement.lang = lang;
   renderEmotionButtons();
@@ -260,6 +277,7 @@ const HELP_TEXTS = {
     conv_pause: "Solo se usa en modo Libre: segundos que Cozmo espera tras terminar de hablar antes de volver a escuchar. En Por botón no hace nada (por eso se ve apagado).",
     talk: "El botón grande de voz. En Por botón: pulsa, espera la campanita y habla una frase; al hacer pausa, Cozmo responde. En Libre: pulsa para saltarte la pausa y escuchar ahora. Mientras Cozmo habla, el micrófono se ignora (excepto tu risa). Si le hablás/escribís en el otro idioma, te ofrece cambiar en ese idioma: respondé «sí» y cambia todo.",
     stop_speaking: "Calla a Cozmo al instante y cancela lo que quedaba por decir (útil con las noticias largas o si se enrolla).",
+    voice_mode: "Abre el modo conversación envolvente a pantalla completa (como una llamada): orbe animado, ondas de sonido cuando Cozmo habla, subtítulos en vivo y un botón grande de micrófono. Se abre solo al pulsar Hablar o el micrófono del móvil.",
     simple_mode: "Modo simple: deja el panel limpio con lo esencial (cámara, movimiento, conversación, emociones, Cozmo y tú, batería, fotos y diario) y oculta tarjetas técnicas (RAG, actividad, cubos, log) y chips avanzados. Púlsalo otra vez para ver todo.",
     wake: "Wake-word: escucha continua esperando que digas «Cozmo…». Mientras está activo, el botón Hablar está desactivado. Púlsalo otra vez para apagarlo.",
     chat_send: "Envía lo escrito en «Escribirle» como mensaje de chat normal: Cozmo lo responde por voz y con su personalidad. Sabe lo que tiene guardado de ti (nombre reconocido, tono, último tema, lugares que vio y lo que le pidas con «recuerda que ...»); pregúntale «¿qué sabes de mí?». También vale la tecla Enter.",
@@ -321,6 +339,7 @@ const HELP_TEXTS = {
     conv_pause: "Only used in Hands-free: seconds Cozmo waits after he finishes speaking before listening again. Does nothing in Push-to-talk (that is why it looks dimmed).",
     talk: "The big voice button. Push-to-talk: press, wait for the chime, speak one sentence; when you pause, Cozmo answers. Hands-free: press to skip the pause and listen now. While Cozmo speaks the mic is ignored (except your laughter). If you speak/write in the other language, he offers to switch in that language: say 'yes' and everything switches.",
     stop_speaking: "Silences Cozmo immediately and cancels anything still queued to be said (handy with long news briefings or when he rambles on).",
+    voice_mode: "Opens the immersive full-screen conversation mode (like a call): animated orb, sound waves when Cozmo speaks, live captions and a big mic button. It opens automatically when you press Talk or the phone microphone.",
     simple_mode: "Simple mode: keeps the panel clean with the essentials (camera, movement, conversation, emotions, Cozmo & you, battery, photos and diary) and hides technical cards (RAG, activity, cubes, log) and advanced chips. Tap again to show everything.",
     wake: "Wake-word: continuous listening that waits for you to say «Cozmo…». While on, the Talk button is disabled. Click again to turn it off.",
     chat_send: "Sends the «Type to Cozmo» text as a normal chat message: Cozmo answers by voice in his personality. He knows what he has saved about you (recognized name, tone, last topic, places he saw and anything you ask him to keep with «remember that ...»); ask him «what do you know about me?». Enter also works.",
@@ -488,6 +507,12 @@ let state = { connected: false, camera: false, stt_listening: false, stt_availab
 let cameraOn = false;
 let listening = false;
 let animRequested = false;
+let voiceOverlayOpen = false;
+let voicePendingReply = false;
+let voiceWaveRaf = null;
+let voiceWaveMode = "idle";
+let voiceMicErrorUntil = 0;
+let voiceLocalSpeakingUntil = 0;
 
 const EMOTION_EMOJIS = {
   happy: "😊", sad: "😢", curious: "🤔", excited: "🤩",
@@ -556,6 +581,7 @@ function onStatus(s) {
   const wasConnected = state.connected;
   const wasAnimLoaded = !!state.animations_loaded;
   state = { ...state, ...s };
+  if (s.speaking) voiceLocalSpeakingUntil = 0;
   // Effective connection = socket open AND fresh robot heartbeat.
   const robotOn = s.robot_link_ok !== undefined ? !!s.robot_link_ok : !!s.connected;
   state.robot_on = robotOn;
@@ -658,6 +684,7 @@ function onStatus(s) {
   $("btn-talk").style.display = s.stt_available ? "" : "none";
   const stopSpeakBtn = $("btn-stop-speaking");
   if (stopSpeakBtn) stopSpeakBtn.style.display = s.speaking ? "" : "none";
+  updateVoiceOverlay();
   const sttInfo = $("stt-lang-info");
   if (sttInfo) {
     sttInfo.textContent = !s.stt_available
@@ -1403,17 +1430,21 @@ function updateTalkHint() {
 
 function onSTT(msg) {
   const bar = $("stt-bar");
+  const voiceStt = $("voice-stt");
   if (msg.state === "listening") {
     listening = true;
     bar.style.display = "flex";
     $("stt-partial").textContent = msg.partial || t("listening");
+    if (voiceStt) voiceStt.textContent = msg.partial || "";
     $("btn-talk").classList.add("active");
   } else {
     listening = false;
     bar.style.display = "none";
+    if (voiceStt) voiceStt.textContent = "";
     $("btn-talk").classList.remove("active");
   }
   updateTalkHint();
+  updateVoiceOverlay();
 }
 
 /* ---------------- Chat ---------------- */
@@ -1424,12 +1455,206 @@ function addChat(role, text, via) {
   div.textContent = (via === "voice" ? "🎤 " : "") + text;
   box.appendChild(div);
   box.scrollTop = box.scrollHeight;
+  if (role === "user") voicePendingReply = true;
+  else if (role === "cozmo") {
+    voicePendingReply = false;
+    if (state.robot_on || state.sim_mode) {
+      voiceLocalSpeakingUntil = Date.now() + Math.min(12000, 1200 + String(text || "").length * 30);
+    }
+  }
+  renderVoiceCaptions();
+  updateVoiceOverlay();
   if (role === "cozmo" && typeof text === "string" && text.startsWith("⏰")) {
     try { playTalkChime(); } catch (e) { /* audio not ready */ }
     if (document.hidden && "Notification" in window && Notification.permission === "granted") {
       try { new Notification("Cozmo", { body: text }); } catch (e) { /* ignore */ }
     }
   }
+}
+
+/* ---------------- Immersive conversation mode ---------------- */
+function emotionCssColor(em) {
+  const c = em && em.color;
+  if (Array.isArray(c) && c.length >= 3) {
+    const [r, g, b] = c;
+    if (r > 240 && g > 240 && b > 240) return "#6cb8ff";
+    return `rgb(${r}, ${g}, ${b})`;
+  }
+  if (typeof c === "string" && c) return c;
+  return "#4da3ff";
+}
+
+function renderVoiceCaptions() {
+  const caps = $("voice-captions");
+  if (!caps) return;
+  const msgs = [...document.querySelectorAll("#chat-messages .msg")].slice(-4);
+  caps.innerHTML = "";
+  for (const m of msgs) {
+    const div = document.createElement("div");
+    const role = m.classList.contains("user") ? "user" : "cozmo";
+    div.className = "voice-cap " + role;
+    div.textContent = m.textContent;
+    caps.appendChild(div);
+  }
+  caps.scrollTop = caps.scrollHeight;
+}
+
+function updateVoiceOverlay() {
+  const ov = $("voice-overlay");
+  if (!ov) return;
+  const listeningNow = !!listening || !!phoneRecorder;
+  const speaking = !!state.speaking
+    || (Date.now() < voiceLocalSpeakingUntil && (state.robot_on || state.sim_mode));
+  const errorNow = Date.now() < voiceMicErrorUntil;
+  let mode = "idle";
+  if (errorNow) mode = "error";
+  else if (speaking) mode = "speaking";
+  else if (listeningNow) mode = "listening";
+  else if (voicePendingReply) mode = "thinking";
+  else if (state.wake_mode) mode = "wake";
+  ov.classList.toggle("listening", mode === "listening");
+  ov.classList.toggle("speaking", mode === "speaking");
+  ov.classList.toggle("thinking", mode === "thinking");
+  voiceWaveMode = mode === "error" ? "idle" : mode;
+  const stateEl = $("voice-state");
+  if (stateEl) {
+    if (mode === "error") stateEl.textContent = t("voice_state_error");
+    else if (mode === "speaking") stateEl.textContent = t("voice_state_speaking");
+    else if (mode === "listening") stateEl.textContent = t("voice_state_listening");
+    else if (mode === "thinking") stateEl.textContent = t("voice_state_thinking");
+    else if (mode === "wake") stateEl.textContent = t("voice_state_wake");
+    else stateEl.textContent = t("voice_state_idle");
+  }
+  const pers = $("voice-personality");
+  if (pers) pers.textContent = state.personality_display || "Cozmo";
+  const face = $("voice-face");
+  if (face) face.textContent = (state.emotion && state.emotion.emoji) || "🤖";
+  const orb = $("voice-orb");
+  if (orb) orb.style.setProperty("--orb-color", emotionCssColor(state.emotion));
+  const pill = $("voice-mode-pill");
+  if (pill) {
+    const m = state.wake_mode ? "wake" : (state.conv_mode || "button");
+    pill.textContent = m === "free" ? (lang === "es" ? "🆓 Manos libres" : "🆓 Hands-free")
+      : m === "keyword" ? (lang === "es" ? "🔑 Palabra clave" : "🔑 Keyword")
+      : m === "wake" ? (lang === "es" ? "🗣️ Wake «Cozmo»" : "🗣️ Wake \"Cozmo\"")
+      : (lang === "es" ? "🎤 Por botón" : "🎤 Push-to-talk");
+  }
+  const micIcon = $("voice-mic-icon");
+  if (micIcon) micIcon.textContent = listeningNow ? "⏹" : "🎤";
+  const micBtn = $("voice-mic");
+  if (micBtn) {
+    micBtn.classList.toggle("recording", !!phoneRecorder);
+    micBtn.title = listeningNow
+      ? (lang === "es" ? "Parar de escuchar" : "Stop listening")
+      : (lang === "es" ? "Hablar" : "Talk");
+  }
+  const stopBtn = $("voice-stop-speaking");
+  if (stopBtn) stopBtn.style.display = speaking ? "" : "none";
+  if (voiceOverlayOpen) drawVoiceWave(performance.now());
+}
+
+function drawVoiceWave(ts) {
+  const canvas = $("voice-wave");
+  if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 2 || rect.height < 2) return;
+  const dpr = window.devicePixelRatio || 1;
+  const cw = Math.max(1, Math.round(rect.width * dpr));
+  const ch = Math.max(1, Math.round(rect.height * dpr));
+  if (canvas.width !== cw || canvas.height !== ch) {
+    canvas.width = cw;
+    canvas.height = ch;
+  }
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const w = rect.width, h = rect.height;
+  ctx.clearRect(0, 0, w, h);
+  const mode = voiceWaveMode;
+  const t = ts / 1000;
+  const bars = 44;
+  const gap = Math.max(3, (w / bars) * 0.36);
+  const barW = Math.max(2, (w - gap * (bars - 1)) / bars);
+  const color = emotionCssColor(state.emotion);
+  const grad = ctx.createLinearGradient(0, 0, w, 0);
+  grad.addColorStop(0, "rgba(77, 163, 255, 0.28)");
+  grad.addColorStop(0.5, color);
+  grad.addColorStop(1, "rgba(255, 159, 67, 0.7)");
+  ctx.fillStyle = grad;
+  ctx.globalAlpha = 0.95;
+  for (let i = 0; i < bars; i++) {
+    const x = i * (barW + gap);
+    const center = Math.abs(i - (bars - 1) / 2) / ((bars - 1) / 2);
+    const env = 0.35 + 0.65 * Math.cos((center * Math.PI) / 2);
+    let amp;
+    if (mode === "speaking") {
+      amp = 0.3 + 0.62 * Math.pow(0.5 + 0.5 * Math.sin(t * 11 + i * 0.72), 2)
+        * (0.55 + 0.45 * Math.sin(t * 17.3 + i * 1.9));
+    } else if (mode === "listening") {
+      amp = 0.16 + 0.26 * (0.5 + 0.5 * Math.sin(t * 4.2 + i * 0.55));
+    } else if (mode === "thinking") {
+      amp = 0.12 + 0.15 * (0.5 + 0.5 * Math.sin(t * 6.5 + i * 0.6));
+    } else {
+      amp = 0.05 + 0.035 * (0.5 + 0.5 * Math.sin(t * 2.0 + i * 0.45));
+    }
+    const barH = Math.max(3, Math.min(h * 0.92, amp * env * h * 2.0));
+    const y = (h - barH) / 2;
+    const r = Math.min(barW / 2, 3);
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, barW, barH, r);
+    else ctx.rect(x, y, barW, barH);
+    ctx.fill();
+  }
+}
+
+function startVoiceWave() {
+  if (voiceWaveRaf) return;
+  const step = (ts) => {
+    if (!voiceOverlayOpen) { voiceWaveRaf = null; return; }
+    drawVoiceWave(ts);
+    voiceWaveRaf = requestAnimationFrame(step);
+  };
+  voiceWaveRaf = requestAnimationFrame(step);
+}
+
+function stopVoiceWave() {
+  if (voiceWaveRaf) cancelAnimationFrame(voiceWaveRaf);
+  voiceWaveRaf = null;
+}
+
+function enterVoiceOverlay() {
+  const ov = $("voice-overlay");
+  if (!ov) return;
+  if (voiceOverlayOpen) { updateVoiceOverlay(); return; }
+  voiceOverlayOpen = true;
+  voiceMicErrorUntil = 0;
+  closeHelp();
+  ov.classList.add("active");
+  ov.setAttribute("aria-hidden", "false");
+  document.body.classList.add("voice-mode-open");
+  renderVoiceCaptions();
+  updateVoiceOverlay();
+  startVoiceWave();
+  drawVoiceWave(performance.now());
+}
+
+function exitVoiceOverlay() {
+  const ov = $("voice-overlay");
+  if (!ov) return;
+  if (phoneRecorder) {
+    try { phoneRecorder.stop(); } catch (e) { /* ignore */ }
+  } else if (listening) {
+    listening = false;
+    send({ action: "stt", enabled: false });
+    $("stt-bar").style.display = "none";
+    $("btn-talk").classList.remove("active");
+    updateTalkHint();
+  }
+  voiceOverlayOpen = false;
+  ov.classList.remove("active", "listening", "speaking", "thinking");
+  ov.setAttribute("aria-hidden", "true");
+  document.body.classList.remove("voice-mode-open");
+  stopVoiceWave();
 }
 
 /* ---------------- Log ---------------- */
@@ -1870,12 +2095,32 @@ function toggleListen() {
     return;
   }
   listening = !listening;
-  if (listening) playTalkChime();
+  if (listening) {
+    enterVoiceOverlay();
+    playTalkChime();
+  }
   send({ action: "stt", enabled: listening });
+  updateTalkHint();
+  updateVoiceOverlay();
 }
 $("btn-talk").addEventListener("click", toggleListen);
-$("btn-stop-speaking").addEventListener("click", () =>
-  send({ action: "stop_speaking" }));
+$("btn-voice-mode").addEventListener("click", enterVoiceOverlay);
+$("voice-exit").addEventListener("click", exitVoiceOverlay);
+$("voice-mic").addEventListener("click", toggleListen);
+$("voice-stop-speaking").addEventListener("click", () => {
+  voiceLocalSpeakingUntil = 0;
+  send({ action: "stop_speaking" });
+});
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && voiceOverlayOpen) {
+    ev.preventDefault();
+    exitVoiceOverlay();
+  }
+});
+$("btn-stop-speaking").addEventListener("click", () => {
+  voiceLocalSpeakingUntil = 0;
+  send({ action: "stop_speaking" });
+});
 $("btn-simple-mode").addEventListener("click", () => {
   uiSimple = !uiSimple;
   localStorage.setItem("cozmo_simple_mode", uiSimple ? "1" : "0");
@@ -1895,6 +2140,7 @@ function setTalkRecordingUI(recording) {
   }
   listening = recording;
   updateTalkHint();
+  updateVoiceOverlay();
 }
 
 async function sendPhoneAudio() {
@@ -1930,10 +2176,14 @@ async function sendPhoneAudio() {
 }
 
 async function startBrowserMic() {
+  enterVoiceOverlay();
   try {
     phoneStream = await navigator.mediaDevices.getUserMedia({ audio: true });
   } catch (e) {
     log(t("phone_mic_error"), "error");
+    voiceMicErrorUntil = Date.now() + 3000;
+    updateVoiceOverlay();
+    setTimeout(updateVoiceOverlay, 3100);
     return;
   }
   phoneChunks = [];
@@ -2101,7 +2351,7 @@ const WZ = {
     tour: [
       ["📷 Cámara y caras", "Aquí ves en vivo lo que Cozmo ve. Botones: cámara, foto 📸 (con click), grabar ⏺️, caras en vivo 👤 y 🎓 aprender tu cara. La franja 🟢/🔴 de abajo confirma que el latido WiFi está vivo."],
       ["🕹️ Movimiento", "Cruceta o WASD/flechas para conducir (mantén pulsado), sliders de brazo y cabeza (posición real), 993 animaciones, ojos, luces traseras, bailar/explorar y 🐾 Mascota autónoma (distinto del modo de conversación Libre)."],
-      ["💬 Conversación", "Bloques separados, una cosa cada uno: 🎤 Hablar (arriba eliges ¿Cómo te escucha? — Por botón, Libre sin tocar nada o Por palabra con «cambio» — y el botón grande hace lo que dice), ✍️ Escribirle, ⌨️ Órdenes con sus chips (incluye modo mascota, juego y búsqueda), y ⚙️ voz/IA/personalidad plegado. Mientras Cozmo habla el micrófono se ignora — excepto tu risa, que responde al terminar riéndose y bailando."],
+      ["💬 Conversación", "Bloques separados, una cosa cada uno: 🎤 Hablar (arriba eliges ¿Cómo te escucha? — Por botón, Libre sin tocar nada o Por palabra con «cambio» — y el botón grande hace lo que dice; al hablar se abre el modo conversación inmersivo a pantalla completa con ondas de sonido), ✍️ Escribirle, ⌨️ Órdenes con sus chips (incluye modo mascota, juego y búsqueda), y ⚙️ voz/IA/personalidad plegado. Mientras Cozmo habla el micrófono se ignora — excepto tu risa, que responde al terminar riéndose y bailando."],
       ["😊 Emociones", "El ánimo actual de Cozmo (define luces, ojos y tono). La barra es su aburrimiento si nadie le hace caso. Toca una cara para obligarlo a ponerse así… 😠 incluido."],
       ["🤝 Cozmo y tú", "Vuestra amistad en cifras: días juntos, charlas, cosas que recuerda, lugares, último tema y recordatorios pendientes. Con los botones 📰 Noticias IT y ⏰ Recordatorios lo tienes a un clic; para crear uno dile «recuérdame ...» o usa el chip ⏰. Si estás triste o agobiado, Cozmo deja las burlas y te apoya."],
       ["🔋 Batería", "Voltaje y porcentaje en vivo más gráfica cada 30 s: verás que la cámara gasta como el doble que estar quieto. El LLM no gasta su batería: corre en tu PC."],
@@ -2215,7 +2465,7 @@ const WZ = {
     tour: [
       ["📷 Camera & faces", "Live view of what Cozmo sees. Buttons: camera, photo 📸 (with click), record ⏺️, live faces 👤 and 🎓 learn your face. The strip below confirms the WiFi heartbeat is alive."],
       ["🕹️ Movement", "D-pad or WASD/arrows to drive (hold), real lift/head sliders, 993 animations, eyes, backpack lights, dance/look and 🐾 autonomous Pet (different from the Hands-free conversation mode)."],
-      ["💬 Conversation", "Separate blocks, one job each: 🎤 Talk (pick How does he listen? up top — Push-to-talk, Hands-free no-touch or Keyword with 'over' — and the big button says what it will do), ✍️ Type, ⌨️ Commands with their chips (including pet, game and search modes), and ⚙️ voice/AI/personality folded away. While Cozmo speaks the mic is ignored — except your laughter, which he answers by laughing and dancing right after."],
+      ["💬 Conversation", "Separate blocks, one job each: 🎤 Talk (pick How does he listen? up top — Push-to-talk, Hands-free no-touch or Keyword with 'over' — and the big button says what it will do; talking automatically opens the immersive full-screen conversation mode with sound waves), ✍️ Type, ⌨️ Commands with their chips (including pet, game and search modes), and ⚙️ voice/AI/personality folded away. While Cozmo speaks the mic is ignored — except your laughter, which he answers by laughing and dancing right after."],
       ["😊 Emotions", "Cozmo's current mood (drives lights, eyes and tone). The bar is his boredom when nobody pays attention. Tap a face to force that mood… 😠 included."],
       ["🤝 Cozmo & you", "Your friendship in numbers: days together, chats, things he remembers, places, last topic and pending reminders. The 📰 IT news and ⏰ Reminders buttons put both one click away; to create a reminder say \"remind me ...\" or use the ⏰ chip. If you're sad or stressed, Cozmo drops the teasing and supports you."],
       ["🔋 Battery", "Live voltage and percentage plus a chart every 30 s: you'll see the camera drain about twice the idle. The LLM doesn't drain his battery: it runs on your PC."],
