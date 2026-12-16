@@ -19,6 +19,7 @@ const I18N = {
     sec_talk_title: "🎤 Hablar (voz)", sec_write_title: "✍️ Escribirle", sec_cmd_title: "⌨️ Órdenes",
     conv_mode_caption: "¿Cómo te escucha?", conv_pause_label: "⏱ Pausa en Libre",
     talk_listen_now: "🎤 Escuchar ahora", talk_stop: "⏹ Parar de escuchar", talk_wake_active: "🗣️ Wake «Cozmo» activo",
+    stop_speaking: "⏹ Callar a Cozmo",
     voice_label: "🔊 Voz del PC (así suena Cozmo)", personality_label: "🎭 Personalidad de Cozmo",
     talk_hint_idle: "🎤 Modo Por botón: pulsa 🎤 Hablar, espera la campanita 🔔 y habla. Una pulsación por turno.",
     talk_hint_listening: "🔴 Escuchando… habla ahora y haz una pausa al terminar la frase.",
@@ -113,6 +114,7 @@ const I18N = {
     sec_talk_title: "🎤 Talk (voice)", sec_write_title: "✍️ Type to Cozmo", sec_cmd_title: "⌨️ Commands",
     conv_mode_caption: "How does he listen?", conv_pause_label: "⏱ Pause in Hands-free",
     talk_listen_now: "🎤 Listen now", talk_stop: "⏹ Stop listening", talk_wake_active: "🗣️ Wake \"Cozmo\" on",
+    stop_speaking: "⏹ Shush Cozmo",
     voice_label: "🔊 PC voice (how Cozmo sounds)", personality_label: "🎭 Cozmo's personality",
     talk_hint_idle: "🎤 Push-to-talk: press 🎤 Talk, wait for the chime 🔔 and speak. One press per turn.",
     talk_hint_listening: "🔴 Listening… speak now, then pause when your sentence ends.",
@@ -193,7 +195,18 @@ const I18N = {
   },
 };
 let lang = localStorage.getItem("cozmo_lang") || "es";
+let uiSimple = true;
 const t = (k) => (I18N[lang] && I18N[lang][k]) || k;
+
+function applySimpleMode() {
+  document.body.classList.toggle("simple-mode", uiSimple);
+  const btn = $("btn-simple-mode");
+  if (btn) {
+    btn.textContent = uiSimple
+      ? (lang === "es" ? "⚙️ Ver todo" : "⚙️ Show all")
+      : (lang === "es" ? "✨ Modo simple" : "✨ Simple mode");
+  }
+}
 
 function applyI18n() {
   document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
@@ -204,6 +217,7 @@ function applyI18n() {
   document.querySelectorAll(".btn-help").forEach((b) => { b.title = t("help_label"); b.setAttribute("aria-label", t("help_label")); });
   if (helpOpenBtn) renderHelpContent();
   updateTalkHint();
+  applySimpleMode();
   $("btn-lang").textContent = lang === "es" ? "EN" : "ES";
   document.documentElement.lang = lang;
   renderEmotionButtons();
@@ -245,6 +259,8 @@ const HELP_TEXTS = {
     conv_mode: "Aquí eliges cómo te escucha: Por botón = pulsas Hablar en cada turno (control total). Libre = no tocas nada: Cozmo escucha solo tras su pausa, con un pitido. Por palabra clave = hablas de corrido y terminas cada turno con «cambio»: Cozmo sabe que es su turno y responde; sin «cambio» sigue escuchando. Di «salir» para volver al botón.",
     conv_pause: "Solo se usa en modo Libre: segundos que Cozmo espera tras terminar de hablar antes de volver a escuchar. En Por botón no hace nada (por eso se ve apagado).",
     talk: "El botón grande de voz. En Por botón: pulsa, espera la campanita y habla una frase; al hacer pausa, Cozmo responde. En Libre: pulsa para saltarte la pausa y escuchar ahora. Mientras Cozmo habla, el micrófono se ignora (excepto tu risa). Si le hablás/escribís en el otro idioma, te ofrece cambiar en ese idioma: respondé «sí» y cambia todo.",
+    stop_speaking: "Calla a Cozmo al instante y cancela lo que quedaba por decir (útil con las noticias largas o si se enrolla).",
+    simple_mode: "Modo simple: deja el panel limpio con lo esencial (cámara, movimiento, conversación, emociones, Cozmo y tú, batería, fotos y diario) y oculta tarjetas técnicas (RAG, actividad, cubos, log) y chips avanzados. Púlsalo otra vez para ver todo.",
     wake: "Wake-word: escucha continua esperando que digas «Cozmo…». Mientras está activo, el botón Hablar está desactivado. Púlsalo otra vez para apagarlo.",
     chat_send: "Envía lo escrito en «Escribirle» como mensaje de chat normal: Cozmo lo responde por voz y con su personalidad. Sabe lo que tiene guardado de ti (nombre reconocido, tono, último tema, lugares que vio y lo que le pidas con «recuerda que ...»); pregúntale «¿qué sabes de mí?». También vale la tecla Enter.",
     cmd_send: "Ejecuta lo escrito en «Órdenes» como orden directa (avanzar, bailar, buscar caras…). No pasa por el LLM.",
@@ -304,6 +320,8 @@ const HELP_TEXTS = {
     conv_mode: "Choose how he listens: Push-to-talk = you press Talk every turn (full control). Hands-free = touch nothing: Cozmo listens on his own after his pause, with a beep. Keyword = talk in flow and end each turn with 'over': Cozmo knows it's his turn and replies; without 'over' he keeps listening. Say 'exit' to go back to the button.",
     conv_pause: "Only used in Hands-free: seconds Cozmo waits after he finishes speaking before listening again. Does nothing in Push-to-talk (that is why it looks dimmed).",
     talk: "The big voice button. Push-to-talk: press, wait for the chime, speak one sentence; when you pause, Cozmo answers. Hands-free: press to skip the pause and listen now. While Cozmo speaks the mic is ignored (except your laughter). If you speak/write in the other language, he offers to switch in that language: say 'yes' and everything switches.",
+    stop_speaking: "Silences Cozmo immediately and cancels anything still queued to be said (handy with long news briefings or when he rambles on).",
+    simple_mode: "Simple mode: keeps the panel clean with the essentials (camera, movement, conversation, emotions, Cozmo & you, battery, photos and diary) and hides technical cards (RAG, activity, cubes, log) and advanced chips. Tap again to show everything.",
     wake: "Wake-word: continuous listening that waits for you to say «Cozmo…». While on, the Talk button is disabled. Click again to turn it off.",
     chat_send: "Sends the «Type to Cozmo» text as a normal chat message: Cozmo answers by voice in his personality. He knows what he has saved about you (recognized name, tone, last topic, places he saw and anything you ask him to keep with «remember that ...»); ask him «what do you know about me?». Enter also works.",
     cmd_send: "Runs the «Commands» text as a direct order (forward, dance, find faces…). It bypasses the LLM.",
@@ -335,8 +353,8 @@ const HELP_TEXTS = {
   },
 };
 const HELP_TITLES = {
-  es: { dpad: "Cruceta de conducción", emotions: "Emociones", lights: "Luces traseras", cmd_chips: "Chips de comandos", conv_mode: "Modo de conversación", known_faces: "Caras conocidas", insult_dict: "Palabras que Cozmo reconoce", pose_goto: "Ir a una pose (📍/➡/🏠)" },
-  en: { dpad: "Drive D-pad", emotions: "Emotions", lights: "Backpack lights", cmd_chips: "Command chips", conv_mode: "Conversation mode", known_faces: "Known faces", insult_dict: "Words Cozmo recognizes", pose_goto: "Go to pose (📍/➡/🏠)" },
+  es: { dpad: "Cruceta de conducción", emotions: "Emociones", lights: "Luces traseras", cmd_chips: "Chips de comandos", conv_mode: "Modo de conversación", known_faces: "Caras conocidas", insult_dict: "Palabras que Cozmo reconoce", pose_goto: "Ir a una pose (📍/➡/🏠)", simple_mode: "Modo simple", stop_speaking: "Callar a Cozmo" },
+  en: { dpad: "Drive D-pad", emotions: "Emotions", lights: "Backpack lights", cmd_chips: "Command chips", conv_mode: "Conversation mode", known_faces: "Known faces", insult_dict: "Words Cozmo recognizes", pose_goto: "Go to pose (📍/➡/🏠)", simple_mode: "Simple mode", stop_speaking: "Shush Cozmo" },
 };
 let helpOpenBtn = null;
 let helpOpenEl = null;
@@ -495,6 +513,7 @@ function connectWS() {
     send({ action: "get_status" });
     send({ action: "voices" });
     send({ action: "models" });
+    send({ action: "friend_checkin" });
   };
   ws.onclose = () => {
     log("WebSocket cerrado, reintentando...", "warn");
@@ -637,6 +656,8 @@ function onStatus(s) {
   // STT button
   listening = !!s.stt_listening;
   $("btn-talk").style.display = s.stt_available ? "" : "none";
+  const stopSpeakBtn = $("btn-stop-speaking");
+  if (stopSpeakBtn) stopSpeakBtn.style.display = s.speaking ? "" : "none";
   const sttInfo = $("stt-lang-info");
   if (sttInfo) {
     sttInfo.textContent = !s.stt_available
@@ -1403,6 +1424,12 @@ function addChat(role, text, via) {
   div.textContent = (via === "voice" ? "🎤 " : "") + text;
   box.appendChild(div);
   box.scrollTop = box.scrollHeight;
+  if (role === "cozmo" && typeof text === "string" && text.startsWith("⏰")) {
+    try { playTalkChime(); } catch (e) { /* audio not ready */ }
+    if (document.hidden && "Notification" in window && Notification.permission === "granted") {
+      try { new Notification("Cozmo", { body: text }); } catch (e) { /* ignore */ }
+    }
+  }
 }
 
 /* ---------------- Log ---------------- */
@@ -1781,13 +1808,14 @@ function renderCommandChips() {
   if (!box) return;
   box.innerHTML = "";
   for (const group of CMD_GROUPS) {
+    const isSimple = group.group.en === "Friend & news";
     const label = document.createElement("div");
-    label.className = "cmd-group";
+    label.className = "cmd-group" + (isSimple ? " cmd-group-simple" : "");
     label.textContent = group.group[lang] || group.group.en;
     box.appendChild(label);
     for (const item of group.items) {
       const chip = document.createElement("button");
-      chip.className = "cmd-chip";
+      chip.className = "cmd-chip" + (isSimple ? " cmd-chip-simple" : "");
       chip.textContent = item.label[lang] || item.label.en;
       chip.addEventListener("click", () => {
         const input = $("cmd-input");
@@ -1846,6 +1874,13 @@ function toggleListen() {
   send({ action: "stt", enabled: listening });
 }
 $("btn-talk").addEventListener("click", toggleListen);
+$("btn-stop-speaking").addEventListener("click", () =>
+  send({ action: "stop_speaking" }));
+$("btn-simple-mode").addEventListener("click", () => {
+  uiSimple = !uiSimple;
+  localStorage.setItem("cozmo_simple_mode", uiSimple ? "1" : "0");
+  applySimpleMode();
+});
 
 /* Browser microphone (phone/touch): record -> decode/resample to 16 kHz PCM in-browser -> server Vosk */
 let phoneRecorder = null;
@@ -2215,10 +2250,12 @@ function closeWizard(markDone = true) {
   $("wizard").style.display = "none";
   $("wizard-panel").classList.remove("tour-mode");
   if (markDone) localStorage.setItem("cozmo_setup_done", "1");
+  applySimpleMode();
 }
 
 function openWizard(step = 0) {
   wzStep = step;
+  document.body.classList.remove("simple-mode");
   $("wizard").style.display = "flex";
   renderWizardStep();
 }
@@ -2647,6 +2684,11 @@ $("wizard-skip").addEventListener("click", useRecommendedProfileAndClose);
 $("wz-lang-select").addEventListener("change", (e) => setWizardLanguage(e.target.value));
 
 /* ---------------- Init ---------------- */
+const uiParams = new URLSearchParams(location.search);
+if (uiParams.has("simple")) {
+  localStorage.setItem("cozmo_simple_mode", uiParams.get("simple") === "0" ? "0" : "1");
+}
+uiSimple = localStorage.getItem("cozmo_simple_mode") !== "0";
 applyI18n();
 decorateHelp();
 loadPhotos();

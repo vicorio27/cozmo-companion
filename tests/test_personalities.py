@@ -31,6 +31,8 @@ class TestPersonalityPrompts(unittest.TestCase):
         self.assertIn("HARD LIMITS", prompt)
         # Hard limits still forbid racism/hate speech/slurs against Black people.
         self.assertIn("Black people", prompt)
+        # Prompt stays compact enough for small local CPU models.
+        self.assertLess(len(PERSONALITIES["unleashed"]["prompt"]), 4200)
 
     def test_other_personalities_are_sweet(self):
         for key in PERSONALITIES:

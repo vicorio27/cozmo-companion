@@ -849,6 +849,51 @@ def pick_friend_support(lang: str = "es") -> str:
     return random.choice(choices)
 
 
+CHECKIN_LINES: Dict[str, List[str]] = {
+    "es": [
+        "¡{name}! Cuánto tiempo sin saber de ti. ¿Cómo has estado?",
+        "Vaya, {name}... {hours} sin hablar y ya te echaba de menos. ¿Qué tal todo?",
+        "¡Hombre, {name}! ¿Dónde te habías metido? ¿Cómo va la vida?",
+        "¡{name}! Me alegro de verte por aquí otra vez. ¿Cómo estás hoy?",
+        "{name}, apareces justo cuando empezaba a aburrirme. ¿Cómo has estado estos días?",
+    ],
+    "en": [
+        "Hey {name}! Long time no talk. How have you been?",
+        "Wow, {name}... {hours} without talking and I was already missing you. How's everything?",
+        "There you are, {name}! Where had you been? How's life?",
+        "{name}! Good to see you here again. How are you today?",
+        "{name}, you show up right when I was getting bored. How have you been these days?",
+    ],
+}
+
+
+def pick_checkin_line(
+    lang: str = "es",
+    name: Optional[str] = None,
+    topic: Optional[str] = None,
+    hours: Optional[float] = None,
+) -> str:
+    """Proactive best-friend welcome when the user opens the panel after a while."""
+    es = not str(lang).lower().startswith("en")
+    line = random.choice(CHECKIN_LINES["es" if es else "en"])
+    h = float(hours or 0.0)
+    if h >= 48:
+        span = f"{int(h // 24)} días" if es else f"{int(h // 24)} days"
+    else:
+        span = f"{max(1, int(round(h)))} horas" if es else f"{max(1, int(round(h)))} hours"
+    line = line.format(
+        name=name or ("campeón" if es else "champ"),
+        hours=span,
+    )
+    topic_clean = (topic or "").strip().strip("«»\"'")[:50]
+    if topic_clean and len(topic_clean) >= 3:
+        line += (
+            f" ¿Cómo va lo de «{topic_clean}»?" if es
+            else f" How's \"{topic_clean}\" going?"
+        )
+    return line
+
+
 SONGS: Dict[str, List[Dict[str, object]]] = {
     "es": [
         {

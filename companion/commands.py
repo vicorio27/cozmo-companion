@@ -220,6 +220,7 @@ class Command:
             "stop_search": {"es": "cancelar la búsqueda", "en": "cancel the search"},
             "know_me": {"es": "contar lo que sabe de ti", "en": "tell you what he knows about you"},
             "remember_fact": {"es": f"recordar «{self.text}»", "en": f"remember \"{self.text}\""},
+            "forget_fact": {"es": f"olvidar «{self.text}»", "en": f"forget \"{self.text}\""},
             "remind_me": {"es": f"recordarme «{self.text}»", "en": f"remind you to \"{self.text}\""},
             "list_reminders": {"es": "listar recordatorios pendientes", "en": "list pending reminders"},
             "it_news": {"es": "leer las noticias más importantes de IT", "en": "read the top IT news"},
@@ -391,6 +392,18 @@ def parse(text: str) -> Optional[Command]:
         "my reminders", "what do you have to remind me",
     )):
         return Command("list_reminders", raw=raw)
+
+    # Forget a specific remembered fact: "olvida que ...", "forget that ...".
+    for trigger in (
+        "olvida que ", "olvídate de que ", "olvidate de que ",
+        "olvídate de ", "olvidate de ", "olvida lo de ",
+        "olvida el recuerdo ", "olvida mi ", "forget that ",
+        "forget about ", "forget my ", "forget the ",
+    ):
+        if text.startswith(trigger):
+            payload = text[len(trigger):].strip()
+            if payload:
+                return Command("forget_fact", text=payload, raw=raw)
 
     # Explicit long-term memory: "recuerda que ...", "remember that ...".
     for trigger in (

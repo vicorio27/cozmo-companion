@@ -23,6 +23,7 @@
     </div>
     <div class="status-pill" id="battery-pill" title="Batería">🔋 <span id="battery">—</span></div>
     <button class="btn btn-primary" id="btn-connect" data-help="connect">Conectar</button>
+    <button class="btn btn-ghost" id="btn-simple-mode" data-help="simple_mode">⚙️ Ver todo</button>
     <a class="btn btn-ghost dev-link" id="btn-dev-page" href="/dev" title="Opciones de desarrollador: gemelo lógico / hardware">🧪 <span data-i18n="dev_tab">Desarrollo</span></a>
     <button class="btn btn-ghost" id="btn-lang" data-help="lang">EN</button>
   </div>
@@ -200,6 +201,7 @@
       <div class="stt-bar" id="stt-bar" style="display:none">
         <span class="pulse"></span><span id="stt-partial">...</span>
       </div>
+      <button class="btn btn-small btn-ghost" id="btn-stop-speaking" style="display:none" data-i18n="stop_speaking" data-help="stop_speaking">⏹ Callar a Cozmo</button>
       <button class="btn btn-small btn-ghost" id="btn-wake" style="display:none" data-i18n-title="wake_title" title="Wake-word: di «Cozmo»..." data-help="wake">🗣️ <span data-i18n="wake_label">Wake «Cozmo»</span></button>
       <button class="btn btn-small btn-ghost" id="btn-insult-dict" data-i18n="insult_dict_btn" data-help="insult_dict">🤬 Palabras que reconoce</button>
     </div>

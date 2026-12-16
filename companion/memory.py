@@ -1016,13 +1016,32 @@ class Memory:
     # Explicit long-term facts ("recuerda que ...")
     # ------------------------------------------------------------------
 
+    @classmethod
+    def _fact_key(cls, text: str) -> str:
+        return re.sub(r"[^a-z0-9]+", " ", cls._fold(text)).strip()
+
     def add_fact(self, text: str, lang: Optional[str] = None) -> Optional[dict]:
         text = (text or "").strip()[:300]
         if not text:
             return None
         ts = time.time()
+        key = self._fact_key(text)
         try:
             with self._lock:
+                rows = self._conn.execute(
+                    "SELECT id, text, lang FROM facts"
+                ).fetchall()
+                for rid, existing_text, existing_lang in rows:
+                    if key and self._fact_key(existing_text) == key:
+                        # Same fact (case/accent/punctuation-insensitive): refresh it.
+                        self._conn.execute(
+                            "UPDATE facts SET ts = ? WHERE id = ?", (ts, rid)
+                        )
+                        self._conn.commit()
+                        return {
+                            "id": rid, "ts": ts, "text": existing_text,
+                            "lang": existing_lang or lang,
+                        }
                 cur = self._conn.execute(
                     "INSERT INTO facts (ts, text, lang) VALUES (?, ?, ?)",
                     (ts, text, lang),
@@ -1037,6 +1056,40 @@ class Memory:
             source_key=f"fact:{rowid}", ts=ts,
         )
         return {"id": rowid, "ts": ts, "text": text, "lang": lang}
+
+    def forget_fact(self, query: str) -> Optional[str]:
+        """Delete a remembered fact (and its RAG entry) matching ``query``."""
+        key = self._fact_key(query or "")
+        if not key:
+            return None
+        try:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT id, text FROM facts ORDER BY id DESC"
+                ).fetchall()
+                target = None
+                for rid, text in rows:
+                    if self._fact_key(text) == key:
+                        target = (rid, text)
+                        break
+                if target is None:
+                    for rid, text in rows:
+                        fkey = self._fact_key(text)
+                        if key in fkey or fkey in key:
+                            target = (rid, text)
+                            break
+                if target is None:
+                    return None
+                rid, text = target
+                self._conn.execute("DELETE FROM facts WHERE id = ?", (rid,))
+                self._conn.execute(
+                    "DELETE FROM rag_memories WHERE source_key = ?", (f"fact:{rid}",)
+                )
+                self._conn.commit()
+                return text
+        except sqlite3.Error as e:
+            log.warning("Could not forget fact: %s", e)
+            return None
 
     def facts(self, limit: int = 30) -> List[dict]:
         """Newest-first explicitly remembered facts."""

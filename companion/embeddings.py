@@ -318,7 +318,7 @@ class Embedder:
             pass
 
     def _embed_ollama(self, text: str, model: str):
-        payload = json.dumps({"model": model, "input": text}).encode("utf-8")
+        payload = json.dumps({"model": model, "input": text, "keep_alive": "30m"}).encode("utf-8")
         req = urllib.request.Request(
             self.ollama_url + "/api/embed",
             data=payload,
@@ -335,7 +335,7 @@ class Embedder:
             if e.code != 404:
                 raise
         # Older Ollama builds expose /api/embeddings with a single prompt.
-        payload = json.dumps({"model": model, "prompt": text}).encode("utf-8")
+        payload = json.dumps({"model": model, "prompt": text, "keep_alive": "30m"}).encode("utf-8")
         req = urllib.request.Request(
             self.ollama_url + "/api/embeddings",
             data=payload,
@@ -390,7 +390,7 @@ class Embedder:
                 for start in range(0, len(texts), max(1, batch_size)):
                     chunk = texts[start:start + max(1, batch_size)]
                     payload = json.dumps({
-                        "model": self._ollama_model, "input": chunk,
+                        "model": self._ollama_model, "input": chunk, "keep_alive": "30m",
                     }).encode("utf-8")
                     req = urllib.request.Request(
                         self.ollama_url + "/api/embed",

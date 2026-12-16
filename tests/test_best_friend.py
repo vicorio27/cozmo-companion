@@ -10,7 +10,13 @@ from companion.config import Config
 from companion.llm import OllamaClient
 from companion.memory import Memory
 from companion.server import create_app
-from companion.social import FRIEND_SUPPORT_LINES, is_user_down, pick_friend_support
+from companion.social import (
+    CHECKIN_LINES,
+    FRIEND_SUPPORT_LINES,
+    is_user_down,
+    pick_checkin_line,
+    pick_friend_support,
+)
 
 
 class TestReminderParsing(unittest.TestCase):
@@ -43,6 +49,8 @@ class TestReminderParsing(unittest.TestCase):
         self.assertEqual(parse("what reminders do i have").action, "list_reminders")
         # Old memory trigger must still work.
         self.assertEqual(parse("recuerda que me gusta el café").action, "remember_fact")
+        self.assertEqual(parse("olvida que me gusta el café").action, "forget_fact")
+        self.assertEqual(parse("forget that I like coffee").action, "forget_fact")
 
 
 class TestFriendSupportDetection(unittest.TestCase):
@@ -62,6 +70,13 @@ class TestFriendSupportDetection(unittest.TestCase):
                 self.assertFalse(is_user_down(text))
         for lang in ("es", "en"):
             self.assertIn(pick_friend_support(lang), FRIEND_SUPPORT_LINES[lang])
+            self.assertTrue(pick_checkin_line(lang))
+        line = pick_checkin_line("es", name="Alejo", topic="el examen", hours=5)
+        self.assertIn("Alejo", line)
+        self.assertIn("examen", line)
+        for tmpl in CHECKIN_LINES["es"]:
+            self.assertNotIn("{", tmpl.format(name="X", hours="5 horas"))
+        self.assertEqual(len(CHECKIN_LINES["es"]), len(CHECKIN_LINES["en"]))
 
     def test_llm_prompt_has_friend_rules(self):
         for personality in ("unleashed", "default"):
@@ -81,15 +96,26 @@ class TestFriendshipMemory(unittest.TestCase):
                 mem.add("user", "hola")
                 mem.add("cozmo", "hola humano")
                 mem.add_fact("me gusta el café")
+                # Duplicate fact (case/accent/punctuation-insensitive) is not stored twice.
+                mem.add_fact("Me gusta el cafe.")
+                self.assertEqual(len(mem.facts()), 1)
+                mem.add_fact("mi color favorito es azul")
                 mem.remember_place("object", "cup", direction="left")
                 stats = mem.relationship_stats()
                 self.assertEqual(stats["days_together"], 1)
                 self.assertEqual(stats["user_messages"], 1)
                 self.assertEqual(stats["cozmo_messages"], 1)
-                self.assertEqual(stats["facts"], 1)
+                self.assertEqual(stats["facts"], 2)
                 self.assertEqual(stats["places"], 1)
                 self.assertEqual(stats["pending_reminders"], 0)
                 self.assertIsNotNone(stats["hours_since_last"])
+
+                # Forget a fact by exact text or substring; RAG entry removed too.
+                self.assertEqual(mem.forget_fact("me gusta el cafe"), "me gusta el café")
+                self.assertEqual(mem.forget_fact("color favorito"), "mi color favorito es azul")
+                self.assertEqual(mem.facts(), [])
+                self.assertEqual(mem.rag_counts()["fact"], 0)
+                self.assertIsNone(mem.forget_fact("no existe"))
 
                 due = time.time() - 5
                 rem = mem.add_reminder("llamar a mamá", due, lang="es")
@@ -194,6 +220,74 @@ class TestBestFriendServer(unittest.TestCase):
                 answer = hub._memory_answer()
                 self.assertIn("Llevamos 1 día", answer)
                 self.assertIn("hemos hablado", answer)
+            finally:
+                hub._close_memories()
+                hub.pet.stop()
+                hub.robot.shutdown()
+
+    def test_forget_fact_and_friend_checkin_and_stop_speaking(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hub = create_app(self._config(Path(tmp))).state.hub
+            try:
+                # Forget a fact via typed chat.
+                hub.memory.add_fact("me gusta el café")
+                asyncio.run(hub.handle_chat("olvida que me gusta el café", speak=False))
+                last = hub.memory.recent(5, kinds=("cozmo",))[-1]
+                self.assertIn("olvidado", last["text"])
+                self.assertEqual(hub.memory.facts(), [])
+
+                # Proactive check-in when the panel opens after >4 h.
+                hub.memory.add("user", "hola")
+                hub.memory.add("cozmo", "hola humano")
+                with hub.memory._lock:
+                    hub.memory._conn.execute(
+                        "UPDATE interactions SET ts = ts - ?", (5 * 3600,)
+                    )
+                    hub.memory._conn.commit()
+                before = len(hub.memory.recent(20, kinds=("cozmo",)))
+                asyncio.run(hub._maybe_friend_checkin())
+                self.assertEqual(hub.emotions.get(), "happy")
+                after = hub.memory.recent(20, kinds=("cozmo",))
+                self.assertEqual(len(after), before + 1)
+                self.assertTrue(any(
+                    any(ln.format(name="campeón", hours="") and ln.split("{")[0] in e["text"]
+                        for ln in CHECKIN_LINES["es"]) or "¿Cómo" in e["text"]
+                    for e in after[-2:]
+                ))
+                # Immediate second call is throttled by the cooldown/last ts.
+                count_now = len(hub.memory.recent(20, kinds=("cozmo",)))
+                asyncio.run(hub._maybe_friend_checkin())
+                self.assertEqual(len(hub.memory.recent(20, kinds=("cozmo",))), count_now)
+
+                # stop_speaking action: increments epoch, resets pending speech.
+                hub._pending_speech = 3
+                asyncio.run(hub.dispatch({"action": "stop_speaking"}, None))
+                self.assertEqual(hub._pending_speech, 0)
+                self.assertGreaterEqual(hub._speech_epoch, 1)
+            finally:
+                hub._close_memories()
+                hub.pet.stop()
+                hub.robot.shutdown()
+
+    def test_simple_mode_and_stop_speaking_ui_present(self):
+        from fastapi.testclient import TestClient
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "photos").mkdir()
+            (root / "recordings").mkdir()
+            app = create_app(self._config(root))
+            hub = app.state.hub
+            try:
+                client = TestClient(app)
+                html = client.get("/").text
+                self.assertIn('id="btn-simple-mode"', html)
+                self.assertIn('id="btn-stop-speaking"', html)
+                js = client.get("/static/app.js").text
+                self.assertIn("simple-mode", js)
+                self.assertIn('action: "friend_checkin"', js)
+                self.assertIn('action: "stop_speaking"', js)
+                css = client.get("/static/style.css").text
+                self.assertIn("body.simple-mode", css)
             finally:
                 hub._close_memories()
                 hub.pet.stop()

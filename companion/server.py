@@ -65,7 +65,7 @@ from .recorder import VideoRecorder
 from .robot import AUTO_RETURN_VOLTAGE, HEARTBEAT_TIMEOUT_SECS, Robot, dock_staging_pose, same_pose_origin, should_auto_return
 from .settings import DEFAULT_PROFILE, load_settings, save_settings
 from .sim_robot import SimRobot
-from .social import bollos_setup, is_placating, is_user_down, parse_spoken_number, pick_angry, pick_friend_support, pick_greeting, pick_grudge, pick_grudge_forgive, pick_joke, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock, pick_soft_angry, pick_song, random_bollos_target
+from .social import bollos_setup, is_placating, is_user_down, parse_spoken_number, pick_angry, pick_checkin_line, pick_friend_support, pick_greeting, pick_grudge, pick_grudge_forgive, pick_joke, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock, pick_soft_angry, pick_song, random_bollos_target
 from .stt import VoskListener, stt_available
 from .tts import list_voices, preset_list, tts_available
 
@@ -557,6 +557,7 @@ class Hub:
         # turn the camera back on until the user enables it again.
         self._camera_manual_off = False
         self._pending_speech = 0
+        self._speech_epoch = 0
         self._last_battery_log = 0.0
         self._battery_history: deque = deque(maxlen=120)
         self._load_battery_history()
@@ -603,6 +604,7 @@ class Hub:
         self._angry_face_idx = 0
         self._grudge_active = False
         self._last_reminder_check = 0.0
+        self._last_checkin_ts = 0.0
         self._singing = False
         # Dual listening: during a listening window the other language's Vosk
         # model transcribes the same mic audio in parallel (PC-side only —
@@ -1438,6 +1440,36 @@ class Hub:
         date = time.strftime("%d/%m", lt)
         return f"el {date} a las {hhmm}" if es else f"on {date} at {hhmm}"
 
+    async def _maybe_friend_checkin(self) -> None:
+        """Proactively greet the user when they open the panel after a while."""
+        try:
+            rel = self.memory.relationship_stats()
+        except Exception:  # noqa: BLE001
+            return
+        hours = rel.get("hours_since_last")
+        now = time.time()
+        if hours is None or float(hours) < 4.0:
+            return
+        if now - self._last_checkin_ts < 6 * 3600:
+            return
+        self._last_checkin_ts = now
+        name = None
+        try:
+            if self._current_person_id:
+                person = self.memory.get_person(self._current_person_id)
+                if person and person.get("name"):
+                    name = person["name"]
+        except Exception:  # noqa: BLE001
+            pass
+        line = pick_checkin_line(
+            self.lang, name=name, topic=rel.get("last_topic"), hours=float(hours)
+        )
+        self.emotions.set("happy", reason="friend check-in")
+        await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+        self.memory.add(KIND_COZMO, line, lang=self.lang, emotion="happy")
+        if self.robot.connected:
+            self._speak_async(line)
+
     async def _check_due_reminders(self) -> None:
         """Fire best-friend reminders whose time has come."""
         try:
@@ -1533,28 +1565,43 @@ class Hub:
                     if es else f"The last thing we talked about was \"{topic}\"."
                 )
         else:
+            names = ", ".join(p["name"] for p in people[:6])
             if es:
-                parts.append(
-                    "Todavía no tengo tu cara o tu nombre guardados, así que no sé bien quién eres."
-                )
                 if people:
-                    names = ", ".join(p["name"] for p in people[:6])
+                    parts.append(
+                        "Ahora mismo no tengo tu cara delante, así que no sé cuál de las caras que reconozco eres tú."
+                    )
                     parts.append(f"Caras que reconozco: {names}.")
-                parts.append(
-                    "Puedes enseñarme tu cara con «aprende mi cara como [tu nombre]» "
-                    "o decirme «recuerda que ...» para que apunte cosas de ti."
-                )
+                    parts.append(
+                        "Dime tu nombre o enséñame tu cara con «aprende mi cara como [tu nombre]» "
+                        "y así te reconozco; también puedes decirme «recuerda que ...» para que apunte cosas de ti."
+                    )
+                else:
+                    parts.append(
+                        "Todavía no tengo tu cara o tu nombre guardados, así que no sé bien quién eres."
+                    )
+                    parts.append(
+                        "Puedes enseñarme tu cara con «aprende mi cara como [tu nombre]» "
+                        "o decirme «recuerda que ...» para que apunte cosas de ti."
+                    )
             else:
-                parts.append(
-                    "I don't have your face or name saved yet, so I don't really know who you are."
-                )
                 if people:
-                    names = ", ".join(p["name"] for p in people[:6])
+                    parts.append(
+                        "I don't have your face in front of me right now, so I don't know which of the faces I recognize is you."
+                    )
                     parts.append(f"Faces I recognize: {names}.")
-                parts.append(
-                    "You can teach me your face with \"learn my face as [your name]\" "
-                    "or say \"remember that ...\" so I save things about you."
-                )
+                    parts.append(
+                        "Tell me your name or teach me your face with \"learn my face as [your name]\" "
+                        "so I can recognize you; you can also say \"remember that ...\" so I save things about you."
+                    )
+                else:
+                    parts.append(
+                        "I don't have your face or name saved yet, so I don't really know who you are."
+                    )
+                    parts.append(
+                        "You can teach me your face with \"learn my face as [your name]\" "
+                        "or say \"remember that ...\" so I save things about you."
+                    )
         try:
             rel = self.memory.relationship_stats()
         except Exception:  # noqa: BLE001
@@ -1882,7 +1929,8 @@ class Hub:
         # depending on the LLM (so it never invents personal facts).
         _special = parse(text)
         if _special is not None and _special.action in (
-            "know_me", "remember_fact", "remind_me", "list_reminders", "it_news"
+            "know_me", "remember_fact", "forget_fact",
+            "remind_me", "list_reminders", "it_news",
         ):
             await self.execute_command(_special)
             return
@@ -3524,6 +3572,9 @@ class Hub:
         if not self.robot.connected or not (text or "").strip():
             return
         self._pending_speech += 1
+        epoch = self._speech_epoch
+        # Let the UI show the "stop speaking" button right away.
+        self.broadcast_ts(self.status())
 
         def task() -> None:
             prev_lang = self.robot.tts_lang
@@ -3533,6 +3584,8 @@ class Hub:
             if preset:
                 self.robot.tts_preset = preset
             try:
+                if self._speech_epoch != epoch:
+                    return
                 self.robot.say(text)
             finally:
                 if lang and self.robot.tts_lang == lang:
@@ -3628,6 +3681,29 @@ class Hub:
                 line = (
                     "Dime qué quieres que recuerde: «recuerda que ...»."
                     if es else "Tell me what to remember: \"remember that ...\"."
+                )
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+            self.memory.add(
+                KIND_COZMO, line, lang=self.lang, emotion=self.emotions.get()
+            )
+            if r.connected:
+                self._speak_async(line)
+            return
+
+        if cmd.action == "forget_fact":
+            payload = (cmd.text or "").strip()
+            es = self.lang == "es"
+            removed = self.memory.forget_fact(payload) if payload else None
+            if removed:
+                line = (
+                    f"Hecho, olvidado: «{removed}»."
+                    if es else f"Done, forgotten: \"{removed}\"."
+                )
+            else:
+                line = (
+                    "No encuentro eso en mi memoria; ¿seguro que me lo pediste recordar?"
+                    if es else
+                    "I can't find that in my memory; are you sure you asked me to remember it?"
                 )
             await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
             self.memory.add(
@@ -4088,6 +4164,17 @@ class Hub:
                 r.submit(self._take_photo)
         elif action == "emotion":
             self.emotions.set(str(msg.get("name", "")), reason="user")
+        elif action == "stop_speaking":
+            # Barge-in: silence Cozmo immediately and cancel queued speech.
+            self._speech_epoch += 1
+            self._pending_speech = 0
+            try:
+                self.robot.stop_speaking()
+            except Exception:  # noqa: BLE001
+                pass
+            await self.broadcast(self.status())
+        elif action == "friend_checkin":
+            await self._maybe_friend_checkin()
         elif action == "chat":
             text = str(msg.get("text", ""))
             await self.broadcast({"type": "chat", "role": "user", "text": text})

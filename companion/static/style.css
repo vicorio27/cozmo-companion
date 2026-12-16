@@ -492,6 +492,14 @@ input[type=color] { width: 32px; height: 32px; border: none; background: none; c
 .friend-topic { font-size: 0.82rem; color: var(--text); margin-top: 10px; line-height: 1.4; }
 .friend-reminders { font-size: 0.8rem; color: var(--text-dim); margin-top: 4px; }
 .friend-actions { margin-top: 10px; }
+#btn-stop-speaking { margin-top: 8px; }
+/* Simple mode for non-expert users: hide technical cards and advanced chips */
+body.simple-mode #card-rag-memory,
+body.simple-mode #card-pet-activity,
+body.simple-mode .cube-card,
+body.simple-mode .log-card { display: none !important; }
+body.simple-mode .cmd-group:not(.cmd-group-simple),
+body.simple-mode .cmd-chip:not(.cmd-chip-simple) { display: none !important; }
 
 /* ---------- Battery ---------- */
 .battery-card .battery-stats { display: flex; align-items: baseline; gap: 10px; }
