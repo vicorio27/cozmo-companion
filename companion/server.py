@@ -1760,7 +1760,12 @@ class Hub:
             return
         self.emotions.interact()
         self.emotions.detect_from_text(text)
-        pre_emotion = self.emotions.get()
+        insult_severity = profanity_severity(text)
+        is_insult = insult_severity >= 1
+        # Anger from an earlier turn must not hijack later neutral messages:
+        # only an insult in *this* message triggers the instant comeback.
+        if not is_insult and self.emotions.get() == "angry":
+            self.emotions.set("curious", reason="calmed down")
         person_id = self._current_person_id
         history = self.memory.conversation_messages(turns=4, person_id=person_id)
         self.memory.add(
@@ -1772,9 +1777,9 @@ class Hub:
         acid = getattr(self.llm, "personality", "") == "unleashed"
         detected_lang = _detect_language(text)
         reply_lang = detected_lang or self.lang
-        if pre_emotion == "angry":
+        if is_insult:
             reply = (
-                pick_angry(reply_lang, severity=profanity_severity(text) or 1)
+                pick_angry(reply_lang, severity=insult_severity or 1)
                 if acid else pick_soft_angry(reply_lang)
             )
             reply = self._maybe_offer_lang_switch(reply, detected_lang)
@@ -1838,7 +1843,7 @@ class Hub:
         # Express the emotion of the reply (or infer it from its words) before
         # speaking, so lights/eyes match what Cozmo is about to say. If the
         # user insulted it, keep the indignation even if the model softens it.
-        if pre_emotion == "angry":
+        if is_insult:
             if acid:
                 if tag_emotion and tag_emotion in EMOTION_NAMES and tag_emotion != "angry":
                     self.emotions.set("angry", reason="user insult")
@@ -1851,12 +1856,12 @@ class Hub:
         if not reply:
             log.warning("LLM returned an empty reply; using fallback")
             if (
-                pre_emotion == "angry"
+                is_insult
                 or tag_emotion == "angry"
                 or self.emotions.get() == "angry"
             ):
                 reply = (
-                    pick_angry(reply_lang, severity=profanity_severity(text) or 1)
+                    pick_angry(reply_lang, severity=insult_severity or 1)
                     if acid else pick_soft_angry(reply_lang)
                 )
             else:
@@ -1871,7 +1876,7 @@ class Hub:
         )
         if person_id:
             # Remember how this conversation felt for the next greeting.
-            if (pre_emotion == "angry" or tag_emotion == "angry") and acid:
+            if (is_insult or tag_emotion == "angry") and acid:
                 self.memory.set_person_tone(person_id, "rival", topic=text)
             elif tag_emotion in ("happy", "excited"):
                 self.memory.set_person_tone(person_id, "amigo", topic=text)

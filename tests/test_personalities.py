@@ -121,6 +121,36 @@ class TestServerInsultByPersonality(unittest.TestCase):
                 hub.pet.stop()
                 hub.robot.shutdown()
 
+    def test_neutral_message_after_insult_goes_to_llm(self):
+        """Leftover anger must not hijack the next neutral message."""
+        import time
+        with tempfile.TemporaryDirectory() as tmp:
+            hub = create_app(self._config(Path(tmp))).state.hub
+            try:
+                hub.llm.set_personality("unleashed")
+                asyncio.run(hub.handle_chat("eres un idiota", speak=False))
+                self.assertEqual(hub.emotions.get(), "angry")
+
+                hub.llm.set_personality("default")
+                called = {}
+
+                def fake_chat(text, **kwargs):
+                    called["text"] = text
+                    return ("happy", "¡Claro que sí! Un chiste tierno.")
+
+                hub.llm.chat = fake_chat
+                hub._llm_ok = True
+                hub._llm_checked = time.time()
+                asyncio.run(hub.handle_chat("Cuéntame un chiste", speak=False))
+                self.assertEqual(called.get("text"), "Cuéntame un chiste")
+                last = hub.memory.recent(5, kinds=("cozmo",))[-1]
+                self.assertEqual(last["text"], "¡Claro que sí! Un chiste tierno.")
+                self.assertEqual(last["emotion"], "happy")
+            finally:
+                hub._close_memories()
+                hub.pet.stop()
+                hub.robot.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()
