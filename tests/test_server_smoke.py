@@ -49,6 +49,7 @@ class TestServerSmoke(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         body = resp.json()
         self.assertEqual(body["status"], "ok")
+        self.assertEqual(body.get("app"), "cozmo-companion")
         self.assertIn("version", body)
 
     def test_panel_index(self):

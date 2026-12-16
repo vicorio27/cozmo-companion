@@ -106,6 +106,8 @@ Navegador ←—WebSocket—→ FastAPI (Hub, asyncio)
 | `companion/static/assets/cozmo_twin.glb` | Modelo 3D de Cozmo + cubo + cargador generado con Blender |
 | `companion/static/vendor/` | Three.js r160 + addons (`GLTFLoader`, `OrbitControls`, `RoundedBoxGeometry`), licencia MIT, offline |
 | `tools/build_cozmo_glb.py` | Script Blender headless que construye y exporta `cozmo_twin.glb` |
+| `scripts/install_autostart.ps1` | Registra la tarea programada `CozmoCompanion-Startup` al iniciar sesión (o acceso directo en Inicio) y arranca el servicio |
+| `scripts/start_all.ps1` / `stop_all.ps1` | Arranque/parada manual en segundo plano; `scripts/run_service.ps1` es el supervisor con auto-reinicio |
 | `tools/create_acid_model.py` | Fase 0: crea un modelo Ollama `qwen-acido` independiente con el prompt de **Cozmo Hijo de Puta** (desatado) |
 
 ## 📋 Requisitos
@@ -424,6 +426,31 @@ Al entrar en el gemelo, la app **no toca** la memoria ni los ajustes reales de C
 ![Gemelo lógico en modo --sim](docs/images/twin.png)
 
 ![Simulación twin: amistad, recordatorios, noticias IT y apoyo emocional](docs/images/twin-simulation.png)
+
+## 🖥️ Inicio automático en Windows (estilo BrainBets)
+
+Cozmo Companion se puede dejar **siempre desplegado en segundo plano** al iniciar sesión, como el stack de BrainBets, pero ejecutándose de forma nativa en Windows (no en Docker) para conservar el acceso al WiFi/UDP del Cozmo físico, la voz TTS de SAPI, los altavoces, el micrófono y Ollama del PC:
+
+```powershell
+# Registra la tarea programada "CozmoCompanion-Startup" (trigger AtLogOn),
+# crea un acceso directo en Inicio si no hay permisos de tareas y lo arranca ya:
+powershell -ExecutionPolicy Bypass -File scripts\install_autostart.ps1
+
+# Opcional: arrancar en modo gemelo en vez de hardware, o cambiar el puerto base:
+powershell -ExecutionPolicy Bypass -File scripts\install_autostart.ps1 -Sim -Port 8010
+
+# Arrancar / parar manualmente en segundo plano:
+powershell -ExecutionPolicy Bypass -File scripts\start_all.ps1
+powershell -ExecutionPolicy Bypass -File scripts\stop_all.ps1
+```
+
+- **Tarea programada `CozmoCompanion-Startup`**: se registra con trigger **al iniciar sesión** (igual que `BrainBets-Startup`) y ejecuta en oculto `scripts\run_service.ps1` (supervisor de larga duración).
+- **Supervisor con auto-reinicio**: lanza `.venv\Scripts\python.exe run.py --host 127.0.0.1 --port 8010 --no-browser` y lo reinicia si se cae (equivalente al `restart: unless-stopped` de los contenedores de BrainBets). En segundo plano fuerza `COZMO_DUAL_LISTEN=0` para abrir un solo stream de micrófono y evitar un crash conocido de PortAudio/PyAudio en Windows al iniciar.
+- **Puerto**: empieza en **8010** (80 y 8000 los ocupa BrainBets) y, si está ocupado, el siguiente libre hasta 8019. La URL queda en `data\runtime.json` y en los logs.
+- **Modo por defecto**: hardware real (`run.py` normal; el panel abre en `http://127.0.0.1:8010` y `/dev` arranca el twin aislado cuando lo pidas). Con `-Sim` la tarea arranca directamente en gemelo.
+- **Logs y estado**: `data\logs\startup.log` (arranques), `data\logs\service.log` (supervisor/reinicios), `data\logs\server.out.log` y `data\logs\server.err.log` (servidor); PID/puerto en `data\runtime.json`.
+- **Sin túnel público por defecto**: a diferencia de BrainBets, no se expone con ngrok porque el panel de Cozmo no tiene autenticación y controla robot/cámara/micrófono; si quieres acceso remoto, mejor añadir login o una VPN antes que abrirlo a internet.
+- **Parar**: `scripts\stop_all.ps1` crea `data\cozmo.stop`, mata el árbol de procesos (supervisor + Python) y libera el puerto.
 
 ## ⚙️ Opciones
 

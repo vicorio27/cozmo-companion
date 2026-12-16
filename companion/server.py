@@ -6377,7 +6377,7 @@ def create_app(config: Config) -> FastAPI:
 
     @app.get("/api/health")
     async def health():
-        return {"status": "ok", "version": __version__}
+        return {"status": "ok", "version": __version__, "app": "cozmo-companion"}
 
     @app.get("/api/face/{expression}.png")
     async def face_image(expression: str):
