@@ -64,7 +64,7 @@ from .recorder import VideoRecorder
 from .robot import AUTO_RETURN_VOLTAGE, HEARTBEAT_TIMEOUT_SECS, Robot, dock_staging_pose, same_pose_origin, should_auto_return
 from .settings import DEFAULT_PROFILE, load_settings, save_settings
 from .sim_robot import SimRobot
-from .social import bollos_setup, parse_spoken_number, pick_angry, pick_greeting, pick_joke, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock, pick_soft_angry, pick_song, random_bollos_target
+from .social import bollos_setup, is_placating, parse_spoken_number, pick_angry, pick_greeting, pick_grudge, pick_grudge_forgive, pick_joke, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock, pick_soft_angry, pick_song, random_bollos_target
 from .stt import VoskListener, stt_available
 from .tts import list_voices, preset_list, tts_available
 
@@ -600,6 +600,7 @@ class Hub:
         self._pending_lang_offer: Optional[str] = None
         self._pending_lang_offer_ts = 0.0
         self._angry_face_idx = 0
+        self._grudge_active = False
         self._singing = False
         # Dual listening: during a listening window the other language's Vosk
         # model transcribes the same mic audio in parallel (PC-side only —
@@ -1120,6 +1121,7 @@ class Hub:
             "sim_mode": hasattr(self.robot, "sim_command"),
             "twin_session": bool(self._twin_session_active),
             "twin_accepted": bool(self._twin_accepted),
+            "grudge_active": bool(self._grudge_active),
             "robot_link_ok": self.robot.link_ok,
             "heartbeat_age_s": (
                 round(age, 1) if (age := self.robot.heartbeat_age()) is not None else None
@@ -1762,22 +1764,64 @@ class Hub:
         self.emotions.detect_from_text(text)
         insult_severity = profanity_severity(text)
         is_insult = insult_severity >= 1
+        acid = getattr(self.llm, "personality", "") == "unleashed"
+        detected_lang = _detect_language(text)
+        reply_lang = detected_lang or self.lang
+        person_id = self._current_person_id
+        if not acid:
+            self._grudge_active = False
+        # Acid Cozmo behaves like a grumpy human: after an insult he keeps
+        # "two stones in hand" and answers EVERY following message with
+        # hostility until the user apologizes or says something genuinely
+        # nice that changes his mind.
+        if acid and self._grudge_active and not is_insult:
+            self.memory.add(
+                KIND_USER, text, lang=self.lang,
+                emotion=self.emotions.get(), person_id=person_id,
+            )
+            forgiven = is_placating(text)
+            if forgiven:
+                self._grudge_active = False
+                reply = pick_grudge_forgive(reply_lang)
+                reply_emotion = "happy"
+                self.emotions.set(reply_emotion, reason="forgiven")
+                if person_id:
+                    self.memory.set_person_tone(person_id, "amigo", topic=text)
+            else:
+                reply = pick_grudge(reply_lang)
+                reply_emotion = "angry"
+                self.emotions.set(reply_emotion, reason="grudge")
+            reply = self._maybe_offer_lang_switch(reply, detected_lang)
+            if self.robot.connected:
+                if forgiven:
+                    face = "happy"
+                else:
+                    variants = ("angry", "smug", "focused", "confused")
+                    face = variants[self._angry_face_idx % len(variants)]
+                    self._angry_face_idx += 1
+                self.robot.submit(self._safe(self.robot.set_face, face))
+            self.memory.add(
+                KIND_COZMO, reply, lang=reply_lang, emotion=reply_emotion, person_id=person_id
+            )
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": reply})
+            if speak and self.robot.connected:
+                self._speak_async(reply, lang=reply_lang)
+            return
         # Anger from an earlier turn must not hijack later neutral messages:
         # only an insult in *this* message triggers the instant comeback.
         if not is_insult and self.emotions.get() == "angry":
             self.emotions.set("curious", reason="calmed down")
-        person_id = self._current_person_id
         history = self.memory.conversation_messages(turns=4, person_id=person_id)
         self.memory.add(
             KIND_USER, text, lang=self.lang, emotion=self.emotions.get(), person_id=person_id
         )
         # Insults/swears get an immediate, reliable reply without a slow LLM
-        # round-trip: the acid personality returns the insult MUCH worse,
-        # while the sweet personalities answer gently and a bit sad.
-        acid = getattr(self.llm, "personality", "") == "unleashed"
-        detected_lang = _detect_language(text)
-        reply_lang = detected_lang or self.lang
+        # round-trip: the acid personality returns the insult MUCH worse and
+        # remembers the grudge, while the sweet personalities answer gently
+        # and a bit sad.
         if is_insult:
+            if acid:
+                self._grudge_active = True
             reply = (
                 pick_angry(reply_lang, severity=insult_severity or 1)
                 if acid else pick_soft_angry(reply_lang)
@@ -3954,6 +3998,7 @@ class Hub:
             name = str(msg.get("name", ""))
             if self.llm.set_personality(name):
                 self.pet.savage = name == "unleashed"
+                self._grudge_active = False
                 self._save_settings(personality=name)
                 await self.log_to_ui(f"🎭 {self.llm.personality_display(self.lang)}")
                 await self.broadcast(self.status())
@@ -4544,6 +4589,7 @@ class Hub:
         try:
             personality = s.get("personality") or self.llm.personality
             self.llm.set_personality(personality)
+            self._grudge_active = False
         except Exception:  # noqa: BLE001
             pass
         try:
@@ -4612,6 +4658,7 @@ class Hub:
         self._settings_snapshot = None
         self._twin_session_active = False
         self._twin_accepted = False
+        self._grudge_active = False
         if snapshot:
             self.settings = dict(snapshot)
             try:
@@ -4680,6 +4727,7 @@ class Hub:
         self._twin_accepted = True
         self._settings_snapshot = None
         self._lang_snapshot = None
+        self._grudge_active = False
         try:
             self.settings = save_settings(self.config.data_dir, self.settings)
             self.memory.add(KIND_EVENT, "twin simulation accepted", lang=self.lang)
@@ -4840,6 +4888,7 @@ class Hub:
         self._auto_return_attempted = False
         self._pickup_reacted = False
         self._marked_pose = None
+        self._grudge_active = False
         with self._pet_scene_lock:
             self._pet_scene_cache = {}
         self.pet = self._build_pet(new_robot)
@@ -4907,6 +4956,7 @@ class Hub:
         personality = str(profile.get("personality") or "unleashed")
         self.llm.set_personality(personality)
         self.llm.set_model(model)
+        self._grudge_active = False
         self._narrate = bool(profile.get("narrate", True))
         self.conv_pause = float(profile.get("conv_pause", 1.5))
         self.faces_enabled = (

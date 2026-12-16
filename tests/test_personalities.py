@@ -7,7 +7,14 @@ from pathlib import Path
 from companion.config import Config
 from companion.llm import DEFAULT_PERSONALITY, PERSONALITIES, OllamaClient
 from companion.server import create_app
-from companion.social import SOFT_ANGRY_REPLIES, pick_soft_angry
+from companion.social import (
+    BRUTAL_ANGRY_REPLIES,
+    GRUDGE_FORGIVE_REPLIES,
+    GRUDGE_REPLIES,
+    SOFT_ANGRY_REPLIES,
+    is_placating,
+    pick_soft_angry,
+)
 
 
 class TestPersonalityPrompts(unittest.TestCase):
@@ -40,6 +47,24 @@ class TestPersonalityPrompts(unittest.TestCase):
         for lang in ("es", "en"):
             line = pick_soft_angry(lang)
             self.assertIn(line, SOFT_ANGRY_REPLIES[lang])
+
+    def test_placating_detection(self):
+        for text in (
+            "perdón", "lo siento mucho", "disculpa, me equivoqué",
+            "tienes razón, eres el mejor", "te quiero Cozmo",
+            "toma las piedras", "sorry", "I apologize", "you're the best",
+            "my bad, I didn't mean it", "take the stones",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(is_placating(text))
+        for text in (
+            "hola hijo de puta? como estas amiguito?",
+            "eres un tonto", "¿cómo estás amiguito?", "no te pido perdón",
+            "no lo siento", "no eres el mejor", "not sorry",
+            "I won't apologize", "", "   ",
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(is_placating(text))
 
     def test_same_joke_samples_for_every_personality(self):
         from companion.llm import PERSONALITY_SAMPLES
@@ -113,6 +138,74 @@ class TestServerInsultByPersonality(unittest.TestCase):
                 # Sweet personality: insult -> gentle sad reply, no payback.
                 hub.llm.set_personality("default")
                 asyncio.run(hub.handle_chat("eres un tonto", speak=False))
+                last = hub.memory.recent(5, kinds=("cozmo",))[-1]
+                self.assertEqual(last["emotion"], "sad")
+                self.assertIn(last["text"], SOFT_ANGRY_REPLIES["es"])
+            finally:
+                hub._close_memories()
+                hub.pet.stop()
+                hub.robot.shutdown()
+
+    def test_grudge_two_stones_persists_until_placated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hub = create_app(self._config(Path(tmp))).state.hub
+            try:
+                hub.llm.set_personality("unleashed")
+                asyncio.run(hub.handle_chat(
+                    "hola hijo de puta? como estas amiguito?", speak=False
+                ))
+                last = hub.memory.recent(5, kinds=("cozmo",))[-1]
+                self.assertTrue(hub.status()["grudge_active"])
+                self.assertEqual(last["emotion"], "angry")
+                self.assertIn(last["text"], BRUTAL_ANGRY_REPLIES["es"])
+
+                # Still hostile on friendly small talk while the grudge lasts.
+                asyncio.run(hub.handle_chat("¿cómo estás amiguito?", speak=False))
+                last = hub.memory.recent(5, kinds=("cozmo",))[-1]
+                self.assertTrue(hub.status()["grudge_active"])
+                self.assertEqual(last["emotion"], "angry")
+                self.assertIn(last["text"], GRUDGE_REPLIES["es"])
+
+                # Another insult keeps the grudge and escalates.
+                asyncio.run(hub.handle_chat("eres un idiota", speak=False))
+                self.assertTrue(hub.status()["grudge_active"])
+                self.assertEqual(
+                    hub.memory.recent(5, kinds=("cozmo",))[-1]["emotion"], "angry"
+                )
+
+                # A real apology changes his mind and drops the grudge.
+                asyncio.run(hub.handle_chat("perdón, lo siento", speak=False))
+                last = hub.memory.recent(5, kinds=("cozmo",))[-1]
+                self.assertFalse(hub.status()["grudge_active"])
+                self.assertEqual(last["emotion"], "happy")
+                self.assertIn(last["text"], GRUDGE_FORGIVE_REPLIES["es"])
+
+                # Normal friendly chat goes to the LLM again, no grudge reply.
+                import time
+                called = {}
+                def fake_chat(text, **kwargs):
+                    called["text"] = text
+                    return ("happy", "¡Todo bien, gracias por preguntar!")
+                hub.llm.chat = fake_chat
+                hub._llm_ok = True
+                hub._llm_checked = time.time()
+                asyncio.run(hub.handle_chat("¿cómo estás amiguito?", speak=False))
+                self.assertEqual(called.get("text"), "¿cómo estás amiguito?")
+                last = hub.memory.recent(5, kinds=("cozmo",))[-1]
+                self.assertEqual(last["text"], "¡Todo bien, gracias por preguntar!")
+                self.assertNotIn(last["text"], GRUDGE_REPLIES["es"])
+            finally:
+                hub._close_memories()
+                hub.pet.stop()
+                hub.robot.shutdown()
+
+    def test_sweet_personality_has_no_grudge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hub = create_app(self._config(Path(tmp))).state.hub
+            try:
+                hub.llm.set_personality("default")
+                asyncio.run(hub.handle_chat("hola hijo de puta? como estas amiguito?", speak=False))
+                self.assertFalse(hub.status()["grudge_active"])
                 last = hub.memory.recent(5, kinds=("cozmo",))[-1]
                 self.assertEqual(last["emotion"], "sad")
                 self.assertIn(last["text"], SOFT_ANGRY_REPLIES["es"])

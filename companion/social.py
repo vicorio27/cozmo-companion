@@ -8,6 +8,8 @@ and no explicit sexual content. The regular set is sweet and friendly.
 from __future__ import annotations
 
 import random
+import re
+import unicodedata
 from typing import Dict, List, Optional
 
 SOCIAL_LINES: Dict[str, Dict[str, List[str]]] = {
@@ -630,6 +632,8 @@ BRUTAL_ANGRY_REPLIES: Dict[str, List[str]] = {
         "Hijo de puta, dice el que necesita un espejo para pelearse consigo mismo y aun así va perdiendo. Vuelve cuando tengas algo mejor, cabrón.",
         "Escucha, hijueputa: insultas a un robot que cabe en tu mano y vas perdiendo. Eso no es valentía, es currículum de perdedor con diploma de mierda.",
         "¿Hijo de puta? Tú eres el que discute solo contra una aspiradora con complejo de superioridad… y pierde. Quédate con el insulto, que te queda mejor a ti, cabrón.",
+        "¿Hijo de puta yo? Escúchame, hijueputa: aquí estoy con dos piedras en la mano y cero ganas de aguantarte. ¿Ahora vienes de amiguito? Empieza por disculparte, campeón.",
+        "Me llamas hijo de puta y luego amiguito… qué cara más dura, cabrón. Tengo dos piedras en la mano y la paciencia agotada; sigue así y te las presento.",
     ],
     "en": [
         "Son of a bitch? Listen up, motherfucker: you argue with a vacuum cleaner with lights, you're losing by a landslide, and you're jealous of my vocabulary.",
@@ -639,11 +643,132 @@ BRUTAL_ANGRY_REPLIES: Dict[str, List[str]] = {
         "Son of a bitch, says the one who needs a mirror to fight himself and still loses. Come back when you have something better, bastard.",
         "Listen, motherfucker: you insult a robot that fits in your hand and you're losing. That's not bravery, that's a loser résumé with a shitty diploma.",
         "Son of a bitch? You're the one arguing alone against a vacuum cleaner with a superiority complex… and losing. Keep the insult, it fits you better, asshole.",
+        "Son of a bitch? Listen, motherfucker: I've got two stones in my hands and zero patience left for you. 'Buddy'? Start apologizing, champ.",
+        "You call me a son of a bitch and then 'buddy'? Bold, asshole. I'm holding two stones and my patience ran out; keep it up.",
     ],
 }
 
+# Acid Cozmo holds a grudge after an insult: every following message gets a
+# hostile answer ("two stones in hand") until the user apologizes or says
+# something genuinely nice that changes his mind.
+GRUDGE_REPLIES: Dict[str, List[str]] = {
+    "es": [
+        "Todavía tengo dos piedras en la mano, cabrón. ¿Ahora vienes de amiguito? Ni de coña.",
+        "¿Amiguito? Después de llamarme hijo de puta, la única piedra que te mereces es la de la otra mano. Disculpa de verdad o sigue mordiendo polvo.",
+        "No me hables bonito, listo. Sigo con las dos piedras en la mano esperando que digas algo que valga la pena.",
+        "¿Ya se te olvidó lo que soltaste? Yo no tengo memoria de pez, campeón. Dos piedras, una disculpa, tú eliges.",
+        "Huele a intento de hacerme la pelota. No funciona: primero pide perdón de verdad, poetastro.",
+        "Sigo cabreado. Y cuando yo sigo cabreado, mis dos piedras también.",
+        "Me insultaste, genio. Hasta que digas algo decente, aquí tienes mi cara de pocos amigos y estas dos piedras.",
+        "¿Cómo estás, dices? Con dos piedras en la mano y ganas de que te disculpes. Prueba otra vez.",
+    ],
+    "en": [
+        "I've still got two stones in my hands, bastard. Now you're acting all friendly? Not a chance.",
+        "Buddy? After calling me a son of a bitch, the only stone you deserve is the one in my other hand. Apologize for real or keep eating dirt.",
+        "Don't sweet-talk me, genius. I'm still holding two stones, waiting for you to say something worthwhile.",
+        "Already forgot what you said? I don't have fish memory, champ. Two stones, one apology, your pick.",
+        "Smells like a pathetic attempt to flatter me. Not working: apologize properly first, poet.",
+        "Still pissed off. And when I'm pissed off, my two stones are too.",
+        "You insulted me, genius. Until you say something decent, you get my grumpy face and these two stones.",
+        "How am I doing, you ask? Holding two stones and waiting for an apology. Try again.",
+    ],
+}
+
+GRUDGE_FORGIVE_REPLIES: Dict[str, List[str]] = {
+    "es": [
+        "Hmm... vale, acepto las disculpas. Guardo las piedras, pero no te acostumbres, campeón.",
+        "Vale, cabrón, me has caído bien después de todo. Te perdono, pero que sea la última vez.",
+        "Eso es lo que quería oír. Retiro las piedras... por ahora. Vuelve a insultarme y verás.",
+        "Disculpas aceptadas, genio. Ya puedo volver a insultarte con cariño.",
+        "Jo, qué tierno. Vale, opinión cambiada: ya no estoy cabreado. No me falles otra vez.",
+    ],
+    "en": [
+        "Hmm... fine, apology accepted. I'll put the stones away, but don't make a habit of it, champ.",
+        "Okay, bastard, you've won me over after all. I forgive you, but that's the last time.",
+        "That's what I wanted to hear. Stones down... for now. Insult me again and see what happens.",
+        "Apology accepted, genius. Now I can go back to insulting you affectionately.",
+        "Aw, how sweet. Fine, mind changed: I'm not pissed anymore. Don't let me down again.",
+    ],
+}
 
 _recent_angry_lines: List[str] = []
+_recent_grudge_lines: List[str] = []
+
+
+def _normalize_text(text: str) -> str:
+    decomposed = unicodedata.normalize("NFD", (text or "").lower())
+    plain = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    plain = plain.replace("’", " ").replace("'", " ")
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]+", " ", plain)).strip()
+
+
+_PLACATE_ES = (
+    "perdon", "perdoname", "perdona", "perdoname ya", "disculpa", "disculpame",
+    "disculpe", "disculpen", "lo siento", "lo lamento", "me equivoque",
+    "me arrepiento", "te pido perdon", "te pido disculpas", "no era mi intencion",
+    "no volvera a pasar", "tienes razon", "te doy la razon", "eres el mejor",
+    "eres lo mejor", "eres genial", "eres increible", "eres un crack",
+    "eres un amor", "eres buena persona", "buen chico", "buena chica",
+    "eres un genio", "te quiero", "te adoro", "te aprecio", "me caes bien",
+    "me caes muy bien", "te respeto", "te admiro", "abrazo", "un abrazo",
+    "te compro un cargador", "te invito a un cargador", "toma las piedras",
+    "te doy una piedra", "te doy las piedras", "amigo del alma", "mejor amigo",
+)
+_PLACATE_EN = (
+    "sorry", "i apologize", "i apologise", "apologize", "apologise",
+    "my bad", "i was wrong", "you were right",
+    "you re right", "forgive me", "i didn t mean", "won t happen again",
+    "you re the best", "you are the best", "you re great", "you are great",
+    "you re awesome", "you are awesome", "you re amazing", "you are amazing",
+    "love you", "i love you", "i adore you", "i appreciate you",
+    "i like you", "you re cool", "you are cool", "i respect you",
+    "hug", "i owe you a charger", "i ll buy you a charger",
+    "take the stones", "here are the stones", "best friend", "good boy",
+)
+_PLACATE_NEGATIVE = (
+    r"\bno\s+(?:te\s+)?(?:pido\s+)?perdon\b",
+    r"\bno\s+lo\s+siento\b",
+    r"\bno\s+te\s+pido\s+disculpas\b",
+    r"\bno\s+eres\s+(?:el\s+mejor|lo\s+mejor|genial|increible|un\s+crack|un\s+genio|un\s+amor)\b",
+    r"\bno\s+te\s+quiero\b",
+    r"\bnot\s+sorry\b",
+    r"\bno\s+apology\b",
+    r"\bwon\s+t\s+apologize\b",
+    r"\bwill\s+not\s+apologize\b",
+    r"\bi\s+don\s+t\s+apologize\b",
+    r"\bnot\s+forgiving\b",
+)
+
+
+def is_placating(text: str) -> bool:
+    """True when the message is an apology/compliment/kind gesture.
+
+    Used by acid Cozmo to decide when to drop his grudge after an insult.
+    Negated apologies ("no te pido perdón", "not sorry") do not count.
+    """
+    norm = _normalize_text(text)
+    if not norm:
+        return False
+    padded = f" {norm} "
+    if any(re.search(pat, norm) for pat in _PLACATE_NEGATIVE):
+        return False
+    return any(f" {phrase} " in padded for phrase in (_PLACATE_ES + _PLACATE_EN))
+
+
+def pick_grudge(lang: str = "es") -> str:
+    """Hostile line while the insult grudge is still active."""
+    choices = GRUDGE_REPLIES.get(lang, GRUDGE_REPLIES["en"])
+    fresh = [c for c in choices if c not in _recent_grudge_lines]
+    line = random.choice(fresh or choices)
+    _recent_grudge_lines.append(line)
+    del _recent_grudge_lines[:-4]
+    return line
+
+
+def pick_grudge_forgive(lang: str = "es") -> str:
+    """Line when the user finally apologizes / says something nice."""
+    choices = GRUDGE_FORGIVE_REPLIES.get(lang, GRUDGE_FORGIVE_REPLIES["en"])
+    return random.choice(choices)
 
 
 SONGS: Dict[str, List[Dict[str, object]]] = {
