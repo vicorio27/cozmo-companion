@@ -50,6 +50,7 @@ Probado contra un Cozmo físico (firmware **DEV 2458**, serial 211834892):
 - **Comandos de voz offline** — Vosk + push-to-talk desde la web. Parser ES/EN: *"cozmo avanza 2"*, *"baila"*, *"luces rojas"*, *"di hola"*. Lo que no es comando va al LLM.
 - **Sistema emocional** — 8 emociones (feliz, triste, curioso, emocionado, cansado, aburrido, asustado, **indignado**) que cambian luces, ojos, animaciones y el prompt del LLM. Se aburre si lo ignoras y despierta cuando interactúas.
 - **Modo mascota autónomo 🐾** (distinto del modo de conversación *Libre*) — si está inactivo (>15 s), Cozmo actúa solo cada 18–45 s (`COZMO_PET_MIN_SECS`/`COZMO_PET_MAX_SECS`) según su ánimo: explora, baila, pide atención, descansa. Mientras está activo también **vigila con la cámara**: cuando te ve llegar te saluda (45 % de las veces con un chiste, personalizado si te conoce), y alrededor de 1 de cada 4 acciones es una **sorpresa rompe-rutina** (chiste, fiesta de luces, cumplido o giro completo fuera del cargador). Si vio un cubo hace poco, puede ir a jugar con él. Mientras explora **va narrando lo que ve**: YOLO detecta objetos en la cámara (silla, portátil, taza, perro…) y Cozmo los comenta en voz alta con dirección y comentario gracioso, sin repetirse hasta que cambia la escena; también narra lo que encuentra a mitad de un paseo. **Conversación integrada**: si hay micrófono/Vosk, en modo mascota escucha «Cozmo…» sin pulsar Hablar (opción `pet_voice`). **Búsqueda con objetivo**: «busca una taza», «busca a Alejo», «find a cup» — recorre y narra hasta encontrarlo (`para de buscar` lo cancela); si no está seguro, usa la **memoria de lugares** (recuerda dónde vio cada objeto o persona). **Rutinas**: duerme de noche, juega de día, descansa más en el cargador y vuelve a su base si la batería baja (~22 % / 3,68 V). Todo lo que ve y hace queda en la tarjeta **🐾 Actividad de la mascota** (`/api/pet_activity`). Las opciones se configuran en el paso **Modos del robot** del asistente. Nunca interrumpe a un usuario activo.
+- **Gemelo lógico de Cozmo 🧪** — `python run.py --sim` (o `COZMO_SIM=1`) arranca toda la app contra una **copia software del hardware** (`companion/sim_robot.py`) sin robot físico ni WiFi: cinemática diferencial/pose, cargador y acoplamiento, batería, brazo/cabeza, luces, cara OLED, voz con tiempos, animaciones, cámara sintética (o imagen real con `COZMO_SIM_SCENE_IMAGE`), eventos (levantado, borde, caída, caricias), cubo y API idéntica a `Robot`. Incluye tarjeta **🧪 Gemelo lógico** en el panel para disparar esos estados/eventos y probar los cambios antes de bajarlos al hardware; usa `data/twin/` para no mezclar memoria/ajustes con el Cozmo real.
 - **Memoria persistente + RAG semántico 🧠** — SQLite guarda cada conversación, comando, evento, hecho (`recuerda que ...`) y lugar donde vio objetos/personas en `data/companion.db`. Además de los turnos recientes y el perfil de la persona, **en cada mensaje se recuperan recuerdos relevantes** por similitud vectorial (RAG semántico) + coincidencia léxica y se inyectan en el prompt del LLM. Backend de embeddings: si hay un modelo de embeddings en Ollama (`bge-m3`, `nomic-embed-text`, `multilingual-e5-small`…) o defines `COZMO_EMBED_MODEL`, usa embeddings neuronales; si no, cae a un **embedding local offline de 384 dimensiones sin descargas** (conceptos bilingües + palabras + n-gramas de caracteres, que acerca sinónimos ES/EN como perro/dog o taza/cup). Al cambiar de backend/modelo, las memorias RAG existentes se **re-embeben automáticamente en segundo plano** (y si vienes de una base antigua sin RAG, se indexa una vez). La tarjeta **🧠 Memoria RAG de Cozmo** del panel permite inspeccionar todo lo captado (charlas, datos, lugares), filtrar por tipo y buscar semánticamente; contador y botón de borrado en la UI. Endpoint: `GET /api/rag`. Para activar `bge-m3` en este PC: `ollama pull bge-m3` y reiniciar la app (se autodetecta; opcionalmente `COZMO_EMBED_MODEL=bge-m3`).
 - **Personalización de voz 🎙️** — elige la voz TTS del PC y un preset de personaje (**Cozmo**, normal, robot, grave, ardilla) con procesado de tono/velocidad. Botón de prueba en la UI.
 - **Expresiones de ojos 👁️** — 14 caras estáticas (normal, feliz, enfadado, triste, sueño, corazón, guiño, mareado, sorprendido, confundido, presumido, asustado, concentrado, emocionado). Persisten al hablar y durante las animaciones.
@@ -82,6 +83,7 @@ Navegador ←—WebSocket—→ FastAPI (Hub, asyncio)
 | `companion/llm.py` | Cliente Ollama `/api/chat` con historial real + personalidades |
 | `companion/memory.py` | SQLite: interacciones, personas, hechos, lugares, actividad y memoria RAG vectorial |
 | `companion/embeddings.py` | Embeddings locales para el RAG semántico: Ollama (bge-m3/nomic-embed-text) o embedding offline 384d (conceptos bilingües + n-gramas) |
+| `companion/sim_robot.py` | Gemelo lógico del hardware de Cozmo (`--sim`): cinemática, pose, cargador, batería, cámara sintética, eventos, cubo y API Robot |
 | `companion/pet_mode.py` | Hilo de comportamiento autónomo guiado por el ánimo |
 | `companion/perception.py` | Detección de caras con Haar cascades + ángulo para centrarse; detección de objetos YOLOv8 bajo demanda (`cv2.dnn`, ONNX) |
 | `companion/faces.py` | Registro facial local LBPH: aprender/reconocer/olvidar personas (`data/faces/`) |
@@ -320,6 +322,22 @@ Paso a paso:
 2. Conecta el PC a la WiFi de Cozmo (ej. `Cozmo_XXXXXX`). El SSID puede estar **oculto**; el robot muestra la contraseña con movimientos del brazo.
 3. Pulsa **«Conectar»** en el panel web.
 
+## 🧪 Gemelo lógico (probar antes que el hardware)
+
+El gemelo lógico es una copia software del hardware de Cozmo con la misma interfaz que usa el servidor (`Robot`): puedes montar y probar aquí todos los cambios de modos, mascota, RAG, cámara, control remoto, búsqueda, rutinas y eventos **antes** de pasar al Cozmo físico.
+
+```powershell
+python run.py --sim          # o COZMO_SIM=1; usa data/twin/ para memoria/ajustes
+```
+
+- En la cabecera aparece la insignia **🧪 TWIN** y una tarjeta **🧪 Gemelo lógico** para simular: poner/sacar del cargador, levantar/apoyar, borde, acariciar, batería (100/50/15%), cubo presente y reiniciar el twin.
+- El robot virtual arranca **conectado y en su cargador** (desactiva `COZMO_SIM_AUTOCONNECT=0` para probar el flujo de Conectar). Su pose `x/y/angle` responde al D-pad/WASD; el cargador está en el origen, así que marcar base + alejarse + volver a casa funciona de extremo a extremo.
+- La cámara sintética dibuja una habitación con objetos etiquetados y HUD; si quieres que YOLO detecte objetos reales en el gemelo, apunta `COZMO_SIM_SCENE_IMAGE` a una foto (`C:\ruta\foto.jpg`). La salida de voz se simula con tiempos escalados (`COZMO_SIM_SPEECH_FACTOR=0.2` por defecto).
+- Flujo recomendado: `python -m pytest -q` → `python run.py --sim` → prueba tarjeta/modos/mascota/cámara en el navegador → si todo va bien, `python run.py` con el Cozmo físico.
+- Lo que no simula: WiFi/pycozmo reales, audio TTS audible (solo tiempos), animaciones físicas reales ni BLE del cubo (rutinas simplificadas).
+
+![Gemelo lógico en modo --sim](docs/images/twin.png)
+
 ## ⚙️ Opciones
 
 ```
@@ -331,6 +349,7 @@ python run.py --personality unleashed # Cozmo ácido por defecto
 python run.py --ollama-url URL        # Ollama remoto
 python run.py --vosk-model RUTA       # modelo Vosk específico
 python run.py --fps 8                 # cámara más fluida
+python run.py --sim                   # gemelo lógico (sin robot físico, datos en data/twin/)
 python run.py --no-browser            # no abrir el navegador
 python run.py --log-level DEBUG       # logs detallados
 ```
@@ -359,6 +378,11 @@ Variables de entorno:
 | `COZMO_SOCIAL_LLM` | `0` | Usar el LLM para las frases sociales (más lento, más variedad) |
 | `COZMO_EMBED_MODEL` | auto | Modelo de embeddings de Ollama para el RAG semántico (`bge-m3`, `nomic-embed-text`, `multilingual-e5-small`…). Si no se define, detecta uno instalado; si no hay, usa el embedding local offline de 384d (conceptos + n-gramas) sin descargas (`off`/`hash` lo fuerza) |
 | `COZMO_EMBED_URL` | `COZMO_OLLAMA_URL` | URL de Ollama para embeddings (útil si van en otro puerto) |
+| `COZMO_SIM` | `0` | `1` activa el gemelo lógico (equivale a `--sim`) |
+| `COZMO_SIM_AUTOCONNECT` | `1` | `0` arranca el gemelo desconectado para probar el botón Conectar |
+| `COZMO_SIM_SCENE_IMAGE` | — | Ruta a una imagen JPEG/PNG para usarla como cámara del gemelo (útil para YOLO/caras reales) |
+| `COZMO_SIM_SPEECH_FACTOR` | `0.2` | Escala de duración de la voz simulada (1.0 = tiempos reales) |
+| `COZMO_SIM_FPS` | `5` | FPS de la cámara sintética del gemelo |
 
 ## 🎞️ Recursos de animaciones
 
@@ -505,6 +529,7 @@ cozmo-companion/
     ├── embeddings.py
     ├── memory.py
     ├── settings.py
+    ├── sim_robot.py
     ├── pet_mode.py
     ├── perception.py
     ├── recorder.py

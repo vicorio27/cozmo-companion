@@ -83,6 +83,11 @@ const I18N = {
     rag_backend_label: "Backend", rag_records_label: "recuerdos",
     rag_local_hash: "embedding local (conceptos + n-gramas, sin descargas)", rag_ollama: "Ollama embeddings",
     rag_kind_conversation: "Charla", rag_kind_fact: "Dato", rag_kind_place: "Lugar",
+    sim_title: "🧪 Gemelo lógico", sim_hint: "Copia software del hardware de Cozmo: prueba aquí los cambios antes de bajarlos al robot físico. Los controles de movimiento, cámara, voz, mascota y modos funcionan igual que con el Cozmo real.",
+    sim_on_charger: "🔌 En cargador", sim_off_charger: "🧲 Fuera del cargador", sim_pet: "Acariciar",
+    sim_pickup: "⬆️ Levantar", sim_putdown: "⬇️ Apoyar", sim_cliff_on: "⚠️ Borde", sim_cliff_off: "✅ Quitar borde",
+    sim_cube: "Cubo presente", sim_reset: "♻️ Reiniciar twin",
+    sim_charger: "en cargador", sim_floor: "en el suelo", sim_cube_yes: "cubo", sim_cube_no: "sin cubo",
     photos_refresh: "Recargar galería",
     photos_empty: "Sin fotos todavía. Pulsa 📸 y aparecerán aquí.",
   },
@@ -162,6 +167,11 @@ const I18N = {
     rag_backend_label: "Backend", rag_records_label: "memories",
     rag_local_hash: "local embedding (concepts + n-grams, no downloads)", rag_ollama: "Ollama embeddings",
     rag_kind_conversation: "Chat", rag_kind_fact: "Fact", rag_kind_place: "Place",
+    sim_title: "🧪 Logical twin", sim_hint: "Software copy of Cozmo's hardware: test changes here before flashing/trusting the physical robot. Movement, camera, voice, pet and modes work the same as with real Cozmo.",
+    sim_on_charger: "🔌 On charger", sim_off_charger: "🧲 Off charger", sim_pet: "Pet",
+    sim_pickup: "⬆️ Pick up", sim_putdown: "⬇️ Put down", sim_cliff_on: "⚠️ Cliff", sim_cliff_off: "✅ Clear cliff",
+    sim_cube: "Cube present", sim_reset: "♻️ Reset twin",
+    sim_charger: "on charger", sim_floor: "on floor", sim_cube_yes: "cube", sim_cube_no: "no cube",
     photos_refresh: "Reload gallery",
     photos_empty: "No photos yet. Press 📸 and they'll appear here.",
   },
@@ -666,6 +676,35 @@ function onStatus(s) {
     searchState.textContent = s.pet_search
       ? `${t("pet_activity_searching")}: ${s.pet_search}` : "";
   }
+  // Software twin mode (--sim): badge + sensor/actuator control card.
+  const simBadge = $("sim-badge");
+  if (simBadge) simBadge.style.display = s.sim_mode ? "" : "none";
+  const simCard = $("card-sim");
+  if (simCard) {
+    simCard.style.display = s.sim_mode ? "" : "none";
+    if (s.sim_mode) {
+      const tel = s.telemetry || {};
+      const pose = tel.pose || {};
+      const simStatus = $("sim-status");
+      if (simStatus) {
+        const parts = [];
+        if (pose.x !== undefined) {
+          parts.push(`📍 ${Math.round(pose.x)}, ${Math.round(pose.y)} · ${Math.round(pose.angle_deg)}°`);
+        }
+        parts.push(tel.on_charger ? `🔌 ${t("sim_charger")}` : `🧲 ${t("sim_floor")}`);
+        parts.push(s.cube && s.cube.seen ? `🧱 ${t("sim_cube_yes")}` : `🚫 ${t("sim_cube_no")}`);
+        if (s.battery_pct != null) parts.push(`🔋 ${s.battery_pct}%`);
+        if (tel.picked_up) parts.push("⬆️ picked");
+        if (tel.cliff) parts.push("⚠️ cliff");
+        simStatus.textContent = parts.join(" · ");
+      }
+      const cubeBox = $("sim-cube-on");
+      if (cubeBox && !cubeBox.matches(":active")) {
+        cubeBox.checked = !!(s.cube && s.cube.seen);
+      }
+    }
+  }
+
   // At-a-glance mode strip (conversation / wake / pet / search / cubes).
   const setChip = (id, text, on, extraOff) => {
     const el = $(id);
@@ -1183,6 +1222,24 @@ async function loadPetActivity() {
   } catch (e) { /* activity is best-effort */ }
 }
 $("btn-pet-activity-refresh").addEventListener("click", loadPetActivity);
+
+/* ---------------- Software twin control card (--sim) ---------------- */
+function simSend(cmd, extra) {
+  send({ action: "sim", cmd, ...(extra || {}) });
+}
+$("sim-on-charger").addEventListener("click", () => simSend("place_on_charger"));
+$("sim-off-charger").addEventListener("click", () => simSend("take_off_charger"));
+$("sim-pet").addEventListener("click", () => simSend("pet"));
+$("sim-pickup-true").addEventListener("click", () => simSend("pickup", { value: true }));
+$("sim-pickup-false").addEventListener("click", () => simSend("pickup", { value: false }));
+$("sim-cliff-on").addEventListener("click", () => simSend("cliff", { value: true }));
+$("sim-cliff-off").addEventListener("click", () => simSend("cliff", { value: false }));
+$("sim-cube-on").addEventListener("change", (e) => simSend("cube", { value: e.target.checked }));
+$("sim-reset").addEventListener("click", () => simSend("reset"));
+document.querySelectorAll("[data-sim-battery]").forEach((btn) => {
+  btn.addEventListener("click", () =>
+    simSend("battery", { pct: parseFloat(btn.dataset.simBattery) }));
+});
 
 /* ---------------- Semantic RAG memory inspector ---------------- */
 let ragFilter = "all";

@@ -549,3 +549,12 @@ input[type=color] { width: 32px; height: 32px; border: none; background: none; c
 .rag-kind.place { border-color: var(--accent2); color: var(--accent2); }
 .rag-kind.conversation { border-color: var(--accent); color: var(--accent); }
 .rag-score { float: right; font-size: 0.72rem; color: var(--text-dim); }
+
+/* ---------- Software twin (--sim) ---------- */
+.sim-card { border-color: var(--accent2); }
+.sim-badge { border-color: var(--accent2); color: var(--accent2); font-weight: 700; }
+.sim-check {
+  display: inline-flex; align-items: center; gap: 6px; font-size: 0.82rem;
+  color: var(--text-dim); background: var(--bg-input); border: 1px solid var(--border);
+  border-radius: 8px; padding: 4px 8px;
+}

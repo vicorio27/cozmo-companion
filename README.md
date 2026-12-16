@@ -53,6 +53,7 @@ Tested against a physical Cozmo (firmware **DEV 2458**, serial 211834892):
 - **Offline voice commands** — Vosk + push-to-talk from the web. ES/EN parser: *"cozmo forward 2"*, *"dance"*, *"lights red"*, *"say hello"*. Anything that is not a command goes to the LLM.
 - **Emotional system** — 8 emotions (happy, sad, curious, excited, tired, bored, scared, **angry/indignant**) driving lights, eyes, animations and the LLM prompt. Gets bored if ignored and wakes up when you interact.
 - **Autonomous pet mode 🐾** (different from the *Hands-free* conversation mode) — when idle (>15 s), Cozmo acts on his own every 18–45 s (`COZMO_PET_MIN_SECS`/`COZMO_PET_MAX_SECS`) according to mood: explores, dances, asks for attention, rests. While active he also **watches with the camera**: when he sees you arrive he greets you (45 % of the time with a joke, personalized if he knows you), and about 1 in 4 actions is a **routine-breaker surprise** (joke, light party, compliment, or a full spin off-charger). If a cube was seen recently he may go play with it. While exploring he **narrates what he sees**: YOLO detects objects in the camera (chair, laptop, cup, dog…) and Cozmo comments on them out loud with direction and a funny remark, without repeating himself until the scene changes; he also narrates what he finds mid-walk. **Built-in conversation**: with a mic/Vosk, pet mode listens for "Cozmo…" without pressing Talk (`pet_voice` option). **Target search**: "find a cup", "find Alejo" — he roams and narrates until he finds it (`stop searching` cancels); when in doubt he uses **place memory** (remembers where he saw each object or person). **Routines**: sleeps at night, plays by day, rests more on the charger and heads back to his base on low battery (~22% / 3.68 V). Everything he sees and does lands in the **🐾 Pet activity** card (`/api/pet_activity`). Options live in the setup wizard's **Robot modes** step. He never interrupts an active user.
+- **Cozmo logical twin 🧪** — `python run.py --sim` (or `COZMO_SIM=1`) runs the whole app against a **software copy of the hardware** (`companion/sim_robot.py`) with no physical robot/WiFi: differential kinematics/pose, charger & docking, battery, lift/head, lights, OLED face, timed speech, animations, synthetic camera (or a real image via `COZMO_SIM_SCENE_IMAGE`), events (picked up, cliff, falling, petting), cube and a Robot-identical API. Includes a **🧪 Logical twin** panel card to trigger those states/events and test changes before moving them to hardware; uses `data/twin/` so twin memory/settings stay separate from the real Cozmo.
 - **Persistent memory + semantic RAG 🧠** — SQLite stores every conversation, command, event, fact (`remember that ...`) and place where objects/people were seen in `data/companion.db`. Besides recent turns and the person profile, **every message retrieves relevant memories** by vector similarity (semantic RAG) + lexical overlap and injects them into the LLM prompt. Embedding backend: if an embedding model is available in Ollama (`bge-m3`, `nomic-embed-text`, `multilingual-e5-small`…) or you set `COZMO_EMBED_MODEL`, it uses neural embeddings; otherwise it falls back to a **zero-download offline 384-dim local embedding** (bilingual concepts + words + character n-grams, bringing ES/EN synonyms like perro/dog or taza/cup closer). When the backend/model changes, existing RAG memories are **automatically re-embedded in the background** (and a pre-RAG database is backfilled once). The panel's **🧠 Cozmo's RAG memory** card lets you inspect everything captured (chats, facts, places), filter by kind and search semantically; counter and clear button in the UI. Endpoint: `GET /api/rag`. To enable `bge-m3` on this PC: `ollama pull bge-m3` and restart the app (auto-detected; optionally `COZMO_EMBED_MODEL=bge-m3`).
 - **Voice customization 🎙️** — pick the PC TTS voice and a character preset (**Cozmo**, normal, robot, deep, chipmunk) with pitch/rate processing. Test button in the UI.
 - **Eye expressions 👁️** — 14 static faces (neutral, happy, angry, sad, sleepy, heart, wink, dizzy, surprised, confused, smug, scared, focused, excited). They persist across speech and animations.
@@ -85,6 +86,7 @@ Browser ←—WebSocket—→ FastAPI (Hub, asyncio)
 | `companion/llm.py` | Ollama `/api/chat` client with real history + personalities |
 | `companion/memory.py` | SQLite: interactions, people, facts, places, activity and vectorial RAG memory |
 | `companion/embeddings.py` | Local embeddings for semantic RAG: Ollama (bge-m3/nomic-embed-text) or zero-download 384d offline embedding (bilingual concepts + n-grams) |
+| `companion/sim_robot.py` | Cozmo hardware logical twin (`--sim`): kinematics, pose, charger, battery, synthetic camera, events, cube and Robot API |
 | `companion/pet_mode.py` | Autonomous mood-driven behavior thread |
 | `companion/perception.py` | Haar-cascade face detection + turn-to-center angle; on-demand YOLOv8 object detection (`cv2.dnn`, ONNX) |
 | `companion/faces.py` | Local LBPH face registry: enroll/recognize/forget people (`data/faces/`) |
@@ -323,6 +325,22 @@ Step by step:
 2. Connect your PC to Cozmo's WiFi (e.g. `Cozmo_XXXXXX`). The SSID may be **hidden**; the robot shows the PSK through lift movements.
 3. Click **Connect** in the web panel.
 
+## 🧪 Logical twin (test before going to hardware)
+
+The logical twin is a software copy of Cozmo's hardware exposing the same interface the server uses (`Robot`): mount and test all changes to modes, pet, RAG, camera, remote control, search, routines and events **before** moving them to the physical Cozmo.
+
+```powershell
+python run.py --sim          # or COZMO_SIM=1; stores memory/settings in data/twin/
+```
+
+- A **🧪 TWIN** badge appears in the header plus a **🧪 Logical twin** card to simulate: place/remove from charger, pick up/put down, cliff, pet, battery (100/50/15%), cube present and reset twin.
+- The virtual robot boots **connected on its charger** (set `COZMO_SIM_AUTOCONNECT=0` to test the Connect flow). Its `x/y/angle` pose responds to D-pad/WASD; the charger sits at the origin, so mark base + drive away + return home works end-to-end.
+- The synthetic camera draws a labeled room with a HUD; for real YOLO detections in the twin point `COZMO_SIM_SCENE_IMAGE` at a photo (`C:\path\photo.jpg`). Simulated speech duration is scaled (`COZMO_SIM_SPEECH_FACTOR=0.2` by default).
+- Recommended flow: `python -m pytest -q` → `python run.py --sim` → test card/modes/pet/camera in the browser → if all good, `python run.py` with the physical Cozmo.
+- Not simulated: real WiFi/pycozmo, audible TTS (timing only), real physical animations or cube BLE (routines are simplified).
+
+![Logical twin in --sim mode](docs/images/twin.png)
+
 ## ⚙️ Options
 
 ```
@@ -334,6 +352,7 @@ python run.py --personality unleashed # acid Cozmo by default
 python run.py --ollama-url URL        # remote Ollama
 python run.py --vosk-model PATH       # specific Vosk model
 python run.py --fps 8                 # smoother camera
+python run.py --sim                   # logical twin (no physical robot, data in data/twin/)
 python run.py --no-browser            # do not open the browser
 python run.py --log-level DEBUG       # detailed logs
 ```
@@ -362,6 +381,11 @@ Environment variables:
 | `COZMO_SOCIAL_LLM` | `0` | Use the LLM for social-scan lines (slower, more varied) |
 | `COZMO_EMBED_MODEL` | auto | Ollama embedding model for semantic RAG (`bge-m3`, `nomic-embed-text`, `multilingual-e5-small`…). If unset, auto-detects an installed one; otherwise uses the zero-download offline 384-dim local embedding (concepts + n-grams) (`off`/`hash` forces it) |
 | `COZMO_EMBED_URL` | `COZMO_OLLAMA_URL` | Ollama URL for embeddings (useful if served on another port) |
+| `COZMO_SIM` | `0` | `1` enables the logical twin (same as `--sim`) |
+| `COZMO_SIM_AUTOCONNECT` | `1` | `0` boots the twin disconnected to test the Connect button |
+| `COZMO_SIM_SCENE_IMAGE` | — | Path to a JPEG/PNG image used as the twin camera (useful for real YOLO/face tests) |
+| `COZMO_SIM_SPEECH_FACTOR` | `0.2` | Duration scale for simulated speech (1.0 = real timings) |
+| `COZMO_SIM_FPS` | `5` | Synthetic twin camera FPS |
 
 ## 🎞️ Animation assets
 
@@ -508,6 +532,7 @@ cozmo-companion/
     ├── embeddings.py
     ├── memory.py
     ├── settings.py
+    ├── sim_robot.py
     ├── pet_mode.py
     ├── perception.py
     ├── recorder.py

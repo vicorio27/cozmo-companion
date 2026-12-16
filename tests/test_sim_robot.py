@@ -1,0 +1,216 @@
+"""Software twin (SimRobot) tests: hardware model + app in --sim mode."""
+import asyncio
+import os
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from companion.config import Config  # noqa: E402
+from companion.server import create_app  # noqa: E402
+from companion.sim_robot import SimRobot  # noqa: E402
+
+
+class TestSimRobotHardwareModel(unittest.TestCase):
+    def setUp(self):
+        self.robot = SimRobot()
+        self.events = []
+        self.robot.on_event = lambda name, value: self.events.append((name, value))
+
+    def tearDown(self):
+        self.robot.shutdown()
+
+    def test_auto_connected_on_charger_telemetry(self):
+        self.assertTrue(self.robot.connected)
+        self.assertTrue(self.robot.link_ok)
+        self.assertTrue(self.robot.available)
+        self.assertLess(self.robot.heartbeat_age(), 1.0)
+        tel = self.robot.telemetry()
+        self.assertTrue(tel["on_charger"])
+        self.assertTrue(tel["charging"])
+        self.assertEqual(tel["orientation"], "ON_THREADS")
+        self.assertEqual(tel["pose"]["origin_id"], 1)
+        self.assertTrue(tel["pose"]["fresh"])
+        self.assertEqual(self.robot.battery_voltage(), 4.02)
+        self.assertEqual(self.robot.animation_count, len(self.robot.animation_names))
+        self.assertTrue(self.robot.animations_loaded)
+
+    def test_drive_turn_off_and_back_onto_charger(self):
+        self.robot.drive(100.0, 100.0, 0.4)
+        tel = self.robot.telemetry()
+        self.assertFalse(tel["on_charger"])
+        self.assertFalse(tel["charging"])
+        self.assertGreater(tel["pose"]["x"], 25)
+        self.assertIn(("on_charger", False), self.events)
+        # Turn in place (130 deg/s -> ~1s for 130°, keep small).
+        x0 = tel["pose"]["x"]
+        self.robot.turn(45.0)
+        tel2 = self.robot.telemetry()
+        self.assertAlmostEqual(tel2["pose"]["x"], x0, delta=2.0)
+        self.assertGreater(abs(tel2["pose"]["angle_deg"]), 10.0)
+        # Drive off and stage + reverse docking from known pose.
+        self.robot.sim_command({"cmd": "reset"})
+        self.robot.sim_command({"cmd": "pose", "x": 150.0, "y": 0.0, "angle_deg": 0.0})
+        self.robot.sim_command({"cmd": "take_off_charger"})
+        self.assertTrue(self.robot.dock_reverse())
+        self.assertTrue(self.robot.telemetry()["on_charger"])
+
+    def test_go_to_pose_and_home_flow(self):
+        self.robot.drive(80.0, 80.0, 0.3)
+        with self.assertRaises(ValueError):
+            self.robot.go_to_pose(2000.0, 0.0)
+        self.assertTrue(self.robot.go_to_pose(120.0, 40.0, 30.0))
+        pose = self.robot.telemetry()["pose"]
+        self.assertAlmostEqual(pose["x"], 120.0, places=1)
+        self.assertAlmostEqual(pose["y"], 40.0, places=1)
+        self.assertAlmostEqual(pose["angle_deg"], 30.0, places=1)
+        with self.assertRaises(RuntimeError):
+            self.robot.disconnect()
+            time.sleep(0.1)
+            self.robot.go_to_pose(0.0, 0.0)
+
+    def test_camera_toggle_frames_and_photo(self):
+        self.assertFalse(self.robot.camera_enabled)
+        self.assertIsNone(self.robot.latest_jpeg())
+        self.robot.set_camera(True)
+        self.assertTrue(self.robot.camera_enabled)
+        jpeg = self.robot.latest_jpeg(70)
+        self.assertIsNotNone(jpeg)
+        self.assertTrue(jpeg.startswith(b"\xff\xd8"))
+        ts = self.robot.latest_frame_ts()
+        self.assertGreater(ts, 0)
+        jpeg2 = self.robot.latest_jpeg_since(ts, timeout=1.5, quality=70)
+        self.assertIsNotNone(jpeg2)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "shot.jpg"
+            saved = self.robot.save_photo(path)
+            self.assertIsNotNone(saved)
+            self.assertTrue(path.is_file())
+        self.robot.set_camera(False)
+        self.assertFalse(self.robot.camera_enabled)
+        self.assertIsNone(self.robot.latest_jpeg())
+        self.assertEqual(self.robot.latest_frame_ts(), 0.0)
+
+    def test_actuators_face_lights_speech_and_anim(self):
+        self.robot.move_head(0.9)
+        self.robot.move_lift(0.2)
+        tel = self.robot.telemetry()
+        self.assertGreater(tel["head_deg"], 20)
+        self.assertLess(tel["lift"], 0.3)
+        self.assertTrue(self.robot.set_face("happy"))
+        self.assertFalse(self.robot.set_face("not-a-face"))
+        self.assertEqual(self.robot.face_expression, "happy")
+        self.assertTrue(self.robot.set_face("auto"))
+        self.assertEqual(self.robot.face_expression, "auto")
+        self.assertTrue(self.robot.set_face_text("HOLA"))
+        self.assertTrue(self.robot.play_anim("anim_pounce_success_01"))
+        self.robot.set_lights((10, 20, 30))
+        self.robot.lights_off()
+        self.assertTrue(self.robot.say("Hola. ¿Qué tal?"))
+        self.assertTrue(self.robot.last_spoken.startswith("Hola"))
+        self.assertFalse(self.robot.is_speaking)
+        self.robot.dance()
+        self.robot.look_around()
+
+    def test_sim_commands_events_and_syringes(self):
+        self.events.clear()
+        res = self.robot.sim_command({"cmd": "pickup", "value": True})
+        self.assertTrue(res["ok"])
+        self.assertTrue(self.robot.telemetry()["picked_up"])
+        self.assertIn(("picked_up", True), self.events)
+        self.robot.sim_command({"cmd": "pickup", "value": False})
+        self.robot.sim_command({"cmd": "pet"})
+        self.assertIn("petted", [e[0] for e in self.events])
+        self.robot.sim_command({"cmd": "cliff", "value": True})
+        self.assertTrue(self.robot.telemetry()["cliff"])
+        self.robot.sim_command({"cmd": "cliff", "value": False})
+        self.robot.sim_command({"cmd": "battery", "pct": 15})
+        self.assertLess(self.robot.battery_voltage(), 3.6)
+        self.robot.sim_command({"cmd": "place_on_charger"})
+        self.assertTrue(self.robot.telemetry()["on_charger"])
+        self.robot.sim_command({"cmd": "cube", "value": True})
+        self.assertTrue(self.robot.cube_fresh())
+        self.assertTrue(self.robot.cube_info()["seen"])
+        self.assertTrue(self.robot.find_cube())
+        self.assertEqual(self.robot.cube_routine("line"), "lined")
+        self.assertEqual(self.robot.connect_cube(), 1)
+        self.assertTrue(self.robot.set_cube_lights("cyan"))
+        self.robot.sim_command({"cmd": "cube", "value": False})
+        self.assertFalse(self.robot.cube_fresh())
+        bad = self.robot.sim_command({"cmd": "nope"})
+        self.assertFalse(bad["ok"])
+
+    def test_disconnect_and_reconnect(self):
+        done = []
+        self.robot.disconnect()
+        deadline = time.time() + 2
+        while time.time() < deadline and self.robot.connected:
+            time.sleep(0.02)
+        self.assertFalse(self.robot.connected)
+        self.assertIsNone(self.robot.battery_voltage())
+        self.robot.connect(on_done=lambda ok, msg: done.append((ok, msg)))
+        deadline = time.time() + 2
+        while time.time() < deadline and not self.robot.connected:
+            time.sleep(0.02)
+        self.assertTrue(self.robot.connected)
+        self.assertTrue(done and done[0][0])
+
+
+class TestServerSimMode(unittest.TestCase):
+    def _config(self, tmp: Path) -> Config:
+        (tmp / "photos").mkdir(exist_ok=True)
+        (tmp / "recordings").mkdir(exist_ok=True)
+        config = Config()
+        config.photos_dir = tmp / "photos"
+        config.recordings_dir = tmp / "recordings"
+        config.data_dir = tmp / "data"
+        config.vosk_model = None
+        config.ollama_url = ""
+        config.sim_mode = True
+        return config
+
+    def test_hub_uses_sim_robot_and_handles_sim_action(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            hub = create_app(self._config(root)).state.hub
+            try:
+                self.assertIsInstance(hub.robot, SimRobot)
+                status = hub.status()
+                self.assertTrue(status["sim_mode"])
+                self.assertTrue(status["connected"])
+                self.assertTrue(status["robot_link_ok"])
+                self.assertEqual(status["telemetry"]["orientation"], "ON_THREADS")
+
+                async def run():
+                    hub.loop = asyncio.get_running_loop()
+                    await hub.dispatch({"action": "sim", "cmd": "pickup", "value": True}, None)
+                    await asyncio.sleep(0.1)
+
+                asyncio.run(run())
+                self.assertTrue(hub.robot.telemetry()["picked_up"])
+                # Camera via the normal websocket action works on the twin.
+                async def cam():
+                    hub.loop = asyncio.get_running_loop()
+                    await hub.dispatch({"action": "camera", "enabled": True}, None)
+                asyncio.run(cam())
+                self.assertTrue(hub.robot.camera_enabled)
+                jpeg = hub.robot.latest_jpeg()
+                self.assertIsNotNone(jpeg)
+            finally:
+                hub.memory.close()
+                hub.pet.stop()
+                hub.robot.shutdown()
+
+    def test_sim_mode_defaults_and_env(self):
+        with mock.patch.dict(os.environ, {"COZMO_SIM": "1"}):
+            self.assertTrue(Config().sim_mode)
+        with mock.patch.dict(os.environ, {"COZMO_SIM": "0"}):
+            self.assertFalse(Config().sim_mode)
+
+
+if __name__ == "__main__":
+    unittest.main()

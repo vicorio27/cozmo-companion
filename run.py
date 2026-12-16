@@ -73,6 +73,11 @@ def parse_args(argv=None):
     parser.add_argument("--vosk-model", default=None, help="Path to a Vosk model directory")
     parser.add_argument("--fps", type=float, default=None, help="Camera frames per second (default: 5)")
     parser.add_argument("--no-browser", action="store_true", help="Do not open the browser")
+    parser.add_argument(
+        "--sim",
+        action="store_true",
+        help="Run against the Cozmo software twin (simulated hardware, no physical robot)",
+    )
     parser.add_argument("--tls-cert", default=None, help="TLS certificate PEM (enables HTTPS; needed for phone mic on LAN)")
     parser.add_argument("--tls-key", default=None, help="TLS private key PEM (pair with --tls-cert)")
     parser.add_argument("--log-level", default="INFO", help="DEBUG, INFO, WARNING...")
@@ -123,6 +128,10 @@ def main(argv=None) -> int:
         config.vosk_model = Path(args.vosk_model)
     if args.fps:
         config.camera_fps = args.fps
+    if args.sim:
+        config.sim_mode = True
+        # Keep the twin's settings/memory separate from the real robot's.
+        config.data_dir = config.data_dir / "twin"
 
     # If the configured port is taken (Docker/WSL often owns 8000), fall back
     # to the next free one instead of dying with a bind error or a foreign 404.
@@ -153,8 +162,10 @@ def main(argv=None) -> int:
     Idioma:      {config.language}
     LLM:         {config.ollama_model} @ {config.ollama_url}
     Voz (Vosk):  {config.vosk_model or 'no encontrado'}
+    Robot:       {'🧪 GEMELO LÓGICO (simulación, sin robot físico)' if config.sim_mode else 'hardware real (WiFi)'}
+    Datos:       {config.data_dir}
     ─────────────────────────────────────────
-    Conecta tu PC a la WiFi de Cozmo y pulsa «Conectar» en la web.
+    {'Prueba aquí los cambios antes de bajarlos al Cozmo físico.' if config.sim_mode else 'Conecta tu PC a la WiFi de Cozmo y pulsa «Conectar» en la web.'}
     """)
 
     if not args.no_browser:

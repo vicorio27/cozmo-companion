@@ -55,6 +55,7 @@ from .pet_mode import OBJECT_NAMES, SEARCH_LINES, PetMode, object_query
 from .recorder import VideoRecorder
 from .robot import AUTO_RETURN_VOLTAGE, HEARTBEAT_TIMEOUT_SECS, Robot, dock_staging_pose, same_pose_origin, should_auto_return
 from .settings import DEFAULT_PROFILE, load_settings, save_settings
+from .sim_robot import SimRobot
 from .social import bollos_setup, parse_spoken_number, pick_angry, pick_greeting, pick_joke, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock, pick_song, random_bollos_target
 from .stt import VoskListener, stt_available
 from .tts import list_voices, preset_list, tts_available
@@ -514,7 +515,7 @@ class Hub:
         self.loop: Optional[asyncio.AbstractEventLoop] = None
         self.clients: Set[WebSocket] = set()
 
-        self.robot = Robot()
+        self.robot = SimRobot() if getattr(config, "sim_mode", False) else Robot()
         self.robot.on_event = self._on_robot_event
         self.robot.tts_lang = self.lang
         if self.settings.get("tts_voice"):
@@ -1084,6 +1085,7 @@ class Hub:
         return {
             "type": "status",
             "connected": self.robot.connected,
+            "sim_mode": bool(getattr(self.config, "sim_mode", False)),
             "robot_link_ok": self.robot.link_ok,
             "heartbeat_age_s": (
                 round(age, 1) if (age := self.robot.heartbeat_age()) is not None else None
@@ -3920,6 +3922,21 @@ class Hub:
                 await self.broadcast(self.status())
         elif action == "apply_profile":
             await self._apply_default_profile(str(msg.get("name", "default")))
+        elif action == "sim":
+            sim_cmd = getattr(self.robot, "sim_command", None)
+            if sim_cmd is None:
+                await self.log_to_ui(
+                    "🧪 Este panel no está en modo gemelo: inicia con --sim."
+                    if self.lang == "es" else
+                    "🧪 This panel is not in twin mode: start with --sim.",
+                    "warn",
+                )
+            else:
+                self.emotions.interact()
+                result = sim_cmd(msg)
+                if not result.get("ok"):
+                    await self.log_to_ui(f"🧪 {result.get('error')}", "warn")
+                await self.broadcast(self.status())
         elif action == "lang":
             lang = str(msg.get("lang", ""))
             if lang in LOG_STRINGS:

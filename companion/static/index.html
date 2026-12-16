@@ -14,6 +14,7 @@
     <span class="logo">🤖</span>
     <h1>Cozmo Companion</h1>
     <span class="version" id="version"></span>
+    <span class="status-pill sim-badge" id="sim-badge" style="display:none" title="Gemelo lógico de Cozmo activo">🧪 TWIN</span>
   </div>
   <div class="topbar-right">
     <div class="status-pill" id="conn-pill">
@@ -131,6 +132,34 @@
       <div class="swatches" id="swatches" data-help="lights"></div>
       <input type="color" id="color-picker" value="#00ff00" title="Color personalizado" disabled data-help="color_custom">
     </div>
+  </section>
+
+  <!-- GEMELO LÓGICO (solo modo --sim) -->
+  <section class="card sim-card" id="card-sim" style="display:none">
+    <div class="card-header">
+      <h2 data-i18n="sim_title">🧪 Gemelo lógico</h2>
+      <span class="battery-state" id="sim-state-badge">SIM</span>
+    </div>
+    <p class="hint" data-i18n="sim_hint">Copia software del hardware de Cozmo: prueba aquí los cambios antes de bajarlos al robot físico. Los controles de movimiento, cámara, voz, mascota y modos funcionan igual que con el Cozmo real.</p>
+    <div class="row wrap">
+      <button class="btn btn-small" id="sim-on-charger" data-i18n="sim_on_charger">🔌 En cargador</button>
+      <button class="btn btn-small" id="sim-off-charger" data-i18n="sim_off_charger">🧲 Fuera del cargador</button>
+      <button class="btn btn-small" id="sim-pet">✋ <span data-i18n="sim_pet">Acariciar</span></button>
+    </div>
+    <div class="row wrap">
+      <button class="btn btn-small" id="sim-pickup-true" data-i18n="sim_pickup">⬆️ Levantar</button>
+      <button class="btn btn-small" id="sim-pickup-false" data-i18n="sim_putdown">⬇️ Apoyar</button>
+      <button class="btn btn-small" id="sim-cliff-on" data-i18n="sim_cliff_on">⚠️ Borde</button>
+      <button class="btn btn-small" id="sim-cliff-off" data-i18n="sim_cliff_off">✅ Quitar borde</button>
+    </div>
+    <div class="row wrap">
+      <button class="btn btn-small" data-sim-battery="100">🔋 100%</button>
+      <button class="btn btn-small" data-sim-battery="50">🔋 50%</button>
+      <button class="btn btn-small" data-sim-battery="15">🪫 15%</button>
+      <label class="sim-check"><input type="checkbox" id="sim-cube-on"> 🧱 <span data-i18n="sim_cube">Cubo presente</span></label>
+      <button class="btn btn-small btn-ghost" id="sim-reset" data-i18n="sim_reset">♻️ Reiniciar twin</button>
+    </div>
+    <div class="hint" id="sim-status">—</div>
   </section>
 
   <!-- CHAT / VOZ -->

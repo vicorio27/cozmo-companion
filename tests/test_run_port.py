@@ -37,6 +37,12 @@ class TestParseArgs(unittest.TestCase):
         args = run.parse_args([])
         self.assertIsNone(args.port)
         self.assertIsNone(args.host)
+        self.assertFalse(args.sim)
+
+    def test_sim_flag(self):
+        args = run.parse_args(["--sim", "--no-browser"])
+        self.assertTrue(args.sim)
+        self.assertTrue(args.no_browser)
 
 
 class TestFindFreePort(unittest.TestCase):

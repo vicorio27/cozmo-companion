@@ -105,6 +105,12 @@ class Config:
 
     vosk_model: Optional[Path] = field(default_factory=find_vosk_model)
     yolo_model: Optional[Path] = field(default_factory=find_yolo_model)
+    # Software twin mode: run the whole app against the logical Cozmo model
+    # (companion/sim_robot.py) instead of physical robot hardware.
+    sim_mode: bool = field(
+        default_factory=lambda: os.environ.get("COZMO_SIM", "0").strip().lower()
+        in ("1", "true", "yes", "on")
+    )
 
     photos_dir: Path = field(default_factory=lambda: PROJECT_ROOT / "photos")
     recordings_dir: Path = field(default_factory=lambda: PROJECT_ROOT / "recordings")
