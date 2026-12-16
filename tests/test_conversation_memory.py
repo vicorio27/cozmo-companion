@@ -50,6 +50,7 @@ class TestConversationMemoryHub(unittest.TestCase):
         config.recordings_dir = tmp / "recordings"
         config.data_dir = tmp / "data"
         config.vosk_model = None
+        config.ollama_url = ""
         return config
 
     def test_facts_roundtrip_and_clear(self):

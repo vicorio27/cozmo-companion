@@ -28,6 +28,7 @@ class TestServerSmoke(unittest.TestCase):
         config.recordings_dir = root / "recordings"
         config.data_dir = root / "data"
         config.vosk_model = None  # no microphone/STT in tests
+        config.ollama_url = ""  # offline embeddings (no Ollama dependency)
         self.app = create_app(config)
         self.hub = self.app.state.hub
         self.client = TestClient(self.app)

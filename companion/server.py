@@ -555,6 +555,7 @@ class Hub:
         )
         self.embedder = Embedder(config.ollama_url)
         self.memory = Memory(config.data_dir / "companion.db", embedder=self.embedder)
+        self._rag_stop_event = threading.Event()
         self._pet_scene_cache: dict = {}
         self._pet_scene_lock = threading.Lock()
         self._pet_voice_active = False
@@ -1004,6 +1005,22 @@ class Hub:
         if not self.settings.get("pet_voice", True) and self._pet_voice_active:
             self._toggle_wake(False, persist=False)
         self._sync_pet_voice()
+
+    def _run_rag_reindex(self) -> None:
+        """Background legacy RAG backfill + re-embed after backend changes."""
+        try:
+            result = self.memory.startup_rag_maintenance(
+                stop_event=self._rag_stop_event
+            )
+            if result.get("backfilled") or result.get("reindexed"):
+                log.info(
+                    "RAG maintenance: backfilled=%d reindexed=%d model=%s",
+                    result.get("backfilled", 0),
+                    result.get("reindexed", 0),
+                    self.embedder.info().get("model"),
+                )
+        except Exception:  # noqa: BLE001
+            log.exception("RAG reindex failed")
 
     def _apply_startup_modes(self) -> None:
         """Restore saved mode defaults once the event loop is running."""
@@ -5121,6 +5138,18 @@ def create_app(config: Config) -> FastAPI:
         hub._llm_ok = hub.llm.is_reachable()
         hub._llm_checked = time.time()
         hub._apply_startup_modes()
+        # If the embedding backend/model changed (e.g. installed bge-m3 after
+        # using the offline hash), re-embed stored memories in the background.
+        try:
+            if hub.memory.rag_maintenance_needed():
+                hub._rag_stop_event.clear()
+                threading.Thread(
+                    target=hub._run_rag_reindex,
+                    name="rag-reindex",
+                    daemon=True,
+                ).start()
+        except Exception:  # noqa: BLE001
+            log.exception("Could not start RAG reindex thread")
         hub._tasks = [
             asyncio.create_task(hub._camera_loop()),
             asyncio.create_task(hub._status_loop()),
@@ -5130,6 +5159,7 @@ def create_app(config: Config) -> FastAPI:
         try:
             yield
         finally:
+            hub._rag_stop_event.set()
             for task in hub._tasks:
                 task.cancel()
             if hub.stt:
@@ -5196,6 +5226,14 @@ def create_app(config: Config) -> FastAPI:
     async def rag_memory(limit: int = 120, kind: str = "", q: str = ""):
         """Inspect what Cozmo's semantic RAG memory has captured."""
         lim = max(1, min(int(limit or 100), 300))
+        # Resolve the backend once even on an empty database so the card shows
+        # Ollama/bge-m3 as soon as it is installed (not a stale hash label).
+        if hub.embedder.backend == "hash" and hub.embedder.probe():
+            try:
+                loop = asyncio.get_running_loop()
+                await loop.run_in_executor(None, hub.embedder.embed, "__probe__")
+            except Exception:  # noqa: BLE001
+                pass
         entries = hub.memory.rag_entries(
             limit=lim, kind=kind or None, query=q or None
         )

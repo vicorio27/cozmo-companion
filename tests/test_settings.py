@@ -87,6 +87,7 @@ class TestHubPersistedSetup(unittest.TestCase):
         config.recordings_dir = tmp / "recordings"
         config.data_dir = tmp / "data"
         config.vosk_model = None
+        config.ollama_url = ""
         return config
 
     def test_saved_defaults_are_applied_at_startup(self):
@@ -296,6 +297,7 @@ class TestHubPetVoiceSearchActivity(unittest.TestCase):
         config.recordings_dir = tmp / "recordings"
         config.data_dir = tmp / "data"
         config.vosk_model = None
+        config.ollama_url = ""
         return config
 
     def test_resolve_search_targets(self):

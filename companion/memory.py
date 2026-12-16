@@ -493,49 +493,162 @@ class Memory:
         except sqlite3.Error as e:
             log.warning("Could not index RAG memory: %s", e)
 
-    def _backfill_rag_if_needed(self) -> None:
-        """Index an existing pre-RAG database once on first startup."""
+    def _collect_backfill_items(self, limit: int = 150) -> List[dict]:
+        """Items from a pre-RAG database to index once (empty if RAG exists)."""
         try:
             with self._lock:
                 count = int(
                     self._conn.execute("SELECT COUNT(*) FROM rag_memories").fetchone()[0]
                 )
                 if count > 0:
-                    return
+                    return []
                 rows = self._conn.execute(
-                    "SELECT ts, kind, text, person_id FROM interactions "
-                    "WHERE kind IN (?, ?) ORDER BY ts DESC LIMIT 150",
-                    (KIND_USER, KIND_COZMO),
+                    "SELECT id, ts, kind, text, person_id FROM interactions "
+                    "WHERE kind IN (?, ?) ORDER BY ts DESC LIMIT ?",
+                    (KIND_USER, KIND_COZMO, limit),
                 ).fetchall()
                 facts = self._conn.execute(
-                    "SELECT ts, text FROM facts ORDER BY id DESC LIMIT 50"
+                    "SELECT id, ts, text FROM facts ORDER BY id DESC LIMIT 50"
                 ).fetchall()
                 places = self._conn.execute(
                     "SELECT ts, kind, name, direction FROM places"
                 ).fetchall()
         except sqlite3.Error:
-            return
-        if not rows and not facts and not places:
-            return
+            return []
+        items: List[dict] = []
+        for rid, ts, kind, text, pid in reversed(rows):
+            items.append({
+                "kind": "conversation", "text": text,
+                "speaker": "user" if kind == KIND_USER else "cozmo",
+                "person_id": pid, "ts": ts,
+                "source_key": f"interaction:{rid}",
+            })
+        for fid, ts, text in reversed(facts):
+            items.append({
+                "kind": "fact", "text": text, "speaker": "user",
+                "ts": ts, "source_key": f"fact:{fid}",
+            })
+        for ts, pkind, name, direction in places:
+            text = f"{name} {direction or ''}".strip()
+            items.append({
+                "kind": "place", "text": text, "speaker": pkind, "ts": ts,
+                "source_key": f"place:{pkind}:{name.lower()}",
+            })
+        return items
+
+    def _store_backfill_batched(
+        self,
+        items: List[dict],
+        batch_size: int = 16,
+        stop_event=None,
+    ) -> int:
+        """Embed and insert backfill items in batches (Ollama-friendly)."""
+        if not items:
+            return 0
+        total = 0
+        step = max(1, min(int(batch_size or 16), 64))
+        for i in range(0, len(items), step):
+            if stop_event is not None and stop_event.is_set():
+                break
+            chunk = items[i:i + step]
+            texts = [str(it.get("text") or "")[:MAX_TEXT_LEN] for it in chunk]
+            try:
+                vecs = self._embedder.embed_many(texts, batch_size=step)
+            except Exception as e:  # noqa: BLE001
+                log.warning("RAG backfill embedding failed: %s", e)
+                break
+            if len(vecs) != len(chunk):
+                break
+            info = self._embedder.info()
+            model = info.get("model")
+            try:
+                with self._lock:
+                    for it, vec in zip(chunk, vecs):
+                        blob = to_blob(vec)
+                        dim = len(vec) if hasattr(vec, "__len__") else 0
+                        if it.get("source_key"):
+                            self._conn.execute(
+                                "INSERT INTO rag_memories (ts, kind, speaker, person_id, "
+                                "text, embedding, embed_model, dim, source_key) "
+                                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                                "ON CONFLICT(source_key) DO UPDATE SET ts = excluded.ts, "
+                                "kind = excluded.kind, speaker = excluded.speaker, "
+                                "person_id = excluded.person_id, text = excluded.text, "
+                                "embedding = excluded.embedding, "
+                                "embed_model = excluded.embed_model, dim = excluded.dim",
+                                (
+                                    float(it.get("ts") or time.time()), it.get("kind") or "conversation",
+                                    it.get("speaker"), it.get("person_id"),
+                                    str(it.get("text") or "")[:MAX_TEXT_LEN],
+                                    blob, model, dim, it.get("source_key"),
+                                ),
+                            )
+                        else:
+                            self._conn.execute(
+                                "INSERT INTO rag_memories (ts, kind, speaker, person_id, "
+                                "text, embedding, embed_model, dim, source_key) "
+                                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+                                (
+                                    float(it.get("ts") or time.time()), it.get("kind") or "conversation",
+                                    it.get("speaker"), it.get("person_id"),
+                                    str(it.get("text") or "")[:MAX_TEXT_LEN],
+                                    blob, model, dim,
+                                ),
+                            )
+                    self._conn.commit()
+                total += len(chunk)
+            except sqlite3.Error as e:
+                log.warning("RAG backfill insert failed: %s", e)
+                break
+        return total
+
+    def _backfill_rag_if_needed(self) -> None:
+        """Index an existing pre-RAG database once on first startup.
+
+        With the fast offline embedder this runs synchronously during init.
+        With a neural Ollama model it is deferred to the hub's background
+        maintenance thread (batched embeddings) so startup is not blocked.
+        """
         try:
             neural = self._embedder.probe()
         except Exception:  # noqa: BLE001
             neural = False
-        limit = 40 if neural else 150
-        for ts, kind, text, pid in reversed(rows[:limit]):
-            self._index_rag(
-                "conversation", text,
-                speaker="user" if kind == KIND_USER else "cozmo",
-                person_id=pid, ts=ts,
-            )
-        for ts, text in reversed(facts):
-            self._index_rag("fact", text, speaker="user", ts=ts)
-        for ts, pkind, name, direction in places:
-            text = f"{name} {direction or ''}".strip()
-            self._index_rag(
-                "place", text, speaker=pkind,
-                source_key=f"place:{pkind}:{name.lower()}", ts=ts,
-            )
+        if neural:
+            return
+        items = self._collect_backfill_items(limit=150)
+        if items:
+            self._store_backfill_batched(items, batch_size=32)
+
+    def rag_maintenance_needed(self) -> bool:
+        """True when a legacy backfill and/or embedding migration is pending."""
+        try:
+            with self._lock:
+                if int(self._conn.execute(
+                    "SELECT COUNT(*) FROM rag_memories"
+                ).fetchone()[0]) > 0:
+                    return True
+                n = self._conn.execute(
+                    "SELECT (SELECT COUNT(*) FROM interactions WHERE kind IN (?, ?)) "
+                    "+ (SELECT COUNT(*) FROM facts) + (SELECT COUNT(*) FROM places)",
+                    (KIND_USER, KIND_COZMO),
+                ).fetchone()[0]
+                return int(n or 0) > 0
+        except sqlite3.Error:
+            return False
+
+    def startup_rag_maintenance(self, stop_event=None) -> dict:
+        """Run legacy backfill (batched) + model-change reindex if needed."""
+        result = {"backfilled": 0, "reindexed": 0}
+        if self.rag_count() == 0:
+            items = self._collect_backfill_items(limit=150)
+            if items:
+                result["backfilled"] = self._store_backfill_batched(
+                    items, batch_size=16, stop_event=stop_event
+                )
+        result["reindexed"] = self.reindex_rag_if_needed(
+            batch_size=16, stop_event=stop_event
+        )
+        return result
 
     def semantic_search(
         self,
@@ -558,22 +671,25 @@ class Memory:
         try:
             with self._lock:
                 rows = self._conn.execute(
-                    "SELECT id, ts, kind, speaker, person_id, text, embedding, dim "
+                    "SELECT id, ts, kind, speaker, person_id, text, embedding, dim, embed_model "
                     "FROM rag_memories ORDER BY ts DESC LIMIT 1500"
                 ).fetchall()
         except sqlite3.Error as e:
             log.warning("Could not read RAG memories: %s", e)
             return []
         q_fold = self._fold(query)
+        cur_model = self._embedder.info().get("model")
         now = time.time()
         scored = []
         for row in rows:
-            rid, ts, kind, speaker, pid, text, blob, dim = row
+            rid, ts, kind, speaker, pid, text, blob, dim, row_model = row
             if person_id and pid and pid != person_id:
                 continue
             if self._fold(text) == q_fold:
                 continue
-            vec = from_blob(blob, dim)
+            vec = None
+            if not cur_model or not row_model or row_model == cur_model:
+                vec = from_blob(blob, dim)
             score = cosine(qvec, vec)
             # If the embeddings came from a different model/dimension, fall
             # back to a light lexical overlap so retrieval never goes silent.
@@ -591,6 +707,17 @@ class Memory:
             })
         scored.sort(key=lambda r: r["score"], reverse=True)
         return scored[:limit]
+
+    def rag_embedding_models(self) -> List[str]:
+        """Distinct embedding model tags currently stored in RAG memories."""
+        try:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT DISTINCT COALESCE(embed_model, '') FROM rag_memories"
+                ).fetchall()
+            return [str(r[0]) for r in rows if r and r[0]]
+        except sqlite3.Error:
+            return []
 
     def rag_entries(
         self,
@@ -639,6 +766,87 @@ class Memory:
             }
             for r in rows
         ]
+
+    def reindex_rag_if_needed(
+        self,
+        force: bool = False,
+        batch_size: int = 16,
+        stop_event=None,
+    ) -> int:
+        """Re-embed stored RAG memories after switching embedding backend/model.
+
+        Safe to run in a background thread: vectors are computed outside the
+        SQLite lock and rows are updated in small committed batches. Returns
+        the number of memories re-embedded.
+        """
+        if self.rag_count() == 0:
+            return 0
+        try:
+            # Force backend detection and learn the actual model/dim in use.
+            self._embedder.embed("__probe__")
+            info = self._embedder.info()
+            cur_model = info.get("model")
+            cur_dim = int(info.get("dim") or 0)
+        except Exception as e:  # noqa: BLE001
+            log.warning("RAG reindex probe failed: %s", e)
+            return 0
+        if not cur_model or not cur_dim:
+            return 0
+        try:
+            with self._lock:
+                if force:
+                    rows = self._conn.execute(
+                        "SELECT id, text FROM rag_memories ORDER BY id"
+                    ).fetchall()
+                else:
+                    rows = self._conn.execute(
+                        "SELECT id, text FROM rag_memories WHERE embedding IS NULL "
+                        "OR embed_model IS NOT ? OR dim IS NOT ? OR length(embedding) != ? "
+                        "ORDER BY id",
+                        (cur_model, cur_dim, cur_dim * 4),
+                    ).fetchall()
+        except sqlite3.Error as e:
+            log.warning("Could not scan RAG memories for reindex: %s", e)
+            return 0
+        if not rows:
+            return 0
+        log.info(
+            "Re-indexing %d RAG memories with %s (%dd)",
+            len(rows), cur_model, cur_dim,
+        )
+        migrated = 0
+        step = max(1, min(int(batch_size or 16), 64))
+        for i in range(0, len(rows), step):
+            if stop_event is not None and stop_event.is_set():
+                break
+            chunk = rows[i:i + step]
+            texts = [str(r[1] or "") for r in chunk]
+            try:
+                vecs = self._embedder.embed_many(texts, batch_size=step)
+            except Exception as e:  # noqa: BLE001
+                log.warning("RAG reindex batch failed: %s", e)
+                break
+            info = self._embedder.info()
+            cur_model = info.get("model") or cur_model
+            cur_dim = int(info.get("dim") or cur_dim)
+            if len(vecs) != len(chunk):
+                log.warning("RAG reindex batch size mismatch; stopping")
+                break
+            try:
+                with self._lock:
+                    for (rid, _text), vec in zip(chunk, vecs):
+                        dim_now = len(vec) if hasattr(vec, "__len__") else cur_dim
+                        self._conn.execute(
+                            "UPDATE rag_memories SET embedding = ?, embed_model = ?, "
+                            "dim = ? WHERE id = ?",
+                            (to_blob(vec), cur_model, dim_now, rid),
+                        )
+                    self._conn.commit()
+                migrated += len(chunk)
+            except sqlite3.Error as e:
+                log.warning("Could not update RAG embeddings: %s", e)
+                break
+        return migrated
 
     def rag_counts(self) -> dict:
         counts = {"all": 0, "conversation": 0, "fact": 0, "place": 0}

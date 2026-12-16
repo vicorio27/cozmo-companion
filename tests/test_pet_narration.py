@@ -269,6 +269,7 @@ class TestServerSceneInfo(unittest.TestCase):
         config.recordings_dir = root / "recordings"
         config.data_dir = root / "data"
         config.vosk_model = None
+        config.ollama_url = ""
         app = create_app(config)
         hub = app.state.hub
         hub.robot = FakeServerRobot()

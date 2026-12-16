@@ -27,6 +27,17 @@ class TestEmbeddings(unittest.TestCase):
         unrelated = hash_embed("mañana va a llover mucho")
         self.assertGreater(cosine(base, related), cosine(base, unrelated))
 
+    def test_offline_concepts_bridge_synonyms_and_languages(self):
+        self.assertGreater(
+            cosine(hash_embed("mi perro Toby"), hash_embed("my dog Toby")), 0.4
+        )
+        self.assertGreater(
+            cosine(hash_embed("una taza de café"), hash_embed("a cup of coffee")), 0.35
+        )
+        self.assertLess(
+            cosine(hash_embed("mi perro Toby"), hash_embed("receta de pasta")), 0.25
+        )
+
     def test_embedder_offline_fallback_info(self):
         emb = Embedder(ollama_url="")
         vec = emb.embed("hola mundo")
@@ -93,6 +104,52 @@ class TestSemanticMemory(unittest.TestCase):
             finally:
                 mem.close()
 
+
+    def test_reindex_migrates_vectors_after_backend_change(self):
+        class FakeEmbedder:
+            def __init__(self):
+                self.backend = "fake"
+                self.model = "fake-8"
+                self.dim = 8
+
+            def info(self):
+                return {"backend": self.backend, "model": self.model, "dim": self.dim}
+
+            def probe(self):
+                return False
+
+            def embed(self, text):
+                raw = hash_embed(text, 8)
+                return [float(x) for x in raw]
+
+            def embed_many(self, texts, batch_size=16):
+                return [self.embed(t) for t in texts]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m.db"
+            mem = Memory(path, embedder=Embedder(ollama_url=""))
+            mem.add("user", "mi perro Toby")
+            mem.add_fact("me gusta el cafe")
+            mem.remember_place("object", "cup", direction="left")
+            old_models = mem.rag_embedding_models()
+            self.assertEqual(len(old_models), 1)
+            self.assertIn("local-hash", old_models[0])
+            mem.close()
+
+            # Opening with a different embedding model triggers a backfill of
+            # mismatched model/dim rows while preserving row count and content.
+            migrated_mem = Memory(path, embedder=FakeEmbedder())
+            try:
+                migrated = migrated_mem.reindex_rag_if_needed()
+                self.assertEqual(migrated, 3)
+                self.assertEqual(migrated_mem.rag_embedding_models(), ["fake-8"])
+                self.assertEqual(migrated_mem.rag_counts()["all"], 3)
+                # Nothing left to migrate on the next call.
+                self.assertEqual(migrated_mem.reindex_rag_if_needed(), 0)
+                hits = migrated_mem.semantic_search("perro Toby")
+                self.assertTrue(hits)
+            finally:
+                migrated_mem.close()
 
     def test_legacy_database_backfills_rag_once(self):
         with tempfile.TemporaryDirectory() as tmp:
