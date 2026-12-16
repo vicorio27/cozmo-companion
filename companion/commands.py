@@ -109,6 +109,13 @@ KEYWORDS: Dict[str, Tuple[str, ...]] = {
         "cancela la busqueda", "detén la búsqueda", "deten la busqueda",
         "stop searching", "cancel search", "stop search",
     ),
+    "know_me": (
+        "qué sabes de mí", "que sabes de mi", "qué recuerdas de mí",
+        "que recuerdas de mi", "qué sabes sobre mí", "que sabes sobre mi",
+        "me conoces", "cómo me llamo", "como me llamo", "quién soy",
+        "quien soy", "what do you know about me", "what do you remember about me",
+        "do you know me", "what's my name", "whats my name", "who am i",
+    ),
 }
 
 ACTIVATION_WORDS = ("cozmo", "cosmo", "robot", "ok")
@@ -208,6 +215,8 @@ class Command:
             "mode_game": {"es": "modo juego (cubos)", "en": "game mode (cubes)"},
             "find_target": {"es": f"buscar «{self.text}» por la habitación", "en": f"search the room for \"{self.text}\""},
             "stop_search": {"es": "cancelar la búsqueda", "en": "cancel the search"},
+            "know_me": {"es": "contar lo que sabe de ti", "en": "tell you what he knows about you"},
+            "remember_fact": {"es": f"recordar «{self.text}»", "en": f"remember \"{self.text}\""},
             "mode_google": {"es": "modo búsqueda en Google", "en": "Google search mode"},
             "say": {"es": f"decir «{self.text}»", "en": f"say «{self.text}»"},
             "lights": {"es": f"luces {self.color}", "en": f"lights {self.color}"},
@@ -262,6 +271,17 @@ def parse(text: str) -> Optional[Command]:
         )
         name = match.group(1).title() if match else ""
         return Command("learn_face", text=name, raw=raw)
+
+    # Explicit long-term memory: "recuerda que ...", "remember that ...".
+    for trigger in (
+        "recuerda que ", "acuérdate de que ", "acuerdate de que ",
+        "acuérdate que ", "acuerdate que ", "apunta que ", "apunta: ",
+        "remember that ", "remember ",
+    ):
+        if text.startswith(trigger):
+            payload = text[len(trigger):].strip()
+            if payload:
+                return Command("remember_fact", text=payload, raw=raw)
 
     # "show X" / "muestra X" — put text on Cozmo's OLED face.
     for trigger in ("muestra ", "muestre ", "show "):

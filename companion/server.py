@@ -1287,6 +1287,221 @@ class Hub:
     # Chat / LLM
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _shorten(text: str, limit: int = 100) -> str:
+        text = " ".join((text or "").split())
+        return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+    def _place_label(self, place: dict, lang: str) -> str:
+        kind = place.get("kind")
+        name = str(place.get("name") or "")
+        if kind == "object":
+            label = OBJECT_NAMES.get(name, {}).get(lang) or name.replace("_", " ")
+        else:
+            label = name
+        dmap = {
+            "es": {"left": "a la izquierda", "right": "a la derecha", "center": "en el centro"},
+            "en": {"left": "on the left", "right": "on the right", "center": "in the middle"},
+        }.get(lang, {})
+        d = dmap.get(place.get("direction") or "", "")
+        if kind == "person" and lang == "es" and label:
+            label = f"a {label}"
+        return f"{label} {d}".strip()
+
+    def _memory_answer(self) -> str:
+        """Direct, factual answer to 'what do you know about me?'."""
+        es = self.lang == "es"
+        lang = "es" if es else "en"
+        person = None
+        if self._current_person_id:
+            try:
+                person = self.memory.get_person(self._current_person_id)
+            except Exception:  # noqa: BLE001
+                person = None
+        try:
+            people = [p for p in self.memory.people() if p.get("name")]
+        except Exception:  # noqa: BLE001
+            people = []
+        try:
+            facts = self.memory.facts(limit=10)
+        except Exception:  # noqa: BLE001
+            facts = []
+        try:
+            places = self.memory.places(limit=6)
+        except Exception:  # noqa: BLE001
+            places = []
+        recent = []
+        try:
+            for row in self.memory.recent(limit=60, kinds=(KIND_USER,)):
+                txt = self._shorten(row.get("text") or "", 90)
+                if not txt:
+                    continue
+                low = _normalize(txt)
+                if low.startswith(("que sabes de mi", "que recuerdas de mi", "que sabes sobre mi")):
+                    continue
+                recent.append(txt)
+        except Exception:  # noqa: BLE001
+            recent = []
+        recent = recent[-3:]
+        parts: List[str] = []
+        if person and person.get("name"):
+            name = person["name"]
+            meets = int(person.get("meet_count") or 0)
+            if es:
+                intro = f"Te llamas {name}."
+                if meets > 1:
+                    intro += f" Nos hemos visto {meets} veces."
+                elif meets == 1:
+                    intro += " Ya nos vimos una vez."
+                tone = person.get("tone")
+                if tone == "amigo":
+                    intro += " Me caes bien."
+                elif tone == "rival":
+                    intro += " Y sí, a veces discutimos, pero te aguanto."
+                parts.append(intro)
+            else:
+                intro = f"Your name is {name}."
+                if meets > 1:
+                    intro += f" We've met {meets} times."
+                elif meets == 1:
+                    intro += " We met once."
+                tone = person.get("tone")
+                if tone == "amigo":
+                    intro += " I like you."
+                elif tone == "rival":
+                    intro += " We argue sometimes, but I put up with you."
+                parts.append(intro)
+            topic = (person.get("last_topic") or "").strip()
+            if len(topic) >= 3:
+                parts.append(
+                    f"Lo último que hablamos fue de «{topic}»."
+                    if es else f"The last thing we talked about was \"{topic}\"."
+                )
+        else:
+            if es:
+                parts.append(
+                    "Todavía no tengo tu cara o tu nombre guardados, así que no sé bien quién eres."
+                )
+                if people:
+                    names = ", ".join(p["name"] for p in people[:6])
+                    parts.append(f"Caras que reconozco: {names}.")
+                parts.append(
+                    "Puedes enseñarme tu cara con «aprende mi cara como [tu nombre]» "
+                    "o decirme «recuerda que ...» para que apunte cosas de ti."
+                )
+            else:
+                parts.append(
+                    "I don't have your face or name saved yet, so I don't really know who you are."
+                )
+                if people:
+                    names = ", ".join(p["name"] for p in people[:6])
+                    parts.append(f"Faces I recognize: {names}.")
+                parts.append(
+                    "You can teach me your face with \"learn my face as [your name]\" "
+                    "or say \"remember that ...\" so I save things about you."
+                )
+        if facts:
+            items = "; ".join(f["text"] for f in facts[:5])
+            parts.append(
+                ("Cosas que me pediste recordar: " if es else "Things you asked me to remember: ")
+                + items + "."
+            )
+        if places:
+            items = ", ".join(self._place_label(p, lang) for p in places[:4])
+            parts.append(
+                ("También recuerdo dónde vi: " if es else "I also remember seeing: ")
+                + items + "."
+            )
+        if recent:
+            joined = " / ".join(f"«{r}»" for r in recent[-2:])
+            parts.append(
+                ("Hace poco me dijiste: " if es else "Recently you told me: ")
+                + joined + "."
+            )
+        if len(parts) <= 1:
+            parts.append(
+                "Todavía sé poquito de ti; cuéntame algo o pídeme que lo recuerde."
+                if es else
+                "I still know very little about you; tell me something or ask me to remember it."
+            )
+        else:
+            parts.append(
+                "¿Quieres contarme algo más o charlamos de lo que quieras?"
+                if es else
+                "Want to tell me something else, or shall we chat about anything?"
+            )
+        return " ".join(parts)
+
+    def _memory_knowledge_context(self, person_id: Optional[str]) -> str:
+        """Build the 'what Cozmo knows' block injected into the LLM prompt."""
+        lines = ["Current local time: " + time.strftime("%Y-%m-%d %H:%M")]
+        person = None
+        if person_id:
+            try:
+                person = self.memory.get_person(person_id)
+            except Exception:  # noqa: BLE001
+                person = None
+        if person and person.get("name"):
+            desc = (
+                f"Name: {person['name']}; tone: {person.get('tone') or 'neutral'}; "
+                f"times met: {int(person.get('meet_count') or 0)}"
+            )
+            topic = (person.get("last_topic") or "").strip()
+            if len(topic) >= 3:
+                desc += f"; last topic: {topic}"
+            lines.append("Person you are talking to: " + desc)
+        else:
+            lines.append(
+                "Person you are talking to: unidentified (face/name not recognized right now)."
+            )
+        try:
+            people = [p["name"] for p in self.memory.people() if p.get("name")]
+        except Exception:  # noqa: BLE001
+            people = []
+        if people:
+            lines.append("Known people: " + ", ".join(people[:8]))
+        try:
+            facts = [f["text"] for f in self.memory.facts(limit=15)]
+        except Exception:  # noqa: BLE001
+            facts = []
+        if facts:
+            lines.append("Facts the user asked you to remember: " + " | ".join(facts))
+        recent = []
+        try:
+            for row in self.memory.recent(limit=40, kinds=(KIND_USER,)):
+                txt = self._shorten(row.get("text") or "", 120)
+                if not txt:
+                    continue
+                low = _normalize(txt)
+                if low.startswith(("que sabes de mi", "que recuerdas de mi", "que sabes sobre mi")):
+                    continue
+                if person_id and row.get("person_id") not in (None, person_id):
+                    continue
+                recent.append(txt)
+        except Exception:  # noqa: BLE001
+            recent = []
+        if recent:
+            lines.append("Recent things the user said: " + " | ".join(recent[-5:]))
+        try:
+            places = self.memory.places(limit=8)
+        except Exception:  # noqa: BLE001
+            places = []
+        if places:
+            lines.append(
+                "Last seen places: " + "; ".join(self._place_label(p, "en") for p in places[:6])
+            )
+        try:
+            acts = [a["text"] for a in self.memory.activity(4)]
+        except Exception:  # noqa: BLE001
+            acts = []
+        if acts:
+            lines.append("Your recent pet activity: " + " | ".join(acts))
+        lines.append(
+            "Answer in the user's language. For general topics use your own "
+            "knowledge; if you truly don't know, say so briefly and stay in character."
+        )
+        return "\n".join(lines)
+
     async def handle_chat(self, text: str, speak: bool = True) -> None:
         text = (text or "").strip()
         if not text:
@@ -1444,6 +1659,12 @@ class Hub:
                 self._boost_camera(30.0)
                 self._speak_async(line)
             return
+        # Memory intents typed in chat: answer / remember directly without
+        # depending on the LLM (so it never invents personal facts).
+        _special = parse(text)
+        if _special is not None and _special.action in ("know_me", "remember_fact"):
+            await self.execute_command(_special)
+            return
         self.emotions.interact()
         self.emotions.detect_from_text(text)
         pre_emotion = self.emotions.get()
@@ -1494,6 +1715,7 @@ class Hub:
             return
         loop = asyncio.get_running_loop()
         await self.log_to_ui("🤔 Pensando...", "info")
+        knowledge = self._memory_knowledge_context(person_id)
         llm_started = time.perf_counter()
         try:
             tag_emotion, reply = await loop.run_in_executor(
@@ -1502,6 +1724,7 @@ class Hub:
                     text,
                     emotion_modifier=self.emotions.modifier(self.lang),
                     history=history,
+                    knowledge=knowledge,
                     lang=self.lang,
                     return_emotion=True,
                 ),
@@ -3020,6 +3243,38 @@ class Hub:
         self.emotions.interact()
         self.memory.add(KIND_COMMAND, cmd.raw or cmd.action, lang=self.lang, emotion=self.emotions.get())
         r = self.robot
+
+        if cmd.action == "know_me":
+            line = self._memory_answer()
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+            self.memory.add(
+                KIND_COZMO, line, lang=self.lang, emotion=self.emotions.get()
+            )
+            if r.connected:
+                self._speak_async(line)
+            return
+
+        if cmd.action == "remember_fact":
+            fact = (cmd.text or "").strip()
+            es = self.lang == "es"
+            if fact:
+                self.memory.add_fact(fact, lang=self.lang)
+                line = (
+                    f"Apuntado: {fact}. Lo recordaré."
+                    if es else f"Noted: {fact}. I'll remember that."
+                )
+            else:
+                line = (
+                    "Dime qué quieres que recuerde: «recuerda que ...»."
+                    if es else "Tell me what to remember: \"remember that ...\"."
+                )
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+            self.memory.add(
+                KIND_COZMO, line, lang=self.lang, emotion=self.emotions.get()
+            )
+            if r.connected:
+                self._speak_async(line)
+            return
 
         if cmd.action == "mood":
             emotion = self.emotions.get()

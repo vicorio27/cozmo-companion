@@ -50,6 +50,12 @@ CREATE TABLE IF NOT EXISTS pet_activity (
     kind TEXT NOT NULL DEFAULT 'action',
     text TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS facts (
+    id   INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts   REAL NOT NULL,
+    text TEXT NOT NULL,
+    lang TEXT
+);
 """
 
 # Kinds stored in the table.
@@ -430,6 +436,43 @@ class Memory:
             for r in rows
         ]
 
+    # ------------------------------------------------------------------
+    # Explicit long-term facts ("recuerda que ...")
+    # ------------------------------------------------------------------
+
+    def add_fact(self, text: str, lang: Optional[str] = None) -> Optional[dict]:
+        text = (text or "").strip()[:300]
+        if not text:
+            return None
+        ts = time.time()
+        try:
+            with self._lock:
+                cur = self._conn.execute(
+                    "INSERT INTO facts (ts, text, lang) VALUES (?, ?, ?)",
+                    (ts, text, lang),
+                )
+                self._conn.commit()
+        except sqlite3.Error as e:
+            log.warning("Could not store fact: %s", e)
+            return None
+        return {"id": cur.lastrowid, "ts": ts, "text": text, "lang": lang}
+
+    def facts(self, limit: int = 30) -> List[dict]:
+        """Newest-first explicitly remembered facts."""
+        try:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT id, ts, text, lang FROM facts ORDER BY id DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+        except sqlite3.Error as e:
+            log.warning("Could not read facts: %s", e)
+            return []
+        return [
+            {"id": r[0], "ts": r[1], "text": r[2], "lang": r[3]}
+            for r in rows
+        ]
+
     def count(self) -> int:
         with self._lock:
             return int(self._conn.execute("SELECT COUNT(*) FROM interactions").fetchone()[0])
@@ -444,6 +487,7 @@ class Memory:
             self._conn.execute("DELETE FROM persons")
             self._conn.execute("DELETE FROM places")
             self._conn.execute("DELETE FROM pet_activity")
+            self._conn.execute("DELETE FROM facts")
             self._conn.commit()
 
     def close(self) -> None:

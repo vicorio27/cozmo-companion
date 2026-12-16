@@ -262,10 +262,17 @@ class OllamaClient:
         self,
         emotion_modifier: Optional[str] = None,
         context: Optional[str] = None,
+        knowledge: Optional[str] = None,
     ) -> str:
         parts = [PERSONALITIES[self.personality]["prompt"]]
         if emotion_modifier:
             parts.append(emotion_modifier)
+        if knowledge:
+            parts.append(
+                "YOUR MEMORY (facts you actually know about the user and your "
+                "surroundings; use them naturally when relevant, never invent "
+                "personal facts beyond this list):\n" + knowledge
+            )
         if context:
             parts.append(f"Recent conversation:\n{context}")
         parts.append(
@@ -364,6 +371,7 @@ class OllamaClient:
         emotion_modifier: Optional[str] = None,
         history: Optional[list] = None,
         context: Optional[str] = None,
+        knowledge: Optional[str] = None,
         timeout: int = 60,
         max_tokens: int = 80,
         lang: str = "es",
@@ -380,7 +388,7 @@ class OllamaClient:
         messages = [
             {
                 "role": "system",
-                "content": self.build_system_prompt(emotion_modifier, context),
+                "content": self.build_system_prompt(emotion_modifier, context, knowledge),
             }
         ]
         for item in history or []:
