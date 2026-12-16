@@ -378,11 +378,18 @@ class PetMode:
         home_hook: Optional[Callable[[], None]] = None,
         base_info: Optional[Callable[[], dict]] = None,
         scene_hook: Optional[Callable[[], dict]] = None,
+        narrate: bool = True,
+        playful: bool = True,
+        play_cubes: bool = True,
     ) -> None:
         self._robot = robot
         self._emotions = emotions
         self.lang = lang
         self.savage = savage
+        # Setup-configurable behaviors (data/settings.json).
+        self.narrate = bool(narrate)
+        self.playful = bool(playful)
+        self.play_cubes = bool(play_cubes)
         self._owner_info = owner_info
         self._sing_hook = sing_hook
         self._home_hook = home_hook
@@ -480,7 +487,7 @@ class PetMode:
             self._robot.submit(self._wrap(lambda: self._robot.say(line)))
             return "pide que lo pongan derecho 🙃"
         try:
-            if self._robot.cube_fresh() and not tel.get("on_charger"):
+            if self.play_cubes and self._robot.cube_fresh() and not tel.get("on_charger"):
                 kind = ("line", "bring", "stack", "play")[self._cube_routine_idx % 4]
                 self._cube_routine_idx += 1
                 desc = {
@@ -548,7 +555,8 @@ class PetMode:
         # own (not when tired/sad/scared). The song itself runs on the hub
         # via the hook so it can rotate voice presets line by line.
         if (
-            self._sing_hook
+            self.playful
+            and self._sing_hook
             and emotion not in ("tired", "sad", "scared")
             and random.random() < SING_RANDOM_CHANCE
         ):
@@ -621,7 +629,7 @@ class PetMode:
         # Routine-breaker: about 1 in 4 actions is a surprise (joke, spin,
         # light party or compliment) so free mode never feels mechanical.
         # Driving surprises are skipped on the charger (motor peaks).
-        if emotion not in ("tired", "sad", "scared") and random.random() < 0.25:
+        if self.playful and emotion not in ("tired", "sad", "scared") and random.random() < 0.25:
             def _party() -> None:
                 self._robot.set_lights((255, 0, 255))
                 self._robot.dance()
@@ -915,7 +923,7 @@ class PetMode:
 
     def _get_scene(self) -> Optional[dict]:
         """Ask the server for a fresh view snapshot, or None if unavailable."""
-        if not self._scene_hook:
+        if not self.narrate or not self._scene_hook:
             return None
         try:
             scene = self._scene_hook()

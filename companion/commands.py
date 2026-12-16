@@ -252,7 +252,10 @@ def parse(text: str) -> Optional[Command]:
 
     # "Google mode" entry: bare "modo google" asks what to search (the hub
     # then listens for the query); with a trailing query it searches directly.
-    for _trig in ("modo google", "google mode", "modo búsqueda", "modo busqueda", "modo buscador"):
+    for _trig in (
+        "modo google", "google mode", "modo búsqueda", "modo busqueda",
+        "modo buscador", "search mode",
+    ):
         if _trig in text:
             rest = text.replace(_trig, " ").strip()
             for _ in range(4):

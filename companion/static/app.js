@@ -185,7 +185,7 @@ const HELP_TEXTS = {
     dance: "Cozmo baila una animación de fiesta. También baila cuando detecta tu risa o sonrisas.",
     sing: "Cozmo canta una canción corta grosera con humor negro verso a verso (voz rotando por verso). También por voz: «canta una canción». En modo mascota también canta al azar de vez en cuando, sin que nadie se lo pida.",
     look: "Explorar: Cozmo mira alrededor girando la cabeza (y el cuerpo si no está en el cargador).",
-    pet: "Mascota autónoma: Cozmo actúa solo cada 10–25 s (baila, cuenta chistes, canta al azar, te ve llegar, juega con cubos). Ojo: esto NO es el modo de conversación Libre del micrófono.",
+    pet: "Mascota autónoma: Cozmo actúa solo cada 10–25 s (baila, cuenta chistes, canta al azar, te ve llegar, narra lo que ve con YOLO, juega con cubos). En el asistente de configuración eliges si arranca así y qué opciones tiene (narración, chistes/canciones, cubos). Ojo: esto NO es el modo de conversación Libre del micrófono.",
     narrate: "Narración: Cozmo va diciendo en voz alta lo que hace (recoge, se asusta, se duerme…).",
     lights: "Luces traseras: toca un color para encender la mochila de ese color.",
     color_custom: "Elige cualquier color personalizado para la luz trasera.",
@@ -203,7 +203,7 @@ const HELP_TEXTS = {
     model_select: "Modelo de IA local (Ollama) que responde los chats. Puedes cambiarlo sin reiniciar; se recuerda en este navegador.",
     model_refresh: "Vuelve a buscar los modelos instalados en Ollama.",
     personality: "Quién es Cozmo al responder: amigable, Ted, Desatado, pirata, destructor… Independiente del modelo: cualquier combinación vale.",
-    setup_restart: "Reabre el asistente de configuración paso a paso (idioma, voz, conexión, cubos) como si fuera la primera vez.",
+    setup_restart: "Reabre el asistente de configuración paso a paso (idioma, voz, conexión, modos —conversación, wake, mascota, búsqueda, juego/cubos—) como si fuera la primera vez.",
     emotions: "Ánimo de Cozmo ahora (define luces, ojos y tono). Toca una cara para forzar ese ánimo; la barra es su aburrimiento si nadie le hace caso.",
     cube_search_h: "Busca un cubo con la cámara mirando alrededor. Necesita el cubo encendido y a la vista.",
     cube_approach_h: "Se acerca al cubo que ve. Primero búscalo con Buscar si no lo ha visto hace poco.",
@@ -244,7 +244,7 @@ const HELP_TEXTS = {
     dance: "Cozmo dances a party animation. He also dances when he detects your laughter or smiles.",
     sing: "Cozmo sings a short rude dark-humour song line by line (rotating voice per line). Also by voice: 'sing a song'. In pet mode he also sings randomly every now and then, unprompted.",
     look: "Explore: Cozmo looks around turning his head (and body if he is off the charger).",
-    pet: "Autonomous Pet: Cozmo acts on his own every 10–25 s (dances, jokes, sings at random, spots you arriving, plays with cubes). Note: this is NOT the Hands-free microphone mode.",
+    pet: "Autonomous Pet: Cozmo acts on his own every 10–25 s (dances, jokes, sings at random, spots you arriving, narrates what he sees with YOLO, plays with cubes). The setup wizard chooses whether he starts this way and its options (narration, jokes/songs, cubes). Note: this is NOT the Hands-free microphone mode.",
     narrate: "Narration: Cozmo says out loud what he is doing (picking up, startled, falling asleep…).",
     lights: "Backpack lights: tap a color to light the backpack in that color.",
     color_custom: "Pick any custom color for the backpack light.",
@@ -262,7 +262,7 @@ const HELP_TEXTS = {
     model_select: "Local AI model (Ollama) that answers chats. You can switch it without restarting; it is remembered in this browser.",
     model_refresh: "Reloads the models installed in Ollama.",
     personality: "Who Cozmo is when answering: friendly, Ted, Unleashed, pirate, roast… Independent from the model: any combination works.",
-    setup_restart: "Reopens the step-by-step setup wizard (language, voice, connection, cubes) as if it were the first time.",
+    setup_restart: "Reopens the step-by-step setup wizard (language, voice, connection, modes —conversation, wake, pet, search, game/cubes—) as if it were the first time.",
     emotions: "Cozmo's current mood (drives lights, eyes and tone). Tap a face to force that mood; the bar is his boredom when nobody pays attention.",
     cube_search_h: "Searches for a cube with the camera, looking around. Needs the cube powered and in sight.",
     cube_approach_h: "Approaches the cube he sees. Search first if he has not seen it recently.",
@@ -628,6 +628,12 @@ function onStatus(s) {
   $("btn-pet").classList.toggle("active", !!s.pet_mode);
   $("btn-narrate").classList.toggle("active", !!s.narrate);
   if (s.memory_count !== undefined) $("mem-count").textContent = s.memory_count;
+
+  // Setup modes: cube/game card visibility follows the persisted cubes mode.
+  if (s.settings) {
+    const cubeCard = document.querySelector(".cube-card");
+    if (cubeCard) cubeCard.style.display = s.settings.cubes_enabled === false ? "none" : "";
+  }
 
   // Recording + faces + wake-word
   $("btn-record").classList.toggle("recording", !!s.recording);
@@ -1411,6 +1417,8 @@ const CMD_GROUPS = [
       { label: { es: "🎛️ Modo conversación", en: "🎛️ Conversation mode" }, cmd: { es: "modo conversación", en: "conversation mode" } },
       { label: { es: "🐾 Modo mascota", en: "🐾 Pet mode" }, cmd: { es: "modo mascota", en: "pet mode" } },
       { label: { es: "🎮 Modo juego", en: "🎮 Game mode" }, cmd: { es: "modo juego", en: "game mode" } },
+      { label: { es: "🔍 Modo búsqueda", en: "🔍 Search mode" }, cmd: { es: "modo búsqueda", en: "search mode" } },
+      { label: { es: "🗣️ Wake «Cozmo»", en: "🗣️ Wake \"Cozmo\"" }, cmd: { es: "modo wake", en: "wake mode" } },
       { label: { es: "🔌 Sal del cargador", en: "🔌 Leave charger" }, cmd: { es: "cozmo sal del cargador", en: "cozmo leave the charger" } },
       { label: { es: "💬 ¿Cómo estás?", en: "💬 How are you?" }, cmd: { es: "cozmo cómo estás", en: "cozmo how are you" } },
       { label: { es: "🔍 Googlea algo", en: "🔍 Google something" }, cmd: { es: "googlea la capital de Francia", en: "google the capital of France" } },
@@ -1614,17 +1622,39 @@ const WZ = {
     stepOf: (a, b) => `Paso ${a} de ${b}`,
     welcomeEmoji: "🤖",
     welcomeTitle: "¡Bienvenido a Cozmo Companion!",
-    welcomeText: "Te configuro todo en un par de minutos: idioma, cómo hablarle a Cozmo, su voz y personalidad, modelo de IA, tu primera conexión, una prueba completa probándolo todo contigo (luces, emociones, baile, foto, micrófono y cubos) y el tour por cada botón, como en las apps de banco. 🏦",
-    welcomeNote: "Puedes saltarlo cuando quieras (arriba a la derecha) y repetirlo desde ⚙️ Ajustes.",
+    welcomeText: "Te configuro todo en un par de minutos: idioma, voz y personalidad, modelo de IA, tu primera conexión, los modos del robot (conversación, wake, mascota, búsqueda y juego), una prueba completa probándolo todo contigo (luces, emociones, baile, foto, micrófono y cubos) y el tour por cada botón, como en las apps de banco. 🏦",
+    welcomeNote: "Puedes saltarlo cuando quieras (arriba a la derecha) y repetirlo desde ⚙️ Ajustes. Tus modos quedan guardados en el PC para Cozmo.",
     languageLabel: "🌐 Idioma de la interfaz:",
     langEsDesc: "Toda la interfaz y lo que dice Cozmo, en español.",
     langEnDesc: "Toda la interfaz y lo que dice Cozmo, en inglés.",
+    voiceTitle: "🎙️ Voz y personalidad",
     talkTitle: "💬 ¿Cómo quieres hablarle a Cozmo?",
     talkButton: "🎤 Por botón",
     talkButtonDesc: "Pulsas Hablar, suena la campanita 🔔 y hablas. Control total, sin sorpresas.",
     talkFree: "🆓 Libre (manos libres)",
     talkFreeDesc: "Cozmo escucha solo cuando termina de hablar. Ideal para conversar sin tocar nada.",
+    talkKeyword: "🔑 Por palabra clave (di «cambio»)",
+    talkKeywordDesc: "Hablas de corrido y cierras cada turno con «cambio»; Cozmo responde solo cuando le toca.",
     pauseLabel: "⏱ Pausa tras hablar (modo libre):",
+    modesTitle: "🧩 Modos del robot",
+    modesIntro: "Elige con qué modos arranca Cozmo y qué puede hacer solo. Todo queda guardado en este PC (data/settings.json) y se aplica cada vez que lo prendes.",
+    modesConvLabel: "💬 Modo de conversación por defecto:",
+    wakeLabel: "🗣️ Wake word «Cozmo»",
+    wakeDesc: "Escucha siempre esperando «Cozmo…» y luego tu orden. Si lo activas, la conversación Libre/Por palabra se pone en Por botón.",
+    modesPetLabel: "🐾 Modo mascota al arrancar",
+    modesPetDesc: "Cozmo actúa solo cuando estás inactivo: explora, narra lo que ve, te sigue, juega y vuelve a su base.",
+    petNarrateLabel: "👀 Narrar lo que ve",
+    petNarrateDesc: "Detecta objetos con la cámara (silla, portátil, taza…) y los comenta en voz alta mientras explora.",
+    petPlayfulLabel: "🎤 Chistes, canciones y sorpresas",
+    petPlayfulDesc: "De vez en cuando cuenta un chiste, canta una canción grosera o hace una fiesta de luces.",
+    petCubesLabel: "🧱 Jugar con cubos",
+    petCubesDesc: "Si ve un cubo reciente, va a buscarlo, empujarlo o jugar con él.",
+    searchLabel: "🔍 Modo búsqueda",
+    searchDesc: "Di «modo búsqueda» o «googlea…»: Cozmo se burla, pregunta qué buscar y responde con tu modelo de IA local.",
+    cubesModeLabel: "🎮 Modo juego y cubos",
+    cubesModeDesc: "Habilita el juego con cubos (buscar, empujar, rutinas, Quick Tap y modo juego). Si lo desactivas, la tarjeta de cubos se oculta.",
+    modesSavedNote: "Se guarda en el servidor (data/settings.json), no solo en este navegador: Cozmo recuerda tus modos al reiniciar.",
+    cubeDisabledNote: "El modo juego/cubos está desactivado: actívalo en el paso «Modos del robot».",
     voiceLabel: "🔊 Voz del PC (así hablará Cozmo):",
     presetLabel: "🎭 Tipo de voz:",
     listenBtn: "🔊 Escuchar",
@@ -1643,7 +1673,7 @@ const WZ = {
     testMicOn: "🎤 Probar mi micrófono",
     testMicOff: "⏹ Detener micrófono",
     testPetLabel: "🐾 Modo mascota",
-    testPetDesc: "Cozmo actúa solo cada tanto: te ve llegar, cuenta chistes y juega con cubos. No es el modo de conversación libre.",
+    testPetDesc: "Cozmo actúa solo cada tanto: te ve llegar, narra lo que ve, cuenta chistes y juega con cubos. No es el modo de conversación libre.",
     testNoRobot: "Si Cozmo no está conectado, los botones no harán nada este paso; la configuración igual queda guardada como tu default.",
     iaTitle: "🧠 Modelo de IA — corre en tu PC, no en Cozmo",
     iaNote: "⚠️ `pip install -r requirements.txt` NO descarga modelos de IA: va aparte con Ollama (`ollama pull phi3`, o el rápido LFM2 de la guía). Aquí eliges entre los que ya tienes instalados:",
@@ -1666,14 +1696,14 @@ const WZ = {
     tour: [
       ["📷 Cámara y caras", "Aquí ves en vivo lo que Cozmo ve. Botones: cámara, foto 📸 (con click), grabar ⏺️, caras en vivo 👤 y 🎓 aprender tu cara. La franja 🟢/🔴 de abajo confirma que el latido WiFi está vivo."],
       ["🕹️ Movimiento", "Cruceta o WASD/flechas para conducir (mantén pulsado), sliders de brazo y cabeza (posición real), 993 animaciones, ojos, luces traseras, bailar/explorar y 🐾 Mascota autónoma (distinto del modo de conversación Libre)."],
-      ["💬 Conversación", "Bloques separados, una cosa cada uno: 🎤 Hablar (arriba eliges ¿Cómo te escucha? — Por botón o Libre sin tocar nada — y el botón grande hace lo que dice), ✍️ Escribirle, ⌨️ Órdenes con sus chips, y ⚙️ voz/IA/personalidad plegado. Mientras Cozmo habla el micrófono se ignora — excepto tu risa, que responde al terminar riéndose y bailando."],
+      ["💬 Conversación", "Bloques separados, una cosa cada uno: 🎤 Hablar (arriba eliges ¿Cómo te escucha? — Por botón, Libre sin tocar nada o Por palabra con «cambio» — y el botón grande hace lo que dice), ✍️ Escribirle, ⌨️ Órdenes con sus chips (incluye modo mascota, juego y búsqueda), y ⚙️ voz/IA/personalidad plegado. Mientras Cozmo habla el micrófono se ignora — excepto tu risa, que responde al terminar riéndose y bailando."],
       ["😊 Emociones", "El ánimo actual de Cozmo (define luces, ojos y tono). La barra es su aburrimiento si nadie le hace caso. Toca una cara para obligarlo a ponerse así… 😠 incluido."],
       ["🔋 Batería", "Voltaje y porcentaje en vivo más gráfica cada 30 s: verás que la cámara gasta como el doble que estar quieto. El LLM no gasta su batería: corre en tu PC."],
       ["🧱 Cubos", "Buscar, acercarse, empujar, levantar y ¡jugar! con el cubo. La etiqueta dice si lo vio hace poco o lo lleva en pinzas."],
       ["📸 Fotos de Cozmo", "Todo lo que captura queda aquí en miniatura: fotos 📸, escaneos y descubrimientos. Clic en una para verla en grande."],
     ],
     finalTitle: "🎉 ¡Todo listo!",
-    finalText: "Tus defaults quedaron guardados: idioma (con su modelo de voz reconocido), modo de conversación, voz y tipo de voz, personalidad, modelo de IA y narración. Cozmo arranca con ellos cada vez que lo prendés; podés cambiarlos cuando quieras desde la tarjeta de Conversación. ¡A jugar con Cozmo! 🤖",
+    finalText: "Tus modos quedaron guardados en el PC (data/settings.json): idioma (con su modelo de voz reconocido), modo de conversación, wake word, modo mascota y sus opciones, búsqueda, juego/cubos, voz, personalidad, modelo de IA y narración. Cozmo arranca con ellos cada vez que lo prendés; podés cambiarlos cuando quieras desde la tarjeta de Conversación o repitiendo el asistente. ¡A jugar con Cozmo! 🤖",
     restartBtn: "🧙 Repetir asistente",
   },
   en: {
@@ -1681,17 +1711,39 @@ const WZ = {
     stepOf: (a, b) => `Step ${a} of ${b}`,
     welcomeEmoji: "🤖",
     welcomeTitle: "Welcome to Cozmo Companion!",
-    welcomeText: "I'll set everything up in a couple of minutes: language, how to talk to Cozmo, his voice and personality, the AI model, your first connection, a full hands-on test with him (lights, emotions, dance, photo, microphone and cubes), and a quick tour of every button, like in banking apps. 🏦",
-    welcomeNote: "You can skip anytime (top right) and reopen it from ⚙️ Settings.",
+    welcomeText: "I'll set everything up in a couple of minutes: language, voice and personality, the AI model, your first connection, the robot's modes (conversation, wake, pet, search and game), a full hands-on test with him (lights, emotions, dance, photo, microphone and cubes), and a quick tour of every button, like in banking apps. 🏦",
+    welcomeNote: "You can skip anytime (top right) and reopen it from ⚙️ Settings. Your modes are saved on this PC for Cozmo.",
     languageLabel: "🌐 Interface language:",
     langEsDesc: "The whole interface and what Cozmo says, in Spanish.",
     langEnDesc: "The whole interface and what Cozmo says, in English.",
+    voiceTitle: "🎙️ Voice & personality",
     talkTitle: "💬 How do you want to talk to Cozmo?",
     talkButton: "🎤 Push-to-talk",
     talkButtonDesc: "You press Talk, a chime rings 🔔 and you speak. Total control, no surprises.",
     talkFree: "🆓 Hands-free",
     talkFreeDesc: "Cozmo listens on his own when he finishes speaking. Perfect for chatting hands-free.",
+    talkKeyword: "🔑 Keyword turn (say 'over')",
+    talkKeywordDesc: "Talk in flow and end each turn with 'over'; Cozmo replies only when it's his turn.",
     pauseLabel: "⏱ Pause after speaking (free mode):",
+    modesTitle: "🧩 Robot modes",
+    modesIntro: "Choose which modes Cozmo starts with and what he may do on his own. Everything is saved on this PC (data/settings.json) and applied every time you turn him on.",
+    modesConvLabel: "💬 Default conversation mode:",
+    wakeLabel: "🗣️ Wake word \"Cozmo\"",
+    wakeDesc: "Always listens for \"Cozmo…\" and then your command. If enabled, Hands-free/keyword conversation switches to Push-to-talk.",
+    modesPetLabel: "🐾 Pet mode on startup",
+    modesPetDesc: "Cozmo acts on his own when you're idle: explores, narrates what he sees, follows you, plays and returns to his base.",
+    petNarrateLabel: "👀 Narrate what he sees",
+    petNarrateDesc: "Detects objects with the camera (chair, laptop, cup…) and comments on them out loud while exploring.",
+    petPlayfulLabel: "🎤 Jokes, songs & surprises",
+    petPlayfulDesc: "Every now and then he tells a joke, sings a rude song or throws a light party.",
+    petCubesLabel: "🧱 Play with cubes",
+    petCubesDesc: "If he saw a cube recently, he goes to find it, push it or play with it.",
+    searchLabel: "🔍 Search mode",
+    searchDesc: "Say \"search mode\" or \"google…\": Cozmo mocks it, asks what to look up and answers with your local AI model.",
+    cubesModeLabel: "🎮 Game & cubes mode",
+    cubesModeDesc: "Enables cube play (find, push, routines, Quick Tap and game mode). If disabled, the cube card is hidden.",
+    modesSavedNote: "Saved on the server (data/settings.json), not just this browser: Cozmo remembers your modes after a restart.",
+    cubeDisabledNote: "Game/cube mode is disabled: enable it in the \"Robot modes\" step.",
     voiceLabel: "🔊 PC voice (how Cozmo will sound):",
     presetLabel: "🎭 Voice type:",
     listenBtn: "🔊 Listen",
@@ -1710,7 +1762,7 @@ const WZ = {
     testMicOn: "🎤 Test my microphone",
     testMicOff: "⏹ Stop microphone",
     testPetLabel: "🐾 Pet mode",
-    testPetDesc: "Cozmo acts on his own every so often: spots you arriving, tells jokes and plays with cubes. This is not hands-free conversation mode.",
+    testPetDesc: "Cozmo acts on his own every so often: spots you arriving, narrates what he sees, tells jokes and plays with cubes. This is not hands-free conversation mode.",
     testNoRobot: "If Cozmo isn't connected, the buttons do nothing on this step; your choices are still saved as defaults.",
     iaTitle: "🧠 AI model — runs on your PC, not on Cozmo",
     iaNote: "⚠️ `pip install -r requirements.txt` does NOT download AI models: Ollama is separate (`ollama pull phi3`, or the fast LFM2 from the guide). Pick from the ones already installed:",
@@ -1733,18 +1785,18 @@ const WZ = {
     tour: [
       ["📷 Camera & faces", "Live view of what Cozmo sees. Buttons: camera, photo 📸 (with click), record ⏺️, live faces 👤 and 🎓 learn your face. The strip below confirms the WiFi heartbeat is alive."],
       ["🕹️ Movement", "D-pad or WASD/arrows to drive (hold), real lift/head sliders, 993 animations, eyes, backpack lights, dance/look and 🐾 autonomous Pet (different from the Hands-free conversation mode)."],
-      ["💬 Conversation", "Separate blocks, one job each: 🎤 Talk (pick How does he listen? up top — Push-to-talk or Hands-free no-touch — and the big button says what it will do), ✍️ Type, ⌨️ Commands with their chips, and ⚙️ voice/AI/personality folded away. While Cozmo speaks the mic is ignored — except your laughter, which he answers by laughing and dancing right after."],
+      ["💬 Conversation", "Separate blocks, one job each: 🎤 Talk (pick How does he listen? up top — Push-to-talk, Hands-free no-touch or Keyword with 'over' — and the big button says what it will do), ✍️ Type, ⌨️ Commands with their chips (including pet, game and search modes), and ⚙️ voice/AI/personality folded away. While Cozmo speaks the mic is ignored — except your laughter, which he answers by laughing and dancing right after."],
       ["😊 Emotions", "Cozmo's current mood (drives lights, eyes and tone). The bar is his boredom when nobody pays attention. Tap a face to force that mood… 😠 included."],
       ["🔋 Battery", "Live voltage and percentage plus a chart every 30 s: you'll see the camera drain about twice the idle. The LLM doesn't drain his battery: it runs on your PC."],
       ["🧱 Cubes", "Find, approach, push, pick up and play! with the cube. The label tells if he saw it recently or is carrying it."],
       ["📸 Cozmo's photos", "Everything he captures lands here as thumbnails: 📸 photos, scans and discoveries. Click one to see it full-size."],
     ],
     finalTitle: "🎉 All set!",
-    finalText: "Your defaults are saved: language (with its speech-recognition model), conversation mode, voice and voice type, personality, AI model and narration. Cozmo starts with them every time you turn him on; change them anytime from the Conversation card. Go play with Cozmo! 🤖",
+    finalText: "Your modes are saved on the PC (data/settings.json): language (with its speech-recognition model), conversation mode, wake word, pet mode and its options, search, game/cubes, voice, personality, AI model and narration. Cozmo starts with them every time you turn him on; change them anytime from the Conversation card or by replaying the wizard. Go play with Cozmo! 🤖",
     restartBtn: "🧙 Replay setup wizard",
   },
 };
-const WZ_SETUP_STEPS = 6;
+const WZ_SETUP_STEPS = 7;
 const WZ_TOTAL = WZ_SETUP_STEPS + WZ.es.tour.length + 1;
 let wzStep = 0;
 let wzMicOn = false;
@@ -1819,18 +1871,8 @@ function renderWizardStep() {
       radio.addEventListener("change", () => setWizardLanguage(radio.value));
     });
   } else if (wzStep === 1) {
-    const mode = state.conv_mode || "button";
-    const pause = String(state.conv_pause ?? localStorage.getItem("cozmo_conv_pause") ?? "1.5");
     body.innerHTML = `
-      <h3>${W.talkTitle}</h3>
-      <div class="wizard-cards">
-        <label class="wizard-card ${mode === "button" ? "sel" : ""}"><b><input type="radio" name="wz-conv" value="button" ${mode === "button" ? "checked" : ""}> ${W.talkButton}</b><span>${W.talkButtonDesc}</span></label>
-        <label class="wizard-card ${mode === "free" ? "sel" : ""}"><b><input type="radio" name="wz-conv" value="free" ${mode === "free" ? "checked" : ""}> ${W.talkFree}</b><span>${W.talkFreeDesc}</span></label>
-      </div>
-      <label class="wizard-fieldlabel">${W.pauseLabel}</label>
-      <select id="wz-pause" class="select" data-help="conv_pause">
-        ${[0.5, 1, 1.5, 2, 3, 5].map((v) => `<option value="${v}" ${String(v) === pause ? "selected" : ""}>⏱ ${v} s</option>`).join("")}
-      </select>
+      <h3>${W.voiceTitle}</h3>
       <label class="wizard-fieldlabel">${W.voiceLabel}</label>
       <div class="wizard-row">
         <select id="wz-voice" class="select" data-help="voice_select"></select>
@@ -1849,18 +1891,6 @@ function renderWizardStep() {
     $("wz-narrate").addEventListener("change", (e) => {
       e.target.closest(".wizard-card").classList.toggle("sel", e.target.checked);
       send({ action: "narrate", enabled: e.target.checked });
-    });
-    body.querySelectorAll('input[name="wz-conv"]').forEach((radio) => {
-      radio.addEventListener("change", () => {
-        body.querySelectorAll(".wizard-card").forEach((c) => c.classList.remove("sel"));
-        radio.closest(".wizard-card").classList.add("sel");
-        send({ action: "conv_mode", mode: radio.value, pause: parseFloat($("wz-pause").value) });
-      });
-    });
-    $("wz-pause").addEventListener("change", (e) => {
-      localStorage.setItem("cozmo_conv_pause", e.target.value);
-      const m = body.querySelector('input[name="wz-conv"]:checked');
-      send({ action: "conv_mode", mode: m ? m.value : "button", pause: parseFloat(e.target.value) });
     });
     $("wz-listen").textContent = W.listenBtn;
     $("wz-listen").addEventListener("click", () => {
@@ -1948,18 +1978,117 @@ function renderWizardStep() {
       send({ action: "pet", enabled: e.target.checked });
     });
   } else if (wzStep === 5) {
+    const S = state.settings || {};
+    const pick = (k, fallback) => (S[k] === undefined || S[k] === null ? fallback : S[k]);
+    const mode = state.conv_mode || S.conv_mode || "button";
+    const pause = String(state.conv_pause ?? S.conv_pause ?? localStorage.getItem("cozmo_conv_pause") ?? "1.5");
+    const wakeOn = !!pick("wake_mode", state.wake_mode);
+    const petOn = !!pick("pet_enabled", state.pet_mode);
+    const petNarrate = pick("pet_narrate", true) !== false;
+    const petPlayful = pick("pet_playful", true) !== false;
+    const petCubes = pick("pet_cubes", true) !== false;
+    const searchOn = pick("search_enabled", true) !== false;
+    const cubesOn = pick("cubes_enabled", true) !== false;
+    const card = (id, checked, label, desc) =>
+      `<label class="wizard-card ${checked ? "sel" : ""}"><b><input type="checkbox" id="${id}" ${checked ? "checked" : ""}> ${label}</b><span>${desc}</span></label>`;
+    body.innerHTML = `
+      <h3>${W.modesTitle}</h3>
+      <p>${W.modesIntro}</p>
+      <label class="wizard-fieldlabel">${W.modesConvLabel}</label>
+      <div class="wizard-cards" data-help="conv_mode">
+        <label class="wizard-card ${mode === "button" ? "sel" : ""}"><b><input type="radio" name="wz-conv" value="button" ${mode === "button" ? "checked" : ""}> ${W.talkButton}</b><span>${W.talkButtonDesc}</span></label>
+        <label class="wizard-card ${mode === "free" ? "sel" : ""}"><b><input type="radio" name="wz-conv" value="free" ${mode === "free" ? "checked" : ""}> ${W.talkFree}</b><span>${W.talkFreeDesc}</span></label>
+        <label class="wizard-card ${mode === "keyword" ? "sel" : ""}"><b><input type="radio" name="wz-conv" value="keyword" ${mode === "keyword" ? "checked" : ""}> ${W.talkKeyword}</b><span>${W.talkKeywordDesc}</span></label>
+      </div>
+      <label class="wizard-fieldlabel">${W.pauseLabel}</label>
+      <select id="wz-pause" class="select" data-help="conv_pause">
+        ${[0.5, 1, 1.5, 2, 3, 5].map((v) => `<option value="${v}" ${String(v) === pause ? "selected" : ""}>⏱ ${v} s</option>`).join("")}
+      </select>
+      ${card("wz-wake", wakeOn, W.wakeLabel, W.wakeDesc)}
+      ${card("wz-mode-pet", petOn, W.modesPetLabel, W.modesPetDesc)}
+      ${card("wz-pet-narrate", petNarrate, W.petNarrateLabel, W.petNarrateDesc)}
+      ${card("wz-pet-playful", petPlayful, W.petPlayfulLabel, W.petPlayfulDesc)}
+      ${card("wz-pet-cubes", petCubes, W.petCubesLabel, W.petCubesDesc)}
+      ${card("wz-mode-search", searchOn, W.searchLabel, W.searchDesc)}
+      ${card("wz-mode-cubes", cubesOn, W.cubesModeLabel, W.cubesModeDesc)}
+      <div class="wizard-note">${W.modesSavedNote}</div>`;
+    const bindCheck = (id, apply) => {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener("change", () => {
+        el.closest(".wizard-card").classList.toggle("sel", el.checked);
+        apply(el.checked);
+      });
+    };
+    const sendSettings = (key, value) => {
+      state.settings = { ...(state.settings || {}), [key]: value };
+      send({ action: "settings", settings: { [key]: value } });
+    };
+    body.querySelectorAll('input[name="wz-conv"]').forEach((radio) => {
+      radio.addEventListener("change", () => {
+        body.querySelectorAll('input[name="wz-conv"]').forEach((r) =>
+          r.closest(".wizard-card").classList.toggle("sel", r.checked));
+        if (radio.value !== "button") {
+          const wakeEl = $("wz-wake");
+          if (wakeEl && wakeEl.checked) {
+            wakeEl.checked = false;
+            wakeEl.closest(".wizard-card").classList.remove("sel");
+            state.settings = { ...(state.settings || {}), wake_mode: false };
+          }
+        }
+        send({ action: "conv_mode", mode: radio.value, pause: parseFloat($("wz-pause").value) });
+      });
+    });
+    $("wz-pause").addEventListener("change", (e) => {
+      localStorage.setItem("cozmo_conv_pause", e.target.value);
+      const m = body.querySelector('input[name="wz-conv"]:checked');
+      send({ action: "conv_mode", mode: m ? m.value : "button", pause: parseFloat(e.target.value) });
+    });
+    bindCheck("wz-wake", (on) => {
+      if (on) {
+        const m = body.querySelector('input[name="wz-conv"]:checked');
+        if (m && m.value !== "button") {
+          const btn = body.querySelector('input[name="wz-conv"][value="button"]');
+          if (btn) {
+            btn.checked = true;
+            body.querySelectorAll('input[name="wz-conv"]').forEach((r) =>
+              r.closest(".wizard-card").classList.toggle("sel", r.checked));
+          }
+          send({ action: "conv_mode", mode: "button", pause: parseFloat($("wz-pause").value) });
+        }
+      }
+      state.settings = { ...(state.settings || {}), wake_mode: on };
+      send({ action: "wake", enabled: on });
+    });
+    bindCheck("wz-mode-pet", (on) => {
+      state.settings = { ...(state.settings || {}), pet_enabled: on };
+      send({ action: "pet", enabled: on });
+    });
+    bindCheck("wz-pet-narrate", (on) => sendSettings("pet_narrate", on));
+    bindCheck("wz-pet-playful", (on) => sendSettings("pet_playful", on));
+    bindCheck("wz-pet-cubes", (on) => sendSettings("pet_cubes", on));
+    bindCheck("wz-mode-search", (on) => sendSettings("search_enabled", on));
+    bindCheck("wz-mode-cubes", (on) => sendSettings("cubes_enabled", on));
+  } else if (wzStep === 6) {
     body.innerHTML = `
       <h3>${W.cubeTitle}</h3>
-      <label class="wizard-card sel"><b><input type="checkbox" id="wz-cubes-on" checked> ${W.cubeOn}</b><span>${W.cubeText}</span></label>
+      <p>${W.cubeText}</p>
       <div class="wizard-row"><button class="btn btn-primary" id="wz-cube-test" data-help="cube_play_h">${W.cubeTest}</button></div>
       <div class="wizard-note" id="wz-cube-note" style="display:none">${W.cubeNoRobot}</div>
       <div class="wizard-chatlog" id="wz-chatlog"></div>`;
     $("wz-cube-test").addEventListener("click", () => {
-      if (!state.robot_on && !state.connected) {
-        $("wz-cube-note").style.display = "";
+      const note = $("wz-cube-note");
+      if (state.settings && state.settings.cubes_enabled === false) {
+        note.textContent = W.cubeDisabledNote;
+        note.style.display = "";
         return;
       }
-      $("wz-cube-note").style.display = "none";
+      if (!state.robot_on && !state.connected) {
+        note.textContent = W.cubeNoRobot;
+        note.style.display = "";
+        return;
+      }
+      note.style.display = "none";
       send({ action: "cube_play" });
     });
   } else if (isTour) {

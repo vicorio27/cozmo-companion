@@ -93,6 +93,7 @@ Browser ←—WebSocket—→ FastAPI (Hub, asyncio)
 | `companion/face.py` | 1-bit eye expressions rendered for Cozmo's OLED |
 | `companion/commands.py` | Bilingual parser with written numbers (uno..diez / one..ten) and colors |
 | `companion/config.py` | Dataclass + `COZMO_*` environment variables + Vosk model discovery |
+| `companion/settings.py` | Persistent robot setup (`data/settings.json`): modes, language, voice and AI |
 | `companion/static/` | Vanilla JS/CSS/HTML UI — no build step, no frameworks |
 | `tools/create_acid_model.py` | Phase 0: builds a standalone `qwen-acido` Ollama model from the **Bastard Cozmo** (unleashed) prompt |
 
@@ -245,7 +246,7 @@ python run.py
 
 ### Step 8 — Complete the setup wizard 🧙
 
-The first visit opens a step-by-step wizard (language, how to talk to Cozmo, voice preview, AI model, first connection, cubes, then a guided tour of every button). You can skip it anytime and replay it later from ⚙️ settings or by adding `?setup=1` to the URL. Details: [Web panel tour](#-web-panel-tour).
+The first visit opens a step-by-step wizard (language, voice and personality, AI model, first connection, robot test, robot modes —conversation, wake, pet, search, game/cubes—, cube test, then a guided tour of every button). Modes are saved in `data/settings.json` and restored at startup. You can skip it anytime and replay it later from ⚙️ settings or by adding `?setup=1` to the URL. Details: [Web panel tour](#-web-panel-tour).
 
 > ✋ **Before connecting: what you actually have to touch (and what you don't)**
 > - **Wake him (only if asleep, screen dark):** put him on his charger and/or **raise/lower his lift** until his screen lights up. Taking him off the charger also wakes him. If the panel stays red with *“No heartbeat”*, it is usually this: redo this step.
@@ -301,7 +302,7 @@ More symptoms and fixes: [Troubleshooting](#-troubleshooting).
 
 ![Setup wizard](docs/images/wizard-en.png)
 
-**First visit opens a setup wizard** 🧙 (like a banking app): pick the **interface language** (🇪🇸/🇬🇧 — saved per browser and applied to Cozmo too), choose how you talk to Cozmo (push-to-talk or hands-free + pause), **listen to each PC voice** before picking it, choose the AI model (note: `pip install -r requirements.txt` does **not** download LLM models — Ollama is separate), try a dummy chat with Cozmo, make your **first connection**, optionally test cube play, and finish with a **highlighted tour** of every card/button. Skippable anytime; replay it from ⚙️ settings in the Conversation card (or add `?setup=1` to the URL). Stored per-browser (`localStorage`).
+**First visit opens a setup wizard** 🧙 (like a banking app): pick the **interface language** (🇪🇸/🇬🇧 — saved on the server and applied to Cozmo too), **voice, personality and narration**, choose the AI model (note: `pip install -r requirements.txt` does **not** download LLM models — Ollama is separate), make your **first connection**, test Cozmo, configure all the **robot modes** (push-to-talk / hands-free / keyword conversation, "Cozmo" wake word, pet mode with narration / jokes / cubes, search mode and game/cubes mode), test cube play, and finish with a **highlighted tour** of every card/button. Modes and defaults are saved on the PC (`data/settings.json`) and Cozmo starts with them on every launch; the browser only keeps language/model/pause as a fallback (`localStorage`). Skippable anytime; replay it from ⚙️ settings in the Conversation card (or add `?setup=1` to the URL).
 
 Step by step:
 

@@ -90,6 +90,7 @@ Navegador ←—WebSocket—→ FastAPI (Hub, asyncio)
 | `companion/face.py` | Expresiones de ojos 1-bit para el OLED de Cozmo |
 | `companion/commands.py` | Parser bilingüe con números escritos (uno..diez / one..ten) y colores |
 | `companion/config.py` | Dataclass + variables `COZMO_*` + descubrimiento del modelo Vosk |
+| `companion/settings.py` | Setup persistente del robot (`data/settings.json`): modos, idioma, voz y IA |
 | `companion/static/` | UI vanilla JS/CSS/HTML - sin build, sin frameworks |
 | `tools/create_acid_model.py` | Fase 0: crea un modelo Ollama `qwen-acido` independiente con el prompt de **Cozmo Hijo de Puta** (desatado) |
 
@@ -242,7 +243,7 @@ python run.py
 
 ### Paso 8 — Completa el asistente 🧙
 
-La primera visita abre un asistente paso a paso (idioma, cómo hablarle, voz con preview, modelo IA, primera conexión, cubos y un tour guiado por cada botón). Puedes saltarlo cuando quieras y repetirlo después desde ⚙️ Ajustes o añadiendo `?setup=1` a la URL. Detalle: [Tour del panel web](#-tour-del-panel-web).
+La primera visita abre un asistente paso a paso (idioma, voz y personalidad, modelo IA, primera conexión, prueba del robot, modos del robot —conversación, wake, mascota, búsqueda, juego/cubos—, prueba de cubos y un tour guiado por cada botón). Los modos se guardan en `data/settings.json` y se restauran al arrancar. Puedes saltarlo cuando quieras y repetirlo después desde ⚙️ Ajustes o añadiendo `?setup=1` a la URL. Detalle: [Tour del panel web](#-tour-del-panel-web).
 
 > ✋ **Antes de conectar: qué hay que tocar (y qué no)**
 > - **Despertarlo (solo si está dormido, pantalla apagada):** ponlo en su cargador y/o **sube/baja su brazo** hasta que se ilumine la pantalla. Quitarlo del cargador también lo despierta. Si el panel queda rojo con *«Sin latido»*, casi siempre es esto: repetí este paso.
@@ -298,7 +299,7 @@ Más síntomas y soluciones: [Troubleshooting](#-troubleshooting).
 
 ![Asistente de configuración](docs/images/wizard.png)
 
-**La primera visita abre un asistente de configuración** 🧙 (como la app de un banco): eliges el **idioma de la interfaz** (🇪🇸/🇬🇧 — se guarda por navegador y también se aplica a Cozmo), cómo hablarle a Cozmo (por botón o manos libres + pausa), **escuchas cada voz del PC** antes de elegirla, eliges el modelo de IA (ojo: `pip install -r requirements.txt` **no** descarga modelos LLM — Ollama va aparte), pruebas una charla dummy con Cozmo, haces tu **primera conexión**, pruebas opcionalmente los cubos, y terminas con un **tour resaltado** de cada tarjeta/botón. Puedes saltarlo cuando quieras; repítelo desde ⚙️ Ajustes en la tarjeta de Conversación (o añade `?setup=1` a la URL). Se guarda por navegador (`localStorage`).
+**La primera visita abre un asistente de configuración** 🧙 (como la app de un banco): eliges el **idioma de la interfaz** (🇪🇸/🇬🇧 — se guarda en el servidor y también se aplica a Cozmo), **voz, personalidad y narración**, eliges el modelo de IA (ojo: `pip install -r requirements.txt` **no** descarga modelos LLM — Ollama va aparte), haces tu **primera conexión**, pruebas a Cozmo, configuras todos los **modos del robot** (conversación por botón / libre / por palabra clave, wake word «Cozmo», modo mascota con narración / chistes / cubos, modo búsqueda y modo juego/cubos), pruebas los cubos y terminas con un **tour resaltado** de cada tarjeta/botón. Los modos y defaults se guardan en el PC (`data/settings.json`) y Cozmo arranca con ellos en cada inicio; el navegador solo recuerda idioma/modelo/pausa como respaldo (`localStorage`). Puedes saltarlo cuando quieras; repítelo desde ⚙️ Ajustes en la tarjeta de Conversación (o añade `?setup=1` a la URL).
 
 Paso a paso:
 

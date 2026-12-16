@@ -47,6 +47,15 @@ class TestParse(unittest.TestCase):
         self.assertIsNone(parse("cuéntame algo interesante"))
         self.assertIsNone(parse(""))
 
+    def test_mode_switches_parse(self):
+        self.assertEqual(parse("modo conversación").action, "mode_conv_free")
+        self.assertEqual(parse("modo palabra clave").action, "mode_conv_keyword")
+        self.assertEqual(parse("modo mascota").action, "mode_pet_on")
+        self.assertEqual(parse("modo búsqueda").action, "mode_google")
+        self.assertEqual(parse("search mode").action, "mode_google")
+        self.assertEqual(parse("modo juego").action, "mode_game")
+        self.assertEqual(parse("wake mode").action, "mode_wake")
+
 
 class TestCameraIntent(unittest.TestCase):
     def test_explicit_requests_wake_camera(self):

@@ -53,6 +53,7 @@ from .perception import FaceDetector, ObjectDetector, faces_available, objects_a
 from .pet_mode import PetMode
 from .recorder import VideoRecorder
 from .robot import AUTO_RETURN_VOLTAGE, HEARTBEAT_TIMEOUT_SECS, Robot, dock_staging_pose, same_pose_origin, should_auto_return
+from .settings import load_settings, save_settings
 from .social import bollos_setup, parse_spoken_number, pick_angry, pick_greeting, pick_joke, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock, pick_song, random_bollos_target
 from .stt import VoskListener, stt_available
 from .tts import list_voices, preset_list, tts_available
@@ -501,17 +502,39 @@ class Hub:
 
     def __init__(self, config: Config) -> None:
         self.config = config
-        self.lang = config.language if config.language in LOG_STRINGS else "es"
+        # Persisted robot setup (modes, language, voice, AI): loaded before
+        # wiring anything so defaults apply from the first launch onwards.
+        self.settings = load_settings(config.data_dir)
+        saved_lang = self.settings.get("lang")
+        if saved_lang in LOG_STRINGS:
+            self.lang = saved_lang
+        else:
+            self.lang = config.language if config.language in LOG_STRINGS else "es"
         self.loop: Optional[asyncio.AbstractEventLoop] = None
         self.clients: Set[WebSocket] = set()
 
         self.robot = Robot()
         self.robot.on_event = self._on_robot_event
         self.robot.tts_lang = self.lang
+        if self.settings.get("tts_voice"):
+            self.robot.configure_tts(voice=self.settings["tts_voice"])
+        if self.settings.get("tts_preset"):
+            self.robot.configure_tts(preset=self.settings["tts_preset"])
+        elif (
+            self.lang == "en"
+            and self.robot.tts_preset in (None, "cozmo", "normal")
+        ):
+            self.robot.configure_tts(preset="robot")
         self._event_last = {}
         self._last_battery_warn = 0.0
         self._last_emotion_anim = 0.0
-        self._narrate = os.environ.get("COZMO_NARRATE", "1") != "0"
+        env_narrate = os.environ.get("COZMO_NARRATE")
+        if env_narrate is not None:
+            self._narrate = env_narrate != "0"
+        elif self.settings.get("narrate") is not None:
+            self._narrate = bool(self.settings["narrate"])
+        else:
+            self._narrate = True
         self._last_narrate = {}
         self._no_clients_since = None
         self._low_battery_mode = False
@@ -524,7 +547,11 @@ class Hub:
         self._battery_history: deque = deque(maxlen=120)
         self._load_battery_history()
         self.emotions = EmotionState(on_change=self._on_emotion_change)
-        self.llm = OllamaClient(config.ollama_url, config.ollama_model, config.personality)
+        self.llm = OllamaClient(
+            config.ollama_url,
+            self.settings.get("llm_model") or config.ollama_model,
+            self.settings.get("personality") or config.personality,
+        )
         self.memory = Memory(config.data_dir / "companion.db")
         self._pet_scene_cache: dict = {}
         self._pet_scene_lock = threading.Lock()
@@ -547,12 +574,18 @@ class Hub:
                 _pet_interval("COZMO_PET_MIN_SECS", 10.0),
                 _pet_interval("COZMO_PET_MAX_SECS", 25.0),
             ),
-            savage=config.personality == "unleashed",
+            savage=self.llm.personality == "unleashed",
             owner_info=self._pet_vision_info,
             sing_hook=lambda: self._run_coro(self._sing_song()),
             home_hook=lambda: self._run_coro(self._go_home()),
             base_info=self._pet_base_info,
             scene_hook=self._pet_scene_info,
+            narrate=bool(self.settings.get("pet_narrate", True)),
+            playful=bool(self.settings.get("pet_playful", True)),
+            play_cubes=(
+                bool(self.settings.get("pet_cubes", True))
+                and bool(self.settings.get("cubes_enabled", True))
+            ),
         )
 
         # Speech recognition follows the panel language when a Vosk model for
@@ -649,7 +682,16 @@ class Hub:
         except ValueError:
             _pause = 1.5
         self.conv_pause = max(0.3, min(5.0, _pause))
-        self.conv_mode = "button"
+        if self.settings.get("conv_pause") is not None:
+            try:
+                self.conv_pause = max(0.3, min(5.0, float(self.settings["conv_pause"])))
+            except (TypeError, ValueError):
+                pass
+        self.conv_mode = self.settings.get("conv_mode", "button")
+        if self.conv_mode not in ("button", "free", "keyword"):
+            self.conv_mode = "button"
+        if self.conv_mode in ("free", "keyword") and not self._stt_available:
+            self.conv_mode = "button"
         self._keyword_buffer = ""
         self.stt_conv: Optional[VoskListener] = None
         self._conv_task = None
@@ -893,6 +935,7 @@ class Hub:
         elif lang == "es" and self.robot.tts_preset == "robot":
             self.robot.configure_tts(preset="cozmo")
         self._set_stt_language(lang)
+        self._save_settings(lang=lang)
         await self.broadcast(self.status())
 
     def _maybe_offer_lang_switch(self, reply: str, detected: Optional[str]) -> str:
@@ -913,6 +956,47 @@ class Hub:
 
     def t(self, key: str) -> str:
         return LOG_STRINGS[self.lang][key]
+
+    # ------------------------------------------------------------------
+    # Persisted setup / mode defaults
+    # ------------------------------------------------------------------
+
+    def _save_settings(self, **updates) -> None:
+        """Persist setup/mode defaults to data/settings.json."""
+        if updates:
+            self.settings.update(updates)
+        self.settings = save_settings(self.config.data_dir, self.settings)
+
+    def _update_settings(self, updates: dict) -> None:
+        """Apply mode options chosen in the setup wizard and persist them."""
+        allowed = {
+            "pet_narrate", "pet_playful", "pet_cubes",
+            "search_enabled", "cubes_enabled",
+        }
+        clean = {k: updates.get(k) for k in allowed if k in updates}
+        if not clean:
+            return
+        self._save_settings(**clean)
+        self.pet.narrate = bool(self.settings.get("pet_narrate", True))
+        self.pet.playful = bool(self.settings.get("pet_playful", True))
+        self.pet.play_cubes = (
+            bool(self.settings.get("pet_cubes", True))
+            and bool(self.settings.get("cubes_enabled", True))
+        )
+        if not self.settings.get("search_enabled", True):
+            self._awaiting_google = False
+
+    def _apply_startup_modes(self) -> None:
+        """Restore saved mode defaults once the event loop is running."""
+        s = self.settings
+        if s.get("wake_mode") and self._stt_available:
+            self._toggle_wake(True)
+        else:
+            mode = s.get("conv_mode", "button")
+            if mode in ("free", "keyword") and self._stt_available:
+                self._set_conv_mode(mode, s.get("conv_pause"))
+        if s.get("pet_enabled"):
+            self._toggle_pet(True)
 
     # ------------------------------------------------------------------
     # Async plumbing
@@ -1011,6 +1095,7 @@ class Hub:
             "known_faces": self.memory.people(),
             "current_person": self._current_person_id,
             "wake_mode": self.wake_mode,
+            "settings": dict(self.settings),
             "personality": self.llm.personality,
             "personality_display": self.llm.personality_display(self.lang),
             "personalities": self.llm.list_personalities(self.lang),
@@ -2246,6 +2331,14 @@ class Hub:
             self.robot.submit(self._safe(self.robot.set_face, "auto"))
 
     async def _cube_game_quicktap(self) -> None:
+        if not self.settings.get("cubes_enabled", True):
+            await self.log_to_ui(
+                "🧱 El modo juego/cubos está desactivado en el asistente de configuración."
+                if self.lang == "es" else
+                "🧱 Game/cube mode is disabled in the setup wizard.",
+                "warn",
+            )
+            return
         """Quick Tap: cube flashes colors; tap it on every NON-red flash, fast.
 
         Tap on red = foul. Scored per round; Cozmo narrates only start/end so
@@ -2352,6 +2445,14 @@ class Hub:
 
     async def _cube_action(self, kind: str) -> None:
         """Run one cube-play mode on the robot thread and narrate the result."""
+        if not self.settings.get("cubes_enabled", True):
+            await self.log_to_ui(
+                "🧱 El modo juego/cubos está desactivado en el asistente de configuración."
+                if self.lang == "es" else
+                "🧱 Game/cube mode is disabled in the setup wizard.",
+                "warn",
+            )
+            return
         if self._cube_active or self._social_active:
             await self.log_to_ui("🧱 Ya estoy jugando con un cubo, espera…", "warn")
             return
@@ -2952,6 +3053,17 @@ class Hub:
             return
 
         if cmd.action == "search":
+            if not self.settings.get("search_enabled", True):
+                line = (
+                    "El modo búsqueda está desactivado. Actívalo en el asistente de configuración o en ⚙️ Ajustes."
+                    if self.lang == "es" else
+                    "Search mode is disabled. Enable it in the setup wizard or ⚙️ Settings."
+                )
+                await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+                await self.log_to_ui(line, "warn")
+                if r.connected:
+                    self._speak_async(line)
+                return
             # "Ask Google" gets mocked first, then answered by the local LLM.
             query = (cmd.text or cmd.raw or "").strip()
             savage = getattr(self.llm, "personality", "") == "unleashed"
@@ -3015,6 +3127,15 @@ class Hub:
                 self._toggle_pet(False)
                 line = "Modo mascota apagado. ✋" if es else "Pet mode off. ✋"
             elif cmd.action == "mode_google":
+                if not self.settings.get("search_enabled", True):
+                    line = (
+                        "El modo búsqueda está desactivado. Actívalo en el asistente de configuración o en ⚙️ Ajustes."
+                        if es else
+                        "Search mode is disabled. Enable it in the setup wizard or ⚙️ Settings."
+                    )
+                    await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+                    self._speak_async(line)
+                    return
                 self._awaiting_google = True
                 self._awaiting_google_ts = time.time()
                 line = "Modo búsqueda en Google 🔍 ¿Qué busco?" if es else "Google search mode 🔍 What should I look up?"
@@ -3026,6 +3147,15 @@ class Hub:
                 ))
                 return
             else:  # mode_game
+                if not self.settings.get("cubes_enabled", True):
+                    line = (
+                        "El modo juego está desactivado. Actívalo en el asistente de configuración o en ⚙️ Ajustes."
+                        if es else
+                        "Game mode is disabled. Enable it in the setup wizard or ⚙️ Settings."
+                    )
+                    await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+                    self._speak_async(line)
+                    return
                 if not self._require_robot():
                     return
                 line = "Modo juego 🎮 ¡A por los cubos!" if es else "Game mode 🎮 Let's go for the cubes!"
@@ -3323,6 +3453,7 @@ class Hub:
             self._toggle_pet(bool(msg.get("enabled", True)))
         elif action == "narrate":
             self._narrate = bool(msg.get("enabled", True))
+            self._save_settings(narrate=self._narrate)
             await self.log_to_ui(
                 self.t("narration_on" if self._narrate else "narration_off"),
                 "ok" if self._narrate else "info",
@@ -3336,6 +3467,13 @@ class Hub:
             ))
         elif action == "tts":
             self.robot.configure_tts(voice=msg.get("voice"), preset=msg.get("preset"))
+            upd = {}
+            if "voice" in msg:
+                upd["tts_voice"] = msg.get("voice") or None
+            if "preset" in msg:
+                upd["tts_preset"] = msg.get("preset") or None
+            if upd:
+                self._save_settings(**upd)
             await self.broadcast(self.status())
         elif action == "tts_test":
             if self._require_robot():
@@ -3382,6 +3520,7 @@ class Hub:
             name = str(msg.get("name", ""))
             if self.llm.set_personality(name):
                 self.pet.savage = name == "unleashed"
+                self._save_settings(personality=name)
                 await self.log_to_ui(f"🎭 {self.llm.personality_display(self.lang)}")
                 await self.broadcast(self.status())
         elif action == "models":
@@ -3394,9 +3533,15 @@ class Hub:
         elif action == "model":
             name = str(msg.get("name", ""))
             if self.llm.set_model(name):
+                self._save_settings(llm_model=name)
                 loop = asyncio.get_running_loop()
                 self._llm_ok = await loop.run_in_executor(None, self.llm.is_reachable)
                 await self.log_to_ui(f"🧠 {name}", "ok")
+                await self.broadcast(self.status())
+        elif action == "settings":
+            updates = msg.get("settings")
+            if isinstance(updates, dict):
+                self._update_settings(updates)
                 await self.broadcast(self.status())
         elif action == "lang":
             lang = str(msg.get("lang", ""))
@@ -3465,6 +3610,7 @@ class Hub:
             self.broadcast_ts({"type": "error", "message": self.t("stt_unavailable")})
             mode = "button"
         if mode == self.conv_mode and mode == "button":
+            self._save_settings(conv_mode="button", conv_pause=self.conv_pause)
             return
         self.conv_mode = mode
         if mode == "keyword":
@@ -3491,6 +3637,7 @@ class Hub:
             self._cancel_voice_race()
             self.broadcast_ts({"type": "log", "level": "info",
                                "message": "Modo por botón activado" if self.lang == "es" else "Push-to-talk mode on"})
+        self._save_settings(conv_mode=self.conv_mode, conv_pause=self.conv_pause)
 
     async def _conv_loop(self) -> None:
         """Hands-free turn-taking: wait for speech end + pause, then listen."""
@@ -3547,6 +3694,7 @@ class Hub:
             self._stop_pair("wake")
             self._cancel_voice_race()
             self.wake_mode = False
+        self._save_settings(wake_mode=self.wake_mode)
         self.broadcast_ts({
             "type": "log",
             "level": "ok" if enabled else "info",
@@ -3834,6 +3982,7 @@ class Hub:
         else:
             self.pet.stop()
             self.broadcast_ts({"type": "log", "level": "info", "message": self.t("pet_off")})
+        self._save_settings(pet_enabled=bool(enabled))
         self.broadcast_ts(self.status())
 
     async def _on_connect_done(self, ok: bool, message: str) -> None:
@@ -4399,6 +4548,7 @@ def create_app(config: Config) -> FastAPI:
         config.recordings_dir.mkdir(parents=True, exist_ok=True)
         hub._llm_ok = hub.llm.is_reachable()
         hub._llm_checked = time.time()
+        hub._apply_startup_modes()
         hub._tasks = [
             asyncio.create_task(hub._camera_loop()),
             asyncio.create_task(hub._status_loop()),
