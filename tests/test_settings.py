@@ -217,7 +217,10 @@ class TestHubPersistedSetup(unittest.TestCase):
             try:
                 hub._faces_available = True
                 hub.llm.installed_models = mock.MagicMock(
-                    return_value=["phi3:latest", "lfm2-1.2b:latest"]
+                    return_value=[
+                        "phi3:latest", "lfm2-1.2b:latest",
+                        "qwen3.5:0.8B", "qwen-acido:latest",
+                    ]
                 )
                 hub.llm.set_personality("default")
                 hub.settings["personality"] = "default"
@@ -231,8 +234,8 @@ class TestHubPersistedSetup(unittest.TestCase):
                 stored = settings_mod.load_settings(root / "data")
                 self.assertTrue(hub.pet.running)
                 self.assertEqual(hub.llm.personality, "unleashed")
-                self.assertEqual(hub.llm.model, "lfm2-1.2b:latest")
-                self.assertEqual(stored["llm_model"], "lfm2-1.2b:latest")
+                self.assertEqual(hub.llm.model, "qwen-acido:latest")
+                self.assertEqual(stored["llm_model"], "qwen-acido:latest")
                 self.assertEqual(stored["personality"], "unleashed")
                 self.assertEqual(stored["conv_mode"], "button")
                 self.assertTrue(stored["pet_enabled"])

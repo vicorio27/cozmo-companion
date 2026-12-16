@@ -31,7 +31,7 @@ Tested against a physical Cozmo (firmware **DEV 2458**, serial 211834892):
 - ✔️ Eye expressions and voice presets executed on the robot
 - ✔️ Social scan: detected a real face and smile, then spoke a personalized line (`photos/social_scan_last.jpg`)
 - ✔️ Voice conversation: PC mic → Spanish Vosk → LLM → emotion → speech, with barge-in and echo guard
-- ✔️ Fast model benchmark: LFM2-1.2B ~4–5 s per reply vs phi3 ~15 s cold on this CPU
+- ✔️ Fast model benchmark: Qwen3.5-0.8B / `qwen-acido` best compromise on this CPU (~3–12 s warm), LFM2-1.2B alternative
 - ✔️ Physical event reactions implemented (pick-up, fall, cliff, charger, orientation, cube, petting)
 
 ## ✨ Features
@@ -426,7 +426,16 @@ Available expressions: auto, neutral, happy, angry, sad, sleepy, heart, wink, di
 
 ## ⚡ Faster local model (recommended)
 
-The default `phi3` model can take ~15 s on a 4-core CPU. **LiquidAI LFM2-1.2B** (1.2B, edge, Spanish support, ~700 MB Q4_K_M) answers in **4–5 s**:
+On this CPU the best compromise seen so far is **Qwen3.5-0.8B** (Q8_0, ~870M parameters, ~1 GB): it answers warm in **~3–12 s** depending on prompt length and handles the acid tone better than LFM2. With the Unleashed persona baked into its Modelfile:
+
+```powershell
+python tools/create_acid_model.py --base qwen3.5:0.8B --name qwen-acido
+python run.py --ollama-model qwen-acido
+```
+
+Or just `ollama pull qwen3.5:0.8B` and pick `qwen3.5:0.8B` in the **AI** selector. The recommended profile prefers, if installed: `qwen-acido` → `qwen3.5:0.8B` → `lfm2-1.2b` → `phi3`. The model can be switched live from the panel's **AI** selector (or with `--ollama-model` / `COZMO_OLLAMA_MODEL`).
+
+**Alternative: LiquidAI LFM2-1.2B** (1.2B, edge, Spanish support, ~700 MB Q4_K_M). In our tests with the long acid prompt it was slower and more incoherent than Qwen 0.8B, but it is still available:
 
 ```powershell
 New-Item -ItemType Directory -Force models | Out-Null
@@ -439,9 +448,16 @@ ollama create lfm2-1.2b -f models\LFM2.Modelfile
 python run.py --ollama-model lfm2-1.2b
 ```
 
-Once `lfm2-1.2b` is created it also appears in the **AI** selector in the web panel: switch models there without restarting the server.
+Social, insult, grudge and forgiveness lines are curated, so they do not depend on the LLM.
 
-Or set `COZMO_OLLAMA_MODEL=lfm2-1.2b`. Trade-off: phi3 writes slightly better jokes; LFM2 is much faster and still speaks Spanish. Social and indignant lines are curated, so they do not depend on the LLM.
+### 🧠 Long chats: recent context + RAG
+
+The model does not need to remember the whole conversation: on every message Cozmo sends the LLM the **last 4 turns** as direct history plus a knowledge block with:
+- your profile (recognized name/face, tone, times met, last topic) and **facts** you asked him to remember (`remember that ...`);
+- **semantic + lexical RAG** over older conversations (yours and Cozmo's), facts and places: `bge-m3` in Ollama searches for memories relevant to the current message and the top 6 are injected;
+- recent things you said, seen places and recent pet activity.
+
+Everything is stored in SQLite (`data/companion.db`), so long chats lean on RAG to recall what matters without stuffing the whole conversation into the prompt (which on 0.8–1.2B CPU models would be very slow and hurt coherence).
 
 ## 🔥 Unleashed mode — Bastard Cozmo (Phase 0: prompt + temperature, no weight surgery)
 
@@ -459,11 +475,11 @@ Measured on this CPU (4 cores, no GPU):
 
 | Model | Latency | Verdict |
 |---|---|---|
-| `qwen3.5:0.8B` | ~9–11 s | Acid tone works for short lines, but Spanish loses coherence in longer replies. Not recommended for real conversation. |
-| `qwen3.5:4b` | ~30–39 s | Coherent and properly aggressive, but too slow for voice. |
-| `lfm2-1.2b` | ~9–13 s | Best speed/quality compromise in Phase 0; still the recommended base for the persona. |
+| `qwen-acido` / `qwen3.5:0.8B` | ~3–12 s warm (depending on prompt length) | **Best current compromise on this CPU**: fast, with attitude and Q8_0; good for short lines, still rambles on longer replies sometimes. |
+| `qwen3.5:4b` | ~30–60+ s | More coherent and aggressive, but too slow for voice on CPU. |
+| `lfm2-1.2b` | ~5–10 s warm / 22–44 s in real chat with RAG | Spanish-capable alternative; with the long acid prompt it gets confused more and is less consistent. |
 
-**Test with the new prompt (this machine, CPU):** `qwen-acido` (based on `qwen3.5:0.8B`) answers warm in ~5–17 s and has attitude, but with the long politically-incorrect prompt it loses coherence on longer sentences and sometimes slips emojis in; `lfm2-1.2b` took 22–44 s and was also incoherent. That's why the **insult, grudge ("two stones in hand") and forgiveness replies are curated** and work instantly even if the LLM fails or is offline. For longer acid chat, the 0.8B is usable for short replies; a 4B is more coherent but too slow for voice on this CPU.
+**Test with the new prompt (this machine, CPU):** `qwen-acido` (based on `qwen3.5:0.8B`) answers warm in ~4–12 s with the full prompt (and ~3 s with a short one), with attitude; `lfm2-1.2b` warm ~5–10 s but in real chat with RAG took 22–44 s and came out incoherent. That's why the **recommended profile prefers `qwen-acido` / `qwen3.5:0.8B`** and the **insult, grudge ("two stones in hand") and forgiveness replies are curated**: they work instantly even if the LLM fails or is offline. For long chats, context relies on the last 4 turns + semantic/lexical RAG (see above).
 
 **Conclusion:** prompt + temperature is enough to change the tone, but it cannot make a tiny model smarter. If we later want a permanently stronger persona, the next step is **Heretic** weight surgery — but starting from a base that already speaks coherent Spanish, not from the 0.8B model.
 

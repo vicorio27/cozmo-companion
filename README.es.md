@@ -423,7 +423,16 @@ Expresiones disponibles: automática, normal, feliz, enfadado, triste, sueño, c
 
 ## ⚡ Modelo local más rápido (recomendado)
 
-El `phi3` por defecto puede tardar ~15 s en una CPU de 4 núcleos. **LiquidAI LFM2-1.2B** (1.2B, edge, soporta español, ~700 MB en Q4_K_M) responde en **4–5 s**:
+En esta CPU el mejor equilibrio visto hasta ahora es **Qwen3.5-0.8B** (Q8_0, ~870 M parámetros, ~1 GB): responde en caliente en **~3–12 s** según lo largo que sea el prompt y aguanta mejor el tono ácido que LFM2. Con la persona Desatada grabada en su Modelfile:
+
+```powershell
+python tools/create_acid_model.py --base qwen3.5:0.8B --name qwen-acido
+python run.py --ollama-model qwen-acido
+```
+
+O directamente `ollama pull qwen3.5:0.8B` y elige `qwen3.5:0.8B` en el selector **IA**. El perfil recomendado prefiere, si están instalados: `qwen-acido` → `qwen3.5:0.8B` → `lfm2-1.2b` → `phi3`. El modelo se cambia en caliente desde el selector **IA** del panel web (o con `--ollama-model` / `COZMO_OLLAMA_MODEL`).
+
+**Alternativa: LiquidAI LFM2-1.2B** (1.2B, edge, soporta español, ~700 MB en Q4_K_M). En nuestras pruebas con el prompt ácido largo fue más lento e incoherente que Qwen 0.8B, pero sigue disponible:
 
 ```powershell
 New-Item -ItemType Directory -Force models | Out-Null
@@ -436,9 +445,16 @@ ollama create lfm2-1.2b -f models\LFM2.Modelfile
 python run.py --ollama-model lfm2-1.2b
 ```
 
-Cuando `lfm2-1.2b` esté creado también aparece en el selector **IA** del panel web: cambia de modelo ahí sin reiniciar el servidor.
+Las frases sociales, de insulto, rencor y perdón están curadas, así que no dependen del LLM.
 
-O usa `COZMO_OLLAMA_MODEL=lfm2-1.2b`. Compromiso: phi3 escribe chistes algo mejores; LFM2 es mucho más rápido y habla español. Las frases sociales e indignadas están curadas, así que no dependen del LLM.
+### 🧠 Charlas largas: contexto reciente + RAG
+
+El modelo no necesita recordar toda la charla: en cada mensaje Cozmo envía al LLM los **últimos 4 turnos** como historial directo y, además, un bloque de conocimiento con:
+- tu perfil (nombre/cara reconocida, tono, veces que os visteis, último tema) y **hechos** que pediste recordar (`recuerda que ...`);
+- **RAG semántico + léxico** sobre conversaciones antiguas (tuyas y de Cozmo), hechos y lugares: `bge-m3` en Ollama busca recuerdos relevantes para el mensaje actual y se inyectan los 6 mejores;
+- últimas cosas que dijiste, lugares vistos y actividad reciente de la mascota.
+
+Todo se guarda en SQLite (`data/companion.db`), así que las charlas largas se apoyan en el RAG para recuperar lo relevante sin meter toda la conversación en el prompt (que en modelos de 0.8–1.2B en CPU sería lentísimo y empeoraría la coherencia).
 
 ## 🔥 Modo desatado — Cozmo Hijo de Puta (Fase 0: prompt + temperatura, sin cirugía de pesos)
 
@@ -456,11 +472,11 @@ Medido en esta CPU (4 núcleos, sin GPU):
 
 | Modelo | Latencia | Veredicto |
 |---|---|---|
-| `qwen3.5:0.8B` | ~9–11 s | El tono ácido funciona en frases cortas, pero el español pierde coherencia en respuestas largas. No recomendado para conversación real. |
-| `qwen3.5:4b` | ~30–39 s | Coherente y bien agresivo, pero demasiado lento para voz. |
-| `lfm2-1.2b` | ~9–13 s | Mejor equilibrio velocidad/calidad en Fase 0; sigue siendo la base recomendada para la persona. |
+| `qwen-acido` / `qwen3.5:0.8B` | ~3–12 s en caliente (según largo del prompt) | **Mejor equilibrio actual en esta CPU**: rápido, con actitud y Q8_0; para frases cortas va bien, en respuestas largas aún divaga a veces. |
+| `qwen3.5:4b` | ~30–60+ s | Más coherente y agresivo, pero demasiado lento para voz en CPU. |
+| `lfm2-1.2b` | ~5–10 s en caliente / 22–44 s en chat real con RAG | Alternativa en español; con el prompt ácido largo se lía más y es menos constante. |
 
-**Prueba con el prompt nuevo (esta máquina, CPU):** `qwen-acido` (base `qwen3.5:0.8B`) responde en caliente en ~5–17 s y tiene actitud, pero con el prompt políticamente incorrecto largo pierde coherencia en frases largas y a veces cuela emojis; `lfm2-1.2b` tardó 22–44 s y también salió incoherente. Por eso las réplicas de **insulto, rencor («dos piedras en la mano») y perdón son curadas** y funcionan al instante aunque el LLM falle o esté apagado. Para conversación larga con el tono ácido, el 0.8B sirve para respuestas cortas; un 4B es más coherente pero en esta CPU tarda demasiado para voz.
+**Prueba con el prompt nuevo (esta máquina, CPU):** `qwen-acido` (base `qwen3.5:0.8B`) responde en caliente en ~4–12 s con el prompt completo (y ~3 s con uno corto), con actitud; `lfm2-1.2b` en caliente ~5–10 s pero en el chat real con RAG tardó 22–44 s y salió incoherente. Por eso el **perfil recomendado prefiere `qwen-acido` / `qwen3.5:0.8B`** y las réplicas de **insulto, rencor («dos piedras en la mano») y perdón son curadas**: funcionan al instante aunque el LLM falle o esté apagado. Para charlas largas, el contexto se apoya en los últimos 4 turnos + RAG semántico/léxico (ver arriba).
 
 **Conclusión:** el prompt + temperatura basta para cambiar el tono, pero no hace más listo a un modelo minúsculo. Si más adelante queremos una persona permanentemente más fuerte, el siguiente paso es la cirugía de pesos con **Heretic**, pero partiendo de una base que ya hable español coherente, no del 0.8B.
 

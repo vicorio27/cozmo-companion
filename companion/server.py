@@ -4931,7 +4931,7 @@ class Hub:
         model = self.llm.model
         try:
             models = await loop.run_in_executor(None, self.llm.installed_models)
-            for pref in ("lfm2-1.2b", "phi3"):
+            for pref in ("qwen-acido", "qwen3.5:0.8B", "lfm2-1.2b", "phi3"):
                 match = next(
                     (
                         m for m in models

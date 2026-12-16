@@ -1997,7 +1997,7 @@ const WZ = {
     learnFaceBtn: "🎓 Aprender mi cara",
     camNote: "Si aún no has conectado el robot, estos botones avisarán; puedes seguir configurando igual.",
     iaTitle: "🧠 Modelo de IA — corre en tu PC, no en Cozmo",
-    iaNote: "⚠️ `pip install -r requirements.txt` NO descarga modelos de IA: va aparte con Ollama (`ollama pull phi3`, o el rápido LFM2 de la guía). Recomendado en este PC: `lfm2-1.2b` (⭐, rápido en CPU). Aquí eliges entre los que ya tienes instalados:",
+    iaNote: "⚠️ `pip install -r requirements.txt` NO descarga modelos de IA: va aparte con Ollama (`ollama pull qwen3.5:0.8B` o crea `qwen-acido` con la guía). Recomendado en este PC: `qwen-acido` / `qwen3.5:0.8B` (⭐, el más rápido y con más carácter en CPU); `lfm2-1.2b` queda como alternativa. Aquí eliges entre los que ya tienes instalados:",
     iaTestLabel: "💬 Prueba de concepto — dile algo a Cozmo:",
     iaTestPh: "Ej.: Cuéntame un chiste",
     iaSend: "Enviar a Cozmo",
@@ -2110,7 +2110,7 @@ const WZ = {
     learnFaceBtn: "🎓 Learn my face",
     camNote: "If the robot isn't connected yet, these buttons will warn you; you can keep configuring anyway.",
     iaTitle: "🧠 AI model — runs on your PC, not on Cozmo",
-    iaNote: "⚠️ `pip install -r requirements.txt` does NOT download AI models: Ollama is separate (`ollama pull phi3`, or the fast LFM2 from the guide). Recommended on this PC: `lfm2-1.2b` (⭐, fast on CPU). Pick from the ones already installed:",
+    iaNote: "⚠️ `pip install -r requirements.txt` does NOT download AI models: Ollama is separate (`ollama pull qwen3.5:0.8B` or build `qwen-acido` with the guide). Recommended on this PC: `qwen-acido` / `qwen3.5:0.8B` (⭐, fastest and most attitude on CPU); `lfm2-1.2b` stays as an alternative. Pick from the ones already installed:",
     iaTestLabel: "💬 Proof of concept — say something to Cozmo:",
     iaTestPh: "E.g.: Tell me a joke",
     iaSend: "Send to Cozmo",
@@ -2558,13 +2558,14 @@ function fillWizardModelSelect() {
   if (!msel) return;
   const models = wzModelsCache.length ? wzModelsCache : (state.llm_model ? [state.llm_model] : []);
   const current = state.llm_model || "";
+  const isPreferred = (name) => /qwen-acido|qwen3\.5:0\.8b/i.test(name);
   msel.innerHTML = "";
   for (const name of models) {
-    const label = /lfm2-1\.2b/i.test(name) ? `${name} ⭐` : name;
+    const label = isPreferred(name) ? `${name} ⭐` : name;
     msel.appendChild(new Option(label, name));
   }
   if (current && !models.includes(current)) {
-    const label = /lfm2-1\.2b/i.test(current) ? `${current} ⭐` : current;
+    const label = isPreferred(current) ? `${current} ⭐` : current;
     msel.appendChild(new Option(label, current));
   }
   msel.value = current;
