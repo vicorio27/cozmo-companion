@@ -64,7 +64,7 @@ from .recorder import VideoRecorder
 from .robot import AUTO_RETURN_VOLTAGE, HEARTBEAT_TIMEOUT_SECS, Robot, dock_staging_pose, same_pose_origin, should_auto_return
 from .settings import DEFAULT_PROFILE, load_settings, save_settings
 from .sim_robot import SimRobot
-from .social import bollos_setup, parse_spoken_number, pick_angry, pick_greeting, pick_joke, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock, pick_song, random_bollos_target
+from .social import bollos_setup, parse_spoken_number, pick_angry, pick_greeting, pick_joke, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock, pick_soft_angry, pick_song, random_bollos_target
 from .stt import VoskListener, stt_available
 from .tts import list_voices, preset_list, tts_available
 
@@ -1764,25 +1764,33 @@ class Hub:
         self.memory.add(
             KIND_USER, text, lang=self.lang, emotion=self.emotions.get(), person_id=person_id
         )
-        # Insults/swears get an immediate, reliable comeback that escalates
-        # past the user's own profanity — regardless of personality, never a
-        # friendly soft reply and never a slow LLM round-trip.
+        # Insults/swears get an immediate, reliable reply without a slow LLM
+        # round-trip: the acid personality returns the insult MUCH worse,
+        # while the sweet personalities answer gently and a bit sad.
+        acid = getattr(self.llm, "personality", "") == "unleashed"
         detected_lang = _detect_language(text)
         reply_lang = detected_lang or self.lang
         if pre_emotion == "angry":
-            reply = pick_angry(reply_lang, severity=profanity_severity(text) or 1)
+            reply = (
+                pick_angry(reply_lang, severity=profanity_severity(text) or 1)
+                if acid else pick_soft_angry(reply_lang)
+            )
             reply = self._maybe_offer_lang_switch(reply, detected_lang)
-            self.emotions.set("angry", reason="user insult")
+            reply_emotion = "angry" if acid else "sad"
+            self.emotions.set(reply_emotion, reason="user insult")
             if self.robot.connected:
-                # Rotate the angry eyes so repeated insults don't look identical.
-                variants = ("angry", "smug", "focused", "confused")
-                face = variants[self._angry_face_idx % len(variants)]
-                self._angry_face_idx += 1
+                if acid:
+                    # Rotate the angry eyes so repeated insults don't look identical.
+                    variants = ("angry", "smug", "focused", "confused")
+                    face = variants[self._angry_face_idx % len(variants)]
+                    self._angry_face_idx += 1
+                else:
+                    face = "sad"
                 self.robot.submit(self._safe(self.robot.set_face, face))
             self.memory.add(
-                KIND_COZMO, reply, lang=reply_lang, emotion="angry", person_id=person_id
+                KIND_COZMO, reply, lang=reply_lang, emotion=reply_emotion, person_id=person_id
             )
-            if person_id:
+            if person_id and acid:
                 self.memory.set_person_tone(person_id, "rival", topic=text)
             self._emit_webhook("insult", text=text, person=person_id)
             await self.broadcast({"type": "chat", "role": "cozmo", "text": reply})
@@ -1828,11 +1836,16 @@ class Hub:
         # Express the emotion of the reply (or infer it from its words) before
         # speaking, so lights/eyes match what Cozmo is about to say. If the
         # user insulted it, keep the indignation even if the model softens it.
-        if tag_emotion and tag_emotion in EMOTION_NAMES:
-            if pre_emotion == "angry" and tag_emotion != "angry":
-                self.emotions.set("angry", reason="user insult")
+        if pre_emotion == "angry":
+            if acid:
+                if tag_emotion and tag_emotion in EMOTION_NAMES and tag_emotion != "angry":
+                    self.emotions.set("angry", reason="user insult")
+                elif tag_emotion and tag_emotion in EMOTION_NAMES:
+                    self.emotions.set(tag_emotion, reason="llm reply")
             else:
-                self.emotions.set(tag_emotion, reason="llm reply")
+                self.emotions.set("sad", reason="user insult")
+        elif tag_emotion and tag_emotion in EMOTION_NAMES:
+            self.emotions.set(tag_emotion, reason="llm reply")
         if not reply:
             log.warning("LLM returned an empty reply; using fallback")
             if (
@@ -1840,7 +1853,10 @@ class Hub:
                 or tag_emotion == "angry"
                 or self.emotions.get() == "angry"
             ):
-                reply = pick_angry(reply_lang, severity=profanity_severity(text) or 1)
+                reply = (
+                    pick_angry(reply_lang, severity=profanity_severity(text) or 1)
+                    if acid else pick_soft_angry(reply_lang)
+                )
             else:
                 reply = (
                     "Me he quedado sin palabras... qué incómodo."
@@ -1853,7 +1869,7 @@ class Hub:
         )
         if person_id:
             # Remember how this conversation felt for the next greeting.
-            if pre_emotion == "angry" or tag_emotion == "angry":
+            if (pre_emotion == "angry" or tag_emotion == "angry") and acid:
                 self.memory.set_person_tone(person_id, "rival", topic=text)
             elif tag_emotion in ("happy", "excited"):
                 self.memory.set_person_tone(person_id, "amigo", topic=text)

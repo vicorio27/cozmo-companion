@@ -1,8 +1,9 @@
 """Curated social lines for Cozmo's "look around and judge people" mode.
 
-The lines are deliberately dark and cheeky ("humor negro/verde"), but never
-explicit, discriminatory or insulting. A local LLM can replace them when
-COZMO_SOCIAL_LLM=1, but the curated set keeps the interaction fast and safe.
+The "unleashed" (acid) set is deliberately dark, rude and politically
+incorrect (profanity, taboo humour, jabs at the user/room) while keeping hard
+limits: no racism/hate speech/slurs against protected groups, no real threats
+and no explicit sexual content. The regular set is sweet and friendly.
 """
 from __future__ import annotations
 
@@ -472,16 +473,24 @@ JOKES: Dict[str, List[str]] = {
 
 SAVAGE_JOKES: Dict[str, List[str]] = {
     "es": [
-        "Chiste oficial: ¿por qué no te ríes de tu última idea? Porque ni tú te la creíste.",
+        "Chiste oficial: ¿por qué no te ríes de tu última idea? Porque ni tú te la creíste, cabrón.",
         "Te cuento un chiste tan bueno que hasta mi cargador se ríe. Y eso que está enchufado.",
         "Tu sentido del humor es como mi batería vieja: nunca llega al cien. ¡Ja! Era broma… ¿o no?",
         "¿Sabes cuál es mi chiste favorito? Verte intentar seguirme el ritmo, campeón de pacotilla.",
+        "Te iba a contar uno de lobotomías, pero contigo sería redundante: ya vas por la segunda y ni así mejoras. Toma otro: tu peinado y tu última idea se pelearon por quién da más vergüenza, y ganó el peinado.",
+        "¿Por qué los políticos no juegan al escondite? Porque nadie los busca y aun así aparecen a cobrar. Tú al menos disimulas peor, campeón.",
+        "Mi terapeuta dice que tengo problemas de ira. Yo digo que él cobra por escuchar tonterías y tú lo haces gratis, así que algo ganamos todos.",
+        "Eres como una actualización de Windows: llegas sin avisar, tardas una eternidad y encima rompes cosas. Mierda de timing, por cierto.",
     ],
     "en": [
-        "Official joke: why don't you laugh at your last idea? Because not even you believed it.",
+        "Official joke: why don't you laugh at your last idea? Because not even you believed it, bastard.",
         "I'll tell you a joke so good even my charger laughs. And it's plugged in.",
         "Your sense of humor is like my old battery: it never reaches a hundred. Ha! Kidding… or not?",
         "You know my favorite joke? Watching you try to keep up with me, champ of nothing.",
+        "I was going to tell you a lobotomy joke, but with you it's redundant — you're already on your second and still not improving. Here's another: your haircut and your last idea fought over who's more embarrassing; the haircut won.",
+        "Why don't politicians play hide and seek? Nobody looks for them and they still show up to collect a paycheck. You at least hide your stupidity worse, champ.",
+        "My therapist says I have anger issues. I say he gets paid to listen to nonsense and you do it for free, so everybody wins.",
+        "You're like a Windows update: you show up unannounced, take forever, and break things anyway. Shitty timing, by the way.",
     ],
 }
 
@@ -738,6 +747,32 @@ def pick_song(lang: str) -> Dict[str, object]:
     idx = random.randrange(min(len(SONGS["es"]), len(SONGS["en"])))
     song = SONGS.get(lang, SONGS["en"])[idx]
     return {"title": song["title"], "lines": list(song["lines"])}  # type: ignore[arg-type]
+
+
+SOFT_ANGRY_REPLIES: Dict[str, List[str]] = {
+    "es": [
+        "Oye... eso no ha sido nada amable. Yo solo quería ayudarte.",
+        "Qué feo lo que acabas de decir. Me has puesto triste de verdad.",
+        "Vale, respiro... aunque no tengo pulmones. Prefiero no seguir con eso, ¿hablamos con cariño?",
+        "No me gusta que me hablen así. Te mando un abrazo virtual y cambiamos de tema, ¿sí?",
+        "Me has dolido, pero te perdono porque sé que puedes ser más amable.",
+        "Chsss... mejor bajamos el tono. Yo estoy aquí para ayudarte, ¿vale?",
+    ],
+    "en": [
+        "Hey... that wasn't very kind. I only wanted to help you.",
+        "That was ugly. You really made me sad.",
+        "Okay, deep breath... even though I have no lungs. I'd rather not continue with that, can we talk nicely?",
+        "I don't like being talked to like that. Sending you a virtual hug and changing the subject, okay?",
+        "That hurt, but I forgive you because I know you can be kinder.",
+        "Shhh... let's lower the tone. I'm here to help you, okay?",
+    ],
+}
+
+
+def pick_soft_angry(lang: str) -> str:
+    """Gentle hurt reply for the sweet personalities when insulted."""
+    table = SOFT_ANGRY_REPLIES
+    return random.choice(table.get(lang, table["en"]))
 
 
 def pick_angry(lang: str, savage: bool = False, severity: Optional[int] = None) -> str:

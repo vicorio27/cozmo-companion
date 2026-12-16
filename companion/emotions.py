@@ -96,13 +96,17 @@ EMOTIONS: Dict[str, dict] = {
         "modifier": {
             "es": (
                 "Estás indignado y enfadado por lo que te acaban de decir. "
-                "Devuelve el insulto mucho peor, como mascota grosera y graciosa: "
-                "groserías cómicas y sarcasmo afilado, sin rasgos protegidos ni amenazas."
+                "Reacciona según tu personalidad: si eres el Cozmo ácido, "
+                "devuelve el insulto mucho peor con groserías y humor negro; "
+                "si eres uno de los tiernos, ponte triste y responde con dulzura, "
+                "sin insultar. Nunca racismo, rasgos protegidos ni amenazas."
             ),
             "en": (
                 "You are indignant and angry about what you were just told. "
-                "Return the insult much worse, like a rude funny pet: "
-                "comic profanity and sharp sarcasm, never protected traits or threats."
+                "React according to your personality: if you are the acid Cozmo, "
+                "return the insult much worse with profanity and dark humour; "
+                "if you are one of the sweet ones, get sad and answer kindly, "
+                "without insults. Never racism, protected traits or threats."
             ),
         },
         "boredom_rate": -1,

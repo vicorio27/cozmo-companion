@@ -1,0 +1,82 @@
+"""Personality split tests: default acid Ted-style Cozmo vs sweet personalities."""
+import asyncio
+import tempfile
+import unittest
+from pathlib import Path
+
+from companion.config import Config
+from companion.llm import DEFAULT_PERSONALITY, PERSONALITIES, OllamaClient
+from companion.server import create_app
+from companion.social import SOFT_ANGRY_REPLIES, pick_soft_angry
+
+
+class TestPersonalityPrompts(unittest.TestCase):
+    def test_default_is_politically_incorrect_ted_style(self):
+        self.assertEqual(DEFAULT_PERSONALITY, "unleashed")
+        client = OllamaClient("http://localhost:11434", "test-model")
+        self.assertEqual(client.personality, "unleashed")
+        prompt = client.build_system_prompt()
+        self.assertIn("politically incorrect", prompt.lower())
+        self.assertIn("TED-BEAR MODE", prompt)
+        self.assertIn("NO TOPIC IS SACRED", prompt)
+        self.assertIn("lobotom", prompt.lower())
+        self.assertIn("PROFANITY RULE (unleashed)", prompt)
+        self.assertIn("HARD LIMITS", prompt)
+        # Hard limits still forbid racism/hate speech/slurs against Black people.
+        self.assertIn("Black people", prompt)
+
+    def test_other_personalities_are_sweet(self):
+        for key in PERSONALITIES:
+            if key == "unleashed":
+                continue
+            with self.subTest(personality=key):
+                client = OllamaClient("http://localhost:11434", "test-model", key)
+                prompt = client.build_system_prompt()
+                self.assertIn("SWEETNESS RULE", prompt)
+                self.assertNotIn("PROFANITY RULE (unleashed)", prompt)
+                self.assertIn("never swear", prompt.lower())
+
+    def test_soft_angry_replies(self):
+        for lang in ("es", "en"):
+            line = pick_soft_angry(lang)
+            self.assertIn(line, SOFT_ANGRY_REPLIES[lang])
+
+
+class TestServerInsultByPersonality(unittest.TestCase):
+    def _config(self, tmp: Path) -> Config:
+        (tmp / "photos").mkdir(exist_ok=True)
+        (tmp / "recordings").mkdir(exist_ok=True)
+        config = Config()
+        config.photos_dir = tmp / "photos"
+        config.recordings_dir = tmp / "recordings"
+        config.data_dir = tmp / "data"
+        config.vosk_model = None
+        config.ollama_url = ""
+        config.lang = "es"
+        return config
+
+    def test_unleashed_burns_sweet_gets_sad(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hub = create_app(self._config(Path(tmp))).state.hub
+            try:
+                # Default (unleashed): insult -> acid comeback stored as angry.
+                hub.llm.set_personality("unleashed")
+                asyncio.run(hub.handle_chat("eres un tonto", speak=False))
+                last = hub.memory.recent(5, kinds=("cozmo",))[-1]
+                self.assertEqual(last["emotion"], "angry")
+                self.assertNotIn(last["text"], SOFT_ANGRY_REPLIES["es"])
+
+                # Sweet personality: insult -> gentle sad reply, no payback.
+                hub.llm.set_personality("default")
+                asyncio.run(hub.handle_chat("eres un tonto", speak=False))
+                last = hub.memory.recent(5, kinds=("cozmo",))[-1]
+                self.assertEqual(last["emotion"], "sad")
+                self.assertIn(last["text"], SOFT_ANGRY_REPLIES["es"])
+            finally:
+                hub._close_memories()
+                hub.pet.stop()
+                hub.robot.shutdown()
+
+
+if __name__ == "__main__":
+    unittest.main()
