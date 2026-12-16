@@ -135,8 +135,9 @@ const I18N = {
     sim_cube: "Cubo presente", sim_reset: "♻️ Reiniciar twin",
     sim_charger: "en cargador", sim_floor: "en el suelo", sim_cube_yes: "cubo", sim_cube_no: "sin cubo",
     sim_audio_on: "voz audible por los altavoces del PC", sim_audio_off: "voz en modo silencioso",
-    sim_face_title: "Cara OLED en vivo", sim_face_hint: "Avatar 2D del gemelo: la cara es el mismo dibujo OLED del Cozmo real y el cuerpo sigue cabeza, brazo, luces y cubo. Pulsa una expresión para probarla.",
-    sim_face_gallery_aria: "Expresiones faciales de Cozmo", sim_face_alt: "Cara OLED de Cozmo", sim_avatar_alt: "Cozmo, gemelo lógico",
+    sim_face_title: "Cara OLED en vivo", sim_face_hint: "Cozmo 3D del gemelo: la cara es el mismo dibujo OLED del Cozmo real y el cuerpo sigue cabeza, brazo, luces, cubo y emociones. Pulsa una expresión para probarla.",
+    sim_3d_hint: "🖱️ Arrastra para girar · rueda o pellizco para zoom · doble clic para reiniciar",
+    sim_face_gallery_aria: "Expresiones faciales de Cozmo", sim_face_alt: "Cara OLED de Cozmo", sim_avatar_alt: "Cozmo 3D, gemelo lógico",
     dev_tab: "Desarrollo",
     photos_refresh: "Recargar galería",
     photos_empty: "Sin fotos todavía. Pulsa 📸 y aparecerán aquí.",
@@ -269,8 +270,9 @@ const I18N = {
     sim_cube: "Cube present", sim_reset: "♻️ Reset twin",
     sim_charger: "on charger", sim_floor: "on floor", sim_cube_yes: "cube", sim_cube_no: "no cube",
     sim_audio_on: "voice audible on PC speakers", sim_audio_off: "voice in silent mode",
-    sim_face_title: "Live OLED face", sim_face_hint: "2D twin avatar: the face is the same OLED drawing as the real Cozmo and the body follows head, lift, lights and cube. Tap an expression to try it.",
-    sim_face_gallery_aria: "Cozmo facial expressions", sim_face_alt: "Cozmo OLED face", sim_avatar_alt: "Cozmo, logical twin",
+    sim_face_title: "Live OLED face", sim_face_hint: "3D twin Cozmo: the face is the same OLED drawing as the real Cozmo and the body follows head, lift, lights, cube and moods. Tap an expression to try it.",
+    sim_3d_hint: "🖱️ Drag to orbit · wheel or pinch to zoom · double-click to reset",
+    sim_face_gallery_aria: "Cozmo facial expressions", sim_face_alt: "Cozmo OLED face", sim_avatar_alt: "Cozmo 3D, logical twin",
     dev_tab: "Developer",
     photos_refresh: "Reload gallery",
     photos_empty: "No photos yet. Press 📸 and they'll appear here.",
@@ -2156,8 +2158,10 @@ $("color-picker").addEventListener("change", (e) =>
   send({ action: "lights", color: e.target.value }));
 
 /* Emotions (labeled buttons, rebuilt on language change) */
-/* Twin 2D avatar + OLED face preview: exact 128x32 bitmaps from /api/face/<expr>.png */
-function renderSimAvatar(s) {
+/* Twin 3D avatar + OLED face preview: exact 128x32 bitmaps from /api/face/<expr>.png.
+ * The Three.js module (twin3d.js) receives the state snapshot; the inline SVG
+ * below stays as an immediate/2D fallback if WebGL or the GLB cannot load. */
+function renderSimAvatar(s, faceUrl, faceLabel) {
   const tel = s.telemetry || {};
   const clamp01 = (v) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0.5));
   const lift = clamp01(tel.lift === undefined ? 0.5 : Number(tel.lift));
@@ -2195,11 +2199,29 @@ function renderSimAvatar(s) {
       ? `📍 ${Math.round(pose.x)}, ${Math.round(pose.y)} · ${Math.round(pose.angle_deg)}°`
       : "";
   }
+  const payload = {
+    lift,
+    headDeg,
+    angleDeg: (tel.pose && Number.isFinite(Number(tel.pose.angle_deg))) ? Number(tel.pose.angle_deg) : 0,
+    lights: rgb,
+    cube: !!(s.cube && s.cube.seen),
+    carrying: !!tel.carrying_block,
+    onCharger: !!tel.on_charger,
+    charging: !!tel.charging,
+    pickedUp: !!tel.picked_up,
+    cliff: !!tel.cliff,
+    moving: !!tel.moving,
+    speaking: !!s.speaking,
+    faceUrl: faceUrl || "",
+    faceLabel: faceLabel || "",
+  };
+  window.__cozmoTwin3DState = payload;
+  const twin3d = window.CozmoTwin3D;
+  if (twin3d && typeof twin3d.setState === "function") twin3d.setState(payload);
 }
 
 function renderSimFace(s) {
-  const img = $("sim-face-img");
-  if (!img || !s.face_expressions) return;
+  if (!s.face_expressions) return;
   const exprs = s.face_expressions;
   const raw = s.face || "auto";
   const shown = s.face_shown || (raw !== "auto" && raw !== "custom" ? raw : "neutral");
@@ -2209,7 +2231,8 @@ function renderSimFace(s) {
   if (nameEl) nameEl.textContent = label;
   const base = `/api/face/${encodeURIComponent(shown)}.png`;
   const url = shown === "custom" ? `${base}?v=${encodeURIComponent(customLabel)}` : base;
-  if (img.dataset.src !== url) {
+  const img = $("sim-face-img");
+  if (img && img.dataset.src !== url) {
     img.dataset.src = url;
     const isSvgImage = img.namespaceURI === "http://www.w3.org/2000/svg" || img.tagName.toLowerCase() === "image";
     if (isSvgImage) {
@@ -2221,7 +2244,9 @@ function renderSimFace(s) {
   }
   const svg = $("sim-avatar-svg");
   if (svg) svg.setAttribute("aria-label", `${t("sim_avatar_alt")}: ${label}`);
-  renderSimAvatar(s);
+  const canvas3d = $("sim-avatar-3d");
+  if (canvas3d) canvas3d.setAttribute("aria-label", `${t("sim_avatar_alt")}: ${label}`);
+  renderSimAvatar(s, url, label);
   const gallery = $("sim-face-gallery");
   if (!gallery) return;
   if (gallery.dataset.lang !== lang) {

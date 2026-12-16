@@ -148,6 +148,8 @@
     <p class="hint" data-i18n="sim_hint">Copia software del hardware de Cozmo: prueba aquí los cambios antes de bajarlos al robot físico. Movimiento, cámara, voz audible por los altavoces del PC, micrófono, mascota y modos funcionan igual que con el Cozmo real.</p>
     <div class="sim-avatar-row">
       <div class="sim-avatar-stage" id="sim-avatar-stage">
+        <canvas id="sim-avatar-3d" class="sim-avatar-3d" width="300" height="250" role="img" aria-label="Cozmo 3D, gemelo lógico"></canvas>
+        <div class="sim-avatar-fallback" id="sim-avatar-fallback">
         <svg id="sim-avatar-svg" class="sim-avatar-svg" viewBox="0 0 320 230" role="img" aria-label="Cozmo, gemelo lógico">
           <defs>
             <radialGradient id="simStageGlow" cx="50%" cy="42%" r="68%">
@@ -203,12 +205,14 @@
             </g>
           </g>
         </svg>
+        </div>
       </div>
       <div class="sim-face-meta">
         <div class="sim-face-title" data-i18n="sim_face_title">Cara OLED en vivo</div>
         <div class="sim-face-name" id="sim-face-name">—</div>
         <div class="sim-avatar-pose" id="sim-avatar-pose"></div>
-        <div class="hint sim-face-hint" data-i18n="sim_face_hint">Avatar 2D del gemelo: la cara es el mismo dibujo OLED del Cozmo real y el cuerpo sigue cabeza, brazo, luces y cubo. Pulsa una expresión para probarla.</div>
+        <div class="sim-3d-hint" data-i18n="sim_3d_hint">🖱️ Arrastra para girar · rueda o pellizco para zoom · doble clic para reiniciar</div>
+        <div class="hint sim-face-hint" data-i18n="sim_face_hint">Cozmo 3D del gemelo: la cara es el mismo dibujo OLED del Cozmo real y el cuerpo sigue cabeza, brazo, luces, cubo y emociones. Pulsa una expresión para probarla.</div>
       </div>
     </div>
     <div class="sim-face-gallery" id="sim-face-gallery" role="group" data-i18n-aria="sim_face_gallery_aria" aria-label="Expresiones faciales de Cozmo"></div>
@@ -587,6 +591,8 @@
     </div>
   </div>
 </div>
+<script type="importmap">{"imports":{"three":"/static/vendor/three.module.min.js","three/addons/":"/static/vendor/addons/"}}</script>
+<script type="module" src="/static/twin3d.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

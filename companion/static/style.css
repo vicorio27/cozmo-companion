@@ -745,17 +745,28 @@ body.voice-mode-open, body.bj-open { overflow: hidden; }
 }
 .sim-avatar-row { display: flex; align-items: stretch; gap: 14px; flex-wrap: wrap; margin: 10px 0 8px; }
 .sim-avatar-stage {
-  flex: 0 1 230px; min-width: 190px; max-width: 260px; overflow: hidden;
-  background: #070d18; border: 1px solid var(--border); border-radius: 12px;
-  transition: transform 0.25s ease, box-shadow 0.25s ease;
+  position: relative; flex: 0 1 240px; min-width: 200px; max-width: 260px;
+  aspect-ratio: 6 / 5; overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, #1d3a5c 0%, #08101d 74%);
+  border: 1px solid var(--border); border-radius: 12px;
+  transition: box-shadow 0.25s ease;
 }
-.sim-avatar-stage.picked-up { transform: translateY(-4px) rotate(-1.5deg); }
 .sim-avatar-stage.cliff { box-shadow: inset 0 0 0 2px var(--err); }
-.sim-avatar-stage.speaking .sim-avatar-svg {
+.sim-avatar-3d {
+  display: none; width: 100%; height: 100%;
+  touch-action: none; cursor: grab;
+}
+.sim-avatar-3d:active { cursor: grabbing; }
+.sim-avatar-fallback { width: 100%; height: 100%; transition: transform 0.25s ease; }
+.sim-avatar-svg { display: block; width: 100%; height: 100%; }
+.sim-avatar-stage.has-3d .sim-avatar-3d { display: block; }
+.sim-avatar-stage.has-3d .sim-avatar-fallback { display: none; }
+.sim-avatar-stage.picked-up .sim-avatar-fallback { transform: translateY(-4px) rotate(-1.5deg); }
+.sim-avatar-stage.speaking .sim-avatar-fallback .sim-avatar-svg {
   filter: drop-shadow(0 0 9px rgba(63, 208, 255, 0.32));
 }
-.sim-avatar-svg { display: block; width: 100%; height: auto; }
 .sim-face-meta { flex: 1 1 140px; min-width: 120px; }
+.sim-3d-hint { margin-top: 5px; font-size: 0.76rem; line-height: 1.35; color: var(--text-dim); }
 .sim-avatar-pose {
   display: inline-block; margin: 4px 0 2px; padding: 3px 7px;
   border-radius: 8px; border: 1px solid var(--border); background: var(--bg-input);
