@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cozmo Companion · Desarrollo</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧪</text></svg>">
+<style>
+  .dev-wrap { max-width: 1400px; margin: 0 auto; padding: 14px 20px 24px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  @media (max-width: 900px) { .dev-wrap { grid-template-columns: minmax(0, 1fr); } }
+  .dev-wrap .card.wide { grid-column: 1 / -1; }
+  .dev-header-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .dev-mode-active { background: var(--accent2); border-color: var(--accent2); color: #0a1526; font-weight: 700; }
+  .dev-camera-box { background: #000; border-radius: 8px; aspect-ratio: 4 / 3; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .dev-camera-box img { width: 100%; height: 100%; object-fit: contain; }
+  .dev-chatlog, .dev-log { background: var(--bg-input); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; height: 180px; overflow-y: auto; font-size: 0.85rem; display: flex; flex-direction: column; gap: 4px; }
+  .dev-chatlog .me { color: var(--accent); }
+  .dev-chatlog .cozmo { color: var(--text); }
+  .dev-log { height: 130px; color: var(--text-dim); font-family: Consolas, monospace; font-size: 0.78rem; }
+  .dev-statusline { font-size: 0.82rem; color: var(--text-dim); }
+  .dev-sliders { display: flex; flex-direction: column; gap: 8px; }
+  .dev-sliders label { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; }
+  .dev-sliders input[type=range] { flex: 1; }
+  .dev-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .dev-stt-line { min-height: 1.2em; color: var(--accent); font-size: 0.85rem; }
+  .dev-chat-input-row { display: flex; gap: 8px; }
+  .dev-chat-input-row input { flex: 1; }
+  .dev-keys-hint { font-size: 0.78rem; color: var(--text-dim); }
+  .dev-top-link { text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <a class="btn btn-small btn-ghost dev-top-link" href="/">← <span data-i18n="back_panel">Panel</span></a>
+    <span class="logo">🧪</span>
+    <h1 data-i18n="dev_title">Desarrollo · Gemelo lógico</h1>
+    <span class="status-pill sim-badge" id="dev-mode-badge">—</span>
+  </div>
+  <div class="topbar-right">
+    <div class="status-pill" id="dev-conn-pill">
+      <span class="dot" id="dev-conn-dot"></span>
+      <span id="dev-conn-text">—</span>
+    </div>
+    <div class="status-pill">🔋 <span id="dev-battery">—</span></div>
+    <button class="btn btn-primary" id="dev-connect">Conectar</button>
+    <button class="btn btn-ghost" id="dev-lang">EN</button>
+  </div>
+</header>
+
+<main class="dev-wrap">
+
+  <section class="card wide">
+    <div class="card-header">
+      <h2 data-i18n="mode_title">Modo de robot / banco de pruebas</h2>
+      <span class="battery-state" id="dev-mode-name">—</span>
+    </div>
+    <p class="hint" data-i18n="mode_hint">Prueba primero en el gemelo lógico: mueve, mira la cámara, habla con Cozmo y dispara eventos. Cuando estés de acuerdo, cambia a Cozmo hardware y conecta el robot físico. Los cambios de modos/ajustes son los mismos en ambos.</p>
+    <div class="dev-header-row">
+      <button class="btn btn-primary" id="dev-use-sim">🧪 <span data-i18n="use_twin">Probar en gemelo lógico</span></button>
+      <button class="btn" id="dev-use-hw">🔌 <span data-i18n="use_hardware">Usar Cozmo hardware</span></button>
+      <button class="btn" id="dev-apply-profile">🚀 <span data-i18n="apply_profile">Aplicar perfil recomendado</span></button>
+    </div>
+    <div class="dev-statusline" id="dev-telemetry">—</div>
+  </section>
+
+  <section class="card">
+    <div class="card-header"><h2 data-i18n="remote_title">🕹️ Control remoto</h2></div>
+    <div class="dpad-wrap">
+      <div class="dpad">
+        <button class="dpad-btn up" data-drive="0,100,100" title="W / ↑">▲</button>
+        <button class="dpad-btn left" data-drive="1,-100,100" title="A / ←">◀</button>
+        <button class="dpad-btn stop" id="dev-stop" title="Stop">■</button>
+        <button class="dpad-btn right" data-drive="1,100,-100" title="D / →">▶</button>
+        <button class="dpad-btn down" data-drive="0,-100,-100" title="S / ↓">▼</button>
+      </div>
+      <p class="dev-keys-hint" data-i18n="remote_hint">Mantén pulsado o usa WASD / flechas. Suelta para parar.</p>
+    </div>
+    <div class="dev-sliders">
+      <label>💪 <span data-i18n="lift">Brazo</span> <input type="range" id="dev-lift" min="0" max="100" value="50"></label>
+      <label>🗿 <span data-i18n="head">Cabeza</span> <input type="range" id="dev-head" min="0" max="100" value="50"></label>
+    </div>
+    <div class="dev-actions">
+      <button class="btn btn-small" id="dev-dance">💃 <span data-i18n="action_dance">Bailar</span></button>
+      <button class="btn btn-small" id="dev-look">👀 <span data-i18n="action_look">Explorar</span></button>
+      <button class="btn btn-small" id="dev-sing">🎤 <span data-i18n="action_sing">Cantar</span></button>
+      <button class="btn btn-small" id="dev-pet-toggle">🐾 <span data-i18n="action_pet">Mascota on/off</span></button>
+      <button class="btn btn-small" id="dev-lights">🔆 <span data-i18n="action_lights">Luces</span></button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-header">
+      <h2 data-i18n="camera_title">📷 Cámara</h2>
+      <div class="row wrap">
+        <button class="btn btn-small" id="dev-cam-toggle" data-i18n="cam_on">Activar cámara</button>
+        <button class="btn btn-small" id="dev-photo">📸</button>
+      </div>
+    </div>
+    <div class="dev-camera-box">
+      <img id="dev-cam" alt="Cozmo camera" style="display:none">
+      <div id="dev-cam-placeholder" class="cam-placeholder">📷 <span data-i18n="cam_off_hint">Cámara apagada</span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-header"><h2 data-i18n="talk_title">💬 Hablarle a Cozmo</h2></div>
+    <div class="dev-chatlog" id="dev-chatlog"></div>
+    <div class="dev-chat-input-row">
+      <input type="text" id="dev-chat-input" class="select" data-i18n-ph="chat_ph2" placeholder="Dile algo a Cozmo…">
+      <button class="btn btn-primary" id="dev-chat-send">➤</button>
+    </div>
+    <div class="dev-chat-input-row">
+      <input type="text" id="dev-cmd-input" class="select" data-i18n-ph="cmd_ph2" placeholder="Orden: «baila», «busca una taza»…">
+      <button class="btn" id="dev-cmd-send">⌨️</button>
+    </div>
+    <div class="dev-actions">
+      <button class="btn btn-small" data-dev-chat="¿Qué sabes de mí?">🧠 <span data-i18n="quick_know">¿Qué sabes de mí?</span></button>
+      <button class="btn btn-small" data-dev-chat="hola, ¿qué tal?">👋 <span data-i18n="quick_hi">Saluda</span></button>
+      <button class="btn btn-small" data-dev-cmd="baila">💃 <span data-i18n="quick_dance">Baila</span></button>
+      <button class="btn btn-small" data-dev-cmd="busca una taza">🕵️ <span data-i18n="quick_search">Busca una taza</span></button>
+    </div>
+    <div class="row wrap">
+      <button class="btn btn-small" id="dev-mic">🎤 <span data-i18n="mic_toggle">Micrófono del PC</span></button>
+      <span class="dev-stt-line" id="dev-stt-line"></span>
+    </div>
+  </section>
+
+  <section class="card wide" id="dev-twin-card" style="display:none">
+    <div class="card-header">
+      <h2 data-i18n="twin_controls_title">🧪 Controles del gemelo lógico</h2>
+      <span class="battery-state" id="dev-twin-state">SIM</span>
+    </div>
+    <div class="dev-header-row">
+      <button class="btn btn-small" id="sim-on-charger">🔌 <span data-i18n="sim_on_charger">En cargador</span></button>
+      <button class="btn btn-small" id="sim-off-charger">🧲 <span data-i18n="sim_off_charger">Fuera del cargador</span></button>
+      <button class="btn btn-small" id="sim-pet">✋ <span data-i18n="sim_pet">Acariciar</span></button>
+      <button class="btn btn-small" id="sim-pickup-true">⬆️ <span data-i18n="sim_pickup">Levantar</span></button>
+      <button class="btn btn-small" id="sim-pickup-false">⬇️ <span data-i18n="sim_putdown">Apoyar</span></button>
+      <button class="btn btn-small" id="sim-cliff-on">⚠️ <span data-i18n="sim_cliff_on">Borde</span></button>
+      <button class="btn btn-small" id="sim-cliff-off">✅ <span data-i18n="sim_cliff_off">Quitar borde</span></button>
+    </div>
+    <div class="dev-header-row">
+      <button class="btn btn-small" data-sim-battery="100">🔋 100%</button>
+      <button class="btn btn-small" data-sim-battery="50">🔋 50%</button>
+      <button class="btn btn-small" data-sim-battery="15">🪫 15%</button>
+      <label class="sim-check"><input type="checkbox" id="sim-cube-on"> 🧱 <span data-i18n="sim_cube">Cubo presente</span></label>
+      <button class="btn btn-small btn-ghost" id="sim-reset">♻️ <span data-i18n="sim_reset">Reiniciar twin</span></button>
+    </div>
+    <div class="hint" id="dev-sim-status">—</div>
+  </section>
+
+  <section class="card wide">
+    <div class="card-header"><h2 data-i18n="log_title">📜 Log de eventos</h2><button class="btn btn-small btn-ghost" id="dev-log-clear">✕</button></div>
+    <div class="dev-log" id="dev-log"></div>
+  </section>
+
+</main>
+<script src="/static/dev.js"></script>
+</body>
+</html>

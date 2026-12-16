@@ -322,19 +322,29 @@ Paso a paso:
 2. Conecta el PC a la WiFi de Cozmo (ej. `Cozmo_XXXXXX`). El SSID puede estar **oculto**; el robot muestra la contraseña con movimientos del brazo.
 3. Pulsa **«Conectar»** en el panel web.
 
-## 🧪 Gemelo lógico (probar antes que el hardware)
+## 🧪 Gemelo lógico y página de Desarrollo (probar antes que el hardware)
 
 El gemelo lógico es una copia software del hardware de Cozmo con la misma interfaz que usa el servidor (`Robot`): puedes montar y probar aquí todos los cambios de modos, mascota, RAG, cámara, control remoto, búsqueda, rutinas y eventos **antes** de pasar al Cozmo físico.
 
+Hay una **pestaña/página de desarrollador** en el panel: botón **🧪 Desarrollo** en la cabecera o URL **`/dev`**. Desde ahí puedes:
+- Cambiar en caliente entre **🧪 Probar en gemelo lógico** y **🔌 Usar Cozmo hardware** (sin reiniciar la app; el estado del robot, mascota y cámara se reinicia limpio para el modo elegido).
+- **Moverlo**: D-pad/WASD, sliders de brazo/cabeza, parar, bailar, explorar, cantar, luces, mascota on/off.
+- **Ver la cámara** en vivo, apagarla/encenderla y hacer fotos.
+- **Hablarle**: chat escrito (con respuestas del LLM y memoria), órdenes directas (`baila`, `busca una taza`, `modo mascota`…), preguntas rápidas (`¿Qué sabes de mí?`) y micrófono del PC.
+- **Controles del gemelo**: poner/sacar del cargador, levantar/apoyar, borde, acariciar, batería 100/50/15%, cubo presente y reiniciar twin, más un log de eventos.
+
 ```powershell
-python run.py --sim          # o COZMO_SIM=1; usa data/twin/ para memoria/ajustes
+python run.py --sim          # arranca directamente en gemelo; o COZMO_SIM=1
+python run.py                # arranca en hardware; puedes ir a /dev y pulsar "Probar en gemelo"
 ```
 
 - En la cabecera aparece la insignia **🧪 TWIN** y una tarjeta **🧪 Gemelo lógico** para simular: poner/sacar del cargador, levantar/apoyar, borde, acariciar, batería (100/50/15%), cubo presente y reiniciar el twin.
 - El robot virtual arranca **conectado y en su cargador** (desactiva `COZMO_SIM_AUTOCONNECT=0` para probar el flujo de Conectar). Su pose `x/y/angle` responde al D-pad/WASD; el cargador está en el origen, así que marcar base + alejarse + volver a casa funciona de extremo a extremo.
 - La cámara sintética dibuja una habitación con objetos etiquetados y HUD; si quieres que YOLO detecte objetos reales en el gemelo, apunta `COZMO_SIM_SCENE_IMAGE` a una foto (`C:\ruta\foto.jpg`). La salida de voz se simula con tiempos escalados (`COZMO_SIM_SPEECH_FACTOR=0.2` por defecto).
-- Flujo recomendado: `python -m pytest -q` → `python run.py --sim` → prueba tarjeta/modos/mascota/cámara en el navegador → si todo va bien, `python run.py` con el Cozmo físico.
+- Flujo recomendado: `python -m pytest -q` → `python run.py --sim` (o `/dev` → Probar en gemelo) → prueba control remoto, cámara, charla, mascota y eventos → si estás de acuerdo, pulsa **Usar Cozmo hardware** (o `python run.py`) y conecta el robot físico.
 - Lo que no simula: WiFi/pycozmo reales, audio TTS audible (solo tiempos), animaciones físicas reales ni BLE del cubo (rutinas simplificadas).
+
+![Página de desarrollo con gemelo lógico](docs/images/dev.png)
 
 ![Gemelo lógico en modo --sim](docs/images/twin.png)
 
@@ -539,8 +549,10 @@ cozmo-companion/
     ├── commands.py
     └── static/
         ├── index.html
+        ├── dev.html
         ├── style.css
-        └── app.js
+        ├── app.js
+        └── dev.js
 ```
 
 ## 🚨 Estados de error (con foto)

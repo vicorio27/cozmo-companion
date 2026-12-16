@@ -558,3 +558,6 @@ input[type=color] { width: 32px; height: 32px; border: none; background: none; c
   color: var(--text-dim); background: var(--bg-input); border: 1px solid var(--border);
   border-radius: 8px; padding: 4px 8px;
 }
+
+/* ---------- Topbar link (anchor button) ---------- */
+a.btn { text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }

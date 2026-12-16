@@ -242,8 +242,13 @@ class SimRobot:
             self._speaking_until = 0.0
 
     def shutdown(self) -> None:
+        if self._stop.is_set():
+            return
         self._stop.set()
-        self._exec.submit(self._disconnect_blocking)
+        try:
+            self._exec.submit(self._disconnect_blocking)
+        except RuntimeError:
+            pass  # already shut down
         try:
             self._exec.shutdown(wait=False)
         except Exception:  # noqa: BLE001

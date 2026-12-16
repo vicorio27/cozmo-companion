@@ -564,39 +564,7 @@ class Hub:
         self._pet_scene_lock = threading.Lock()
         self._pet_voice_active = False
 
-        def _pet_interval(key: str, default: float) -> float:
-            try:
-                return max(5.0, float(os.environ.get(key, "") or default))
-            except ValueError:
-                return default
-
-        self.pet = PetMode(
-            self.robot,
-            self.emotions,
-            lang=self.lang,
-            on_action=self._on_pet_action,
-            min_interval=_pet_interval("COZMO_PET_MIN_SECS", 10.0),
-            max_interval=max(
-                _pet_interval("COZMO_PET_MIN_SECS", 10.0),
-                _pet_interval("COZMO_PET_MAX_SECS", 25.0),
-            ),
-            savage=self.llm.personality == "unleashed",
-            owner_info=self._pet_vision_info,
-            sing_hook=lambda: self._run_coro(self._sing_song()),
-            home_hook=lambda: self._run_coro(self._go_home()),
-            base_info=self._pet_base_info,
-            scene_hook=self._pet_scene_info,
-            narrate=bool(self.settings.get("pet_narrate", True)),
-            playful=bool(self.settings.get("pet_playful", True)),
-            play_cubes=(
-                bool(self.settings.get("pet_cubes", True))
-                and bool(self.settings.get("cubes_enabled", True))
-            ),
-            routines=bool(self.settings.get("pet_routines", True)),
-            memory=bool(self.settings.get("pet_memory", True)),
-            battery_info=self._pet_battery_info,
-            busy_hook=self._pet_busy,
-        )
+        self.pet = self._build_pet(self.robot)
 
         # Speech recognition follows the panel language when a Vosk model for
         # it is installed (find_vosk_model only guarantees *some* model).
@@ -723,6 +691,42 @@ class Hub:
         self._llm_ok = False
         self._llm_checked = 0.0
         self._tasks = []
+
+    @staticmethod
+    def _pet_env_interval(key: str, default: float) -> float:
+        try:
+            return max(5.0, float(os.environ.get(key, "") or default))
+        except ValueError:
+            return default
+
+    def _build_pet(self, robot):
+        """Create a PetMode bound to ``robot`` using the current settings."""
+        pmin = self._pet_env_interval("COZMO_PET_MIN_SECS", 10.0)
+        pmax = max(pmin, self._pet_env_interval("COZMO_PET_MAX_SECS", 25.0))
+        return PetMode(
+            robot,
+            self.emotions,
+            lang=self.lang,
+            on_action=self._on_pet_action,
+            min_interval=pmin,
+            max_interval=pmax,
+            savage=self.llm.personality == "unleashed",
+            owner_info=self._pet_vision_info,
+            sing_hook=lambda: self._run_coro(self._sing_song()),
+            home_hook=lambda: self._run_coro(self._go_home()),
+            base_info=self._pet_base_info,
+            scene_hook=self._pet_scene_info,
+            narrate=bool(self.settings.get("pet_narrate", True)),
+            playful=bool(self.settings.get("pet_playful", True)),
+            play_cubes=(
+                bool(self.settings.get("pet_cubes", True))
+                and bool(self.settings.get("cubes_enabled", True))
+            ),
+            routines=bool(self.settings.get("pet_routines", True)),
+            memory=bool(self.settings.get("pet_memory", True)),
+            battery_info=self._pet_battery_info,
+            busy_hook=self._pet_busy,
+        )
 
     def _dual_listen_on(self) -> bool:
         """True when the other language's Vosk model should race alongside."""
@@ -1085,7 +1089,7 @@ class Hub:
         return {
             "type": "status",
             "connected": self.robot.connected,
-            "sim_mode": bool(getattr(self.config, "sim_mode", False)),
+            "sim_mode": hasattr(self.robot, "sim_command"),
             "robot_link_ok": self.robot.link_ok,
             "heartbeat_age_s": (
                 round(age, 1) if (age := self.robot.heartbeat_age()) is not None else None
@@ -3922,6 +3926,8 @@ class Hub:
                 await self.broadcast(self.status())
         elif action == "apply_profile":
             await self._apply_default_profile(str(msg.get("name", "default")))
+        elif action == "dev_mode":
+            await self._switch_robot_mode(str(msg.get("mode", "")))
         elif action == "sim":
             sim_cmd = getattr(self.robot, "sim_command", None)
             if sim_cmd is None:
@@ -4407,6 +4413,83 @@ class Hub:
             self.broadcast_ts({"type": "log", "level": "info", "message": self.t("pet_off")})
         self._save_settings(pet_enabled=bool(enabled))
         self.broadcast_ts(self.status())
+
+    async def _switch_robot_mode(self, mode: str) -> bool:
+        """Switch live between the software twin and physical Cozmo hardware."""
+        target = str(mode or "").strip().lower()
+        if target not in ("sim", "twin", "hardware", "robot"):
+            return False
+        want_sim = target in ("sim", "twin")
+        if isinstance(self.robot, SimRobot) == want_sim:
+            await self.broadcast(self.status())
+            return True
+        es = self.lang == "es"
+        old_robot = self.robot
+        was_pet = self.pet.running
+        old_pet = self.pet
+        try:
+            old_pet.stop()
+        except Exception:  # noqa: BLE001
+            pass
+        if self._pet_voice_active:
+            try:
+                self._toggle_wake(False, persist=False)
+            except Exception:  # noqa: BLE001
+                pass
+        if self.wake_mode:
+            try:
+                self._toggle_wake(False, persist=False)
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            old_robot.set_camera(False)
+        except Exception:  # noqa: BLE001
+            pass
+        saved_voice = self.settings.get("tts_voice") or getattr(old_robot, "tts_voice", None)
+        saved_preset = self.settings.get("tts_preset") or getattr(old_robot, "tts_preset", None)
+        try:
+            if isinstance(old_robot, SimRobot):
+                old_robot.shutdown()
+            else:
+                old_robot.shutdown()
+        except Exception:  # noqa: BLE001
+            pass
+        new_robot = SimRobot() if want_sim else Robot()
+        new_robot.on_event = self._on_robot_event
+        new_robot.tts_lang = self.lang
+        try:
+            new_robot.configure_tts(voice=saved_voice, preset=saved_preset)
+        except Exception:  # noqa: BLE001
+            pass
+        self.robot = new_robot
+        self._camera_manual_off = False
+        self._face_present = False
+        self._last_faces_info = {"faces": 0, "ts": 0.0}
+        self._last_recognized = None
+        self._current_person_id = None
+        self._last_battery_warn = 0.0
+        self._low_battery_mode = False
+        self._lowbat_streak = 0
+        self._auto_return_attempted = False
+        self._pickup_reacted = False
+        self._marked_pose = None
+        with self._pet_scene_lock:
+            self._pet_scene_cache = {}
+        self.pet = self._build_pet(new_robot)
+        if was_pet:
+            self._toggle_pet(True)
+        await self.log_to_ui(
+            "🧪 Cambiado al gemelo lógico: prueba aquí antes de pasar al hardware."
+            if want_sim and es else
+            "🧪 Switched to the logical twin: test here before going to hardware."
+            if want_sim else
+            "🔌 Cambiado a Cozmo hardware: pulsa Conectar si hace falta."
+            if es else
+            "🔌 Switched to Cozmo hardware: press Connect if needed.",
+            "ok",
+        )
+        await self.broadcast(self.status())
+        return True
 
     async def _apply_default_profile(self, name: str = "default") -> bool:
         """Apply the built-in recommended profile (skip-wizard default).
@@ -5217,6 +5300,11 @@ def create_app(config: Config) -> FastAPI:
     @app.get("/")
     async def index():
         return FileResponse(STATIC_DIR / "index.html")
+
+    @app.get("/dev")
+    async def dev_page():
+        """Developer options page: logical twin / hardware bench."""
+        return FileResponse(STATIC_DIR / "dev.html")
 
     @app.get("/api/health")
     async def health():

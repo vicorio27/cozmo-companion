@@ -325,19 +325,29 @@ Step by step:
 2. Connect your PC to Cozmo's WiFi (e.g. `Cozmo_XXXXXX`). The SSID may be **hidden**; the robot shows the PSK through lift movements.
 3. Click **Connect** in the web panel.
 
-## 🧪 Logical twin (test before going to hardware)
+## 🧪 Logical twin & Developer page (test before going to hardware)
 
 The logical twin is a software copy of Cozmo's hardware exposing the same interface the server uses (`Robot`): mount and test all changes to modes, pet, RAG, camera, remote control, search, routines and events **before** moving them to the physical Cozmo.
 
+There is a **developer tab/page**: the **🧪 Developer** button in the header or URL **`/dev`**. From there you can:
+- Switch live between **🧪 Try logical twin** and **🔌 Use Cozmo hardware** (no restart; robot, pet and camera state reset cleanly for the chosen mode).
+- **Move it**: D-pad/WASD, lift/head sliders, stop, dance, explore, sing, lights, pet on/off.
+- **Watch the camera** live, toggle it and take photos.
+- **Talk to it**: text chat (LLM replies + memory), direct commands (`dance`, `find a cup`, `pet mode`…), quick prompts (`What do you know about me?`) and the PC microphone.
+- **Twin controls**: place/remove from charger, pick up/put down, cliff, pet, battery 100/50/15%, cube present and reset twin, plus an event log.
+
 ```powershell
-python run.py --sim          # or COZMO_SIM=1; stores memory/settings in data/twin/
+python run.py --sim          # boot straight into the twin; or COZMO_SIM=1
+python run.py                # boot into hardware; open /dev and press "Try logical twin"
 ```
 
 - A **🧪 TWIN** badge appears in the header plus a **🧪 Logical twin** card to simulate: place/remove from charger, pick up/put down, cliff, pet, battery (100/50/15%), cube present and reset twin.
 - The virtual robot boots **connected on its charger** (set `COZMO_SIM_AUTOCONNECT=0` to test the Connect flow). Its `x/y/angle` pose responds to D-pad/WASD; the charger sits at the origin, so mark base + drive away + return home works end-to-end.
 - The synthetic camera draws a labeled room with a HUD; for real YOLO detections in the twin point `COZMO_SIM_SCENE_IMAGE` at a photo (`C:\path\photo.jpg`). Simulated speech duration is scaled (`COZMO_SIM_SPEECH_FACTOR=0.2` by default).
-- Recommended flow: `python -m pytest -q` → `python run.py --sim` → test card/modes/pet/camera in the browser → if all good, `python run.py` with the physical Cozmo.
+- Recommended flow: `python -m pytest -q` → `python run.py --sim` (or `/dev` → Try logical twin) → test remote control, camera, chat, pet and events → if you agree, press **Use Cozmo hardware** (or run `python run.py`) and connect the physical robot.
 - Not simulated: real WiFi/pycozmo, audible TTS (timing only), real physical animations or cube BLE (routines are simplified).
+
+![Developer page with logical twin](docs/images/dev.png)
 
 ![Logical twin in --sim mode](docs/images/twin.png)
 
@@ -542,8 +552,10 @@ cozmo-companion/
     ├── commands.py
     └── static/
         ├── index.html
+        ├── dev.html
         ├── style.css
-        └── app.js
+        ├── app.js
+        └── dev.js
 ```
 
 ## 🚨 Error states (with picture)

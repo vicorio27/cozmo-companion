@@ -11,6 +11,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from companion.config import Config  # noqa: E402
+from companion.robot import Robot  # noqa: E402
 from companion.server import create_app  # noqa: E402
 from companion.sim_robot import SimRobot  # noqa: E402
 
@@ -210,6 +211,92 @@ class TestServerSimMode(unittest.TestCase):
             self.assertTrue(Config().sim_mode)
         with mock.patch.dict(os.environ, {"COZMO_SIM": "0"}):
             self.assertFalse(Config().sim_mode)
+
+    def test_dev_page_route(self):
+        from fastapi.testclient import TestClient
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "photos").mkdir()
+            (root / "recordings").mkdir()
+            config = Config()
+            config.photos_dir = root / "photos"
+            config.recordings_dir = root / "recordings"
+            config.data_dir = root / "data"
+            config.vosk_model = None
+            config.ollama_url = ""
+            app = create_app(config)
+            hub = app.state.hub
+            try:
+                client = TestClient(app)
+                resp = client.get("/dev")
+                self.assertEqual(resp.status_code, 200)
+                self.assertIn("dev.js", resp.text)
+                self.assertIn("dev-use-sim", resp.text)
+                self.assertIn("btn-dev-page", client.get("/").text)
+            finally:
+                hub.memory.close()
+                hub.pet.stop()
+                hub.robot.shutdown()
+
+    def test_dev_mode_switch_between_twin_and_hardware(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "photos").mkdir()
+            (root / "recordings").mkdir()
+            config = Config()
+            config.photos_dir = root / "photos"
+            config.recordings_dir = root / "recordings"
+            config.data_dir = root / "data"
+            config.vosk_model = None
+            config.ollama_url = ""
+            hub = create_app(config).state.hub
+            try:
+                self.assertIsInstance(hub.robot, Robot)
+                self.assertFalse(hub.status()["sim_mode"])
+
+                async def run(mode):
+                    hub.loop = asyncio.get_running_loop()
+                    await hub.dispatch({"action": "dev_mode", "mode": mode}, None)
+
+                asyncio.run(run("sim"))
+                self.assertIsInstance(hub.robot, SimRobot)
+                self.assertTrue(hub.status()["sim_mode"])
+                self.assertTrue(hub.robot.connected)
+                self.assertIs(hub.pet._robot, hub.robot)
+                # Twin controls work through the normal sim action.
+                asyncio.run(run("hardware"))
+                self.assertIsInstance(hub.robot, Robot)
+                self.assertFalse(hub.status()["sim_mode"])
+                self.assertIs(hub.pet._robot, hub.robot)
+            finally:
+                hub.memory.close()
+                hub.pet.stop()
+                hub.robot.shutdown()
+
+    def test_lifecycle_sim_server(self):
+        from fastapi.testclient import TestClient
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "photos").mkdir()
+            (root / "recordings").mkdir()
+            config = Config()
+            config.photos_dir = root / "photos"
+            config.recordings_dir = root / "recordings"
+            config.data_dir = root / "data"
+            config.vosk_model = None
+            config.ollama_url = ""
+            config.sim_mode = True
+            app = create_app(config)
+            hub = app.state.hub
+            try:
+                with TestClient(app) as client:
+                    self.assertEqual(client.get("/api/health").status_code, 200)
+                    self.assertIsInstance(hub.robot, SimRobot)
+                    self.assertTrue(hub.robot.connected)
+            finally:
+                hub.memory.close()
+                hub.pet.stop()
+                hub.robot.shutdown()
 
 
 if __name__ == "__main__":
