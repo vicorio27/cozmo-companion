@@ -216,9 +216,11 @@ class TestBlackjackCommandsAndUI(unittest.TestCase):
                 self.assertIn('id="main-content"', html)
                 self.assertIn('id="blackjack-overlay"', html)
                 self.assertIn('id="bj-scan"', html)
+                self.assertIn('id="friend-challenges"', html)
                 self.assertIn('aria-modal="true"', html)
                 js = client.get("/static/app.js").text
                 self.assertIn("function openBlackjack", js)
+                self.assertIn('set("friend-challenges"', js)
                 self.assertIn("function trapModalFocus", js)
                 self.assertIn("prefers-reduced-motion", js)
                 self.assertIn("action: \"blackjack\"", js)

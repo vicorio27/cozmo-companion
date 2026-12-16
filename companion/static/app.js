@@ -611,9 +611,10 @@ function connectWS() {
   ws.onopen = () => {
     log("WebSocket conectado", "ok");
     send({ action: "get_status" });
+    // Greet before heavier voice/model discovery so the check-in is immediate.
+    send({ action: "friend_checkin" });
     send({ action: "voices" });
     send({ action: "models" });
-    send({ action: "friend_checkin" });
   };
   ws.onclose = () => {
     log("WebSocket cerrado, reintentando...", "warn");
@@ -969,6 +970,16 @@ function renderFriendship(s) {
   set("friend-reminders", rem > 0
     ? (lang === "es" ? `⏰ Recordatorios pendientes: ${rem}` : `⏰ Pending reminders: ${rem}`)
     : t("friend_reminders_none"));
+  const bj = s.blackjack || state.blackjack || {};
+  const ch = bj.challenges || {};
+  const chTotal = 6;
+  const chDone = Object.values(ch).filter(Boolean).length;
+  const hands = Number((bj.stats && bj.stats.hands_played) || 0);
+  set("friend-challenges", chDone >= chTotal
+    ? (lang === "es" ? `🏆 ¡Todos los retos de Blackjack completados! (${chDone}/${chTotal})` : `🏆 All Blackjack challenges completed! (${chDone}/${chTotal})`)
+    : (lang === "es"
+        ? `🏆 Retos Blackjack: ${chDone}/${chTotal} · ${hands} mano${hands === 1 ? "" : "s"} jugada${hands === 1 ? "" : "s"}`
+        : `🏆 Blackjack challenges: ${chDone}/${chTotal} · ${hands} hand${hands === 1 ? "" : "s"} played`));
 }
 
 function renderBattery(s) {
