@@ -1196,6 +1196,8 @@ class Hub:
             "tts_voice": self.robot.tts_voice,
             "tts_preset": self.robot.tts_preset,
             "tts_presets": preset_list(self.lang),
+            "sim_audio": bool(getattr(self.robot, "sim_audio", False)),
+            "sim_audio_backend": getattr(self.robot, "sim_audio_backend", ""),
             "narrate": self._narrate,
             "face": self.robot.face_expression,
             "face_expressions": expression_list(self.lang),
@@ -4508,16 +4510,14 @@ class Hub:
             loop = asyncio.get_running_loop()
             def _preview() -> None:
                 try:
-                    from .tts import synthesize
+                    from .tts import play_wav, synthesize
 
                     path = synthesize(
                         phrase, lang=self.lang,
                         voice=voice or None, preset=preset,
                     )
                     if path:
-                        import winsound
-
-                        winsound.PlaySound(str(path), winsound.SND_FILENAME)
+                        play_wav(path)
                 except Exception as e:  # noqa: BLE001
                     log.warning("TTS preview failed: %s", e)
 

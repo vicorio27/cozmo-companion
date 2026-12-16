@@ -3,10 +3,16 @@ import asyncio
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
+import wave
 from pathlib import Path
 from unittest import mock
+
+# Tests run the twin with silent fast timings; audible playback is covered
+# explicitly below with mocked synthesis/playback so CI never emits sound.
+os.environ.setdefault("COZMO_SIM_AUDIO", "0")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -161,6 +167,104 @@ class TestSimRobotHardwareModel(unittest.TestCase):
         self.assertTrue(done and done[0][0])
 
 
+class TestSimRobotAudio(unittest.TestCase):
+    @staticmethod
+    def _make_wav(path: Path, seconds: float = 0.3) -> None:
+        rate = 22050
+        with wave.open(str(path), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            w.writeframes(b"\x00\x00" * int(rate * seconds))
+
+    def test_audio_disabled_uses_fast_silent_timings(self):
+        from companion import tts
+
+        with mock.patch.object(tts, "synthesize") as synth:
+            robot = SimRobot()
+            try:
+                self.assertFalse(robot.sim_audio)
+                self.assertEqual(robot.sim_audio_backend, "off")
+                started = time.monotonic()
+                self.assertTrue(robot.say("Hola. ¿Qué tal?"))
+                self.assertLess(time.monotonic() - started, 2.0)
+                synth.assert_not_called()
+                self.assertFalse(robot.is_speaking)
+            finally:
+                robot.shutdown()
+
+    def test_twin_synthesizes_and_plays_audible_tts(self):
+        from companion import tts
+
+        with tempfile.TemporaryDirectory() as tmp:
+            wav = Path(tmp) / "line.wav"
+            self._make_wav(wav, 0.30)
+            calls = []
+            speaking_during = []
+
+            def fake_play(path, cancel_event=None, duration=None):
+                calls.append((str(path), duration))
+                speaking_during.append(robot.is_speaking)
+                if cancel_event is not None:
+                    return not cancel_event.wait(duration or 0.3)
+                time.sleep(duration or 0.3)
+                return True
+
+            with mock.patch.dict(os.environ, {"COZMO_SIM_AUDIO": "1"}), \
+                    mock.patch.object(tts, "synthesize", return_value=wav) as synth, \
+                    mock.patch.object(tts, "audio_output_available", return_value=True), \
+                    mock.patch.object(tts, "tts_available", return_value=True), \
+                    mock.patch.object(tts, "play_wav", side_effect=fake_play):
+                robot = SimRobot()
+                try:
+                    self.assertTrue(robot.sim_audio)
+                    self.assertTrue(robot.say("Hola, soy Cozmo."))
+                    synth.assert_called_once()
+                    self.assertEqual(len(calls), 1)
+                    self.assertEqual(calls[0][0], str(wav))
+                    self.assertAlmostEqual(calls[0][1], 0.30, places=2)
+                    self.assertTrue(speaking_during[0])
+                    self.assertEqual(robot._audio_plays, 1)
+                    self.assertEqual(robot._last_audio_file, str(wav))
+                    self.assertFalse(robot.is_speaking)
+                finally:
+                    robot.shutdown()
+
+    def test_twin_stop_speaking_cancels_audio_immediately(self):
+        from companion import tts
+
+        with tempfile.TemporaryDirectory() as tmp:
+            wav = Path(tmp) / "line.wav"
+            self._make_wav(wav, 4.0)
+            entered = threading.Event()
+
+            def fake_play(path, cancel_event=None, duration=None):
+                entered.set()
+                return not (cancel_event.wait(5.0) if cancel_event else False)
+
+            with mock.patch.dict(os.environ, {"COZMO_SIM_AUDIO": "1"}), \
+                    mock.patch.object(tts, "synthesize", return_value=wav), \
+                    mock.patch.object(tts, "audio_output_available", return_value=True), \
+                    mock.patch.object(tts, "tts_available", return_value=True), \
+                    mock.patch.object(tts, "play_wav", side_effect=fake_play):
+                robot = SimRobot()
+                try:
+                    result = {}
+                    th = threading.Thread(
+                        target=lambda: result.setdefault("ok", robot.say("Una frase muy larga."))
+                    )
+                    th.start()
+                    self.assertTrue(entered.wait(2.0))
+                    self.assertTrue(robot.is_speaking)
+                    robot.stop_speaking()
+                    th.join(2.0)
+                    self.assertFalse(th.is_alive())
+                    self.assertFalse(result["ok"])
+                    self.assertFalse(robot.is_speaking)
+                finally:
+                    robot.shutdown()
+
+
 class TestServerSimMode(unittest.TestCase):
     def _config(self, tmp: Path) -> Config:
         (tmp / "photos").mkdir(exist_ok=True)
@@ -184,6 +288,8 @@ class TestServerSimMode(unittest.TestCase):
                 self.assertTrue(status["sim_mode"])
                 self.assertTrue(status["connected"])
                 self.assertTrue(status["robot_link_ok"])
+                self.assertIn("sim_audio", status)
+                self.assertIn("sim_audio_backend", status)
                 self.assertEqual(status["telemetry"]["orientation"], "ON_THREADS")
 
                 async def run():
@@ -232,7 +338,13 @@ class TestServerSimMode(unittest.TestCase):
                 self.assertEqual(resp.status_code, 200)
                 self.assertIn("dev.js", resp.text)
                 self.assertIn("dev-use-sim", resp.text)
-                self.assertIn("btn-dev-page", client.get("/").text)
+                html = client.get("/").text
+                self.assertIn("btn-dev-page", html)
+                self.assertIn("voz audible por los altavoces del PC", html)
+                js = client.get("/static/app.js").text
+                self.assertIn("sim_audio_on", js)
+                self.assertIn("sim_audio_off", js)
+                self.assertIn("s.sim_audio", js)
             finally:
                 hub.memory.close()
                 hub.pet.stop()

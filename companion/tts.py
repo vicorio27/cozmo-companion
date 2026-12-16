@@ -24,6 +24,8 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
 import wave
 from array import array
 from functools import lru_cache
@@ -496,3 +498,143 @@ def wav_duration(path: Path) -> float:
             return w.getnframes() / float(rate)
     except Exception:  # noqa: BLE001
         return 2.0
+
+
+# ---------------------------------------------------------------------------
+# PC speaker playback (used by the logical twin and the voice preview)
+# ---------------------------------------------------------------------------
+
+_PLAY_LOCK = threading.Lock()
+
+
+def audio_output_backend() -> str:
+    """Return the local PC playback backend name, or '' when none is available.
+
+    - Windows: built-in ``winsound`` (no extra dependency).
+    - macOS: ``afplay``.
+    - Linux: ``paplay``, ``aplay``, ``ffplay`` or SoX ``play``.
+    """
+    if sys.platform == "win32":
+        try:
+            import winsound  # noqa: F401
+
+            return "winsound"
+        except Exception:  # noqa: BLE001
+            return ""
+    if sys.platform == "darwin":
+        return "afplay" if _which("afplay") else ""
+    for name in ("paplay", "aplay", "ffplay", "play"):
+        if _which(name):
+            return name
+    return ""
+
+
+def audio_output_available() -> bool:
+    """True when a WAV can be played on this PC's speakers."""
+    return bool(audio_output_backend())
+
+
+def _play_wav_process(
+    path: Path, backend: str, cancel_event: Optional[threading.Event], duration: float
+) -> bool:
+    if backend == "afplay":
+        cmd = ["afplay", str(path)]
+    elif backend == "paplay":
+        cmd = ["paplay", str(path)]
+    elif backend == "aplay":
+        cmd = ["aplay", "-q", str(path)]
+    elif backend == "ffplay":
+        cmd = ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", str(path)]
+    elif backend == "play":
+        cmd = ["play", "-q", str(path)]
+    else:
+        return False
+    try:
+        proc = subprocess.Popen(
+            cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+    except Exception as e:  # noqa: BLE001
+        log.debug("Audio player %s failed to start: %s", backend, e)
+        return False
+    deadline = time.monotonic() + max(0.1, duration) + 2.0
+    canceled = False
+    while proc.poll() is None:
+        if time.monotonic() >= deadline:
+            break
+        if cancel_event is not None:
+            if cancel_event.wait(0.05):
+                canceled = True
+                break
+        else:
+            time.sleep(0.05)
+    if proc.poll() is None:
+        try:
+            proc.terminate()
+            proc.wait(timeout=0.8)
+        except Exception:  # noqa: BLE001
+            try:
+                proc.kill()
+            except Exception:  # noqa: BLE001
+                pass
+    return (not canceled) and proc.returncode == 0
+
+
+def _play_wav_windows(
+    path: Path, cancel_event: Optional[threading.Event], duration: float
+) -> bool:
+    import winsound
+
+    flags = winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT
+    try:
+        winsound.PlaySound(str(path), flags)
+    except Exception as e:  # noqa: BLE001
+        log.debug("winsound playback failed: %s", e)
+        return False
+    deadline = time.monotonic() + max(0.05, duration)
+    canceled = False
+    while True:
+        if cancel_event is not None:
+            if cancel_event.wait(0.05):
+                canceled = True
+                break
+        else:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(0.05, remaining))
+        if time.monotonic() >= deadline:
+            break
+    if canceled:
+        try:
+            winsound.PlaySound(None, 0)
+        except Exception:  # noqa: BLE001
+            pass
+    return not canceled
+
+
+def play_wav(
+    path: Path,
+    cancel_event: Optional[threading.Event] = None,
+    duration: Optional[float] = None,
+) -> bool:
+    """Play a WAV file on the PC speakers, blocking until done or canceled.
+
+    Returns True when playback completed (or was still healthy at the end of
+    its nominal duration), False when it was canceled or the backend failed.
+    """
+    path = Path(path)
+    if not path.is_file():
+        return False
+    if cancel_event is not None and cancel_event.is_set():
+        return False
+    backend = audio_output_backend()
+    if not backend:
+        return False
+    if duration is None:
+        duration = wav_duration(path)
+    with _PLAY_LOCK:
+        if cancel_event is not None and cancel_event.is_set():
+            return False
+        if backend == "winsound":
+            return _play_wav_windows(path, cancel_event, duration)
+        return _play_wav_process(path, backend, cancel_event, duration)

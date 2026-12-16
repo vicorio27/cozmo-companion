@@ -129,11 +129,12 @@ const I18N = {
     rag_backend_label: "Backend", rag_records_label: "recuerdos",
     rag_local_hash: "embedding local (conceptos + n-gramas, sin descargas)", rag_ollama: "Ollama embeddings",
     rag_kind_conversation: "Charla", rag_kind_fact: "Dato", rag_kind_place: "Lugar",
-    sim_title: "🧪 Gemelo lógico", sim_hint: "Copia software del hardware de Cozmo: prueba aquí los cambios antes de bajarlos al robot físico. Los controles de movimiento, cámara, voz, mascota y modos funcionan igual que con el Cozmo real.",
+    sim_title: "🧪 Gemelo lógico", sim_hint: "Copia software del hardware de Cozmo: prueba aquí los cambios antes de bajarlos al robot físico. Movimiento, cámara, voz audible por los altavoces del PC, micrófono, mascota y modos funcionan igual que con el Cozmo real.",
     sim_on_charger: "🔌 En cargador", sim_off_charger: "🧲 Fuera del cargador", sim_pet: "Acariciar",
     sim_pickup: "⬆️ Levantar", sim_putdown: "⬇️ Apoyar", sim_cliff_on: "⚠️ Borde", sim_cliff_off: "✅ Quitar borde",
     sim_cube: "Cubo presente", sim_reset: "♻️ Reiniciar twin",
     sim_charger: "en cargador", sim_floor: "en el suelo", sim_cube_yes: "cubo", sim_cube_no: "sin cubo",
+    sim_audio_on: "voz audible por los altavoces del PC", sim_audio_off: "voz en modo silencioso",
     dev_tab: "Desarrollo",
     photos_refresh: "Recargar galería",
     photos_empty: "Sin fotos todavía. Pulsa 📸 y aparecerán aquí.",
@@ -260,11 +261,12 @@ const I18N = {
     rag_backend_label: "Backend", rag_records_label: "memories",
     rag_local_hash: "local embedding (concepts + n-grams, no downloads)", rag_ollama: "Ollama embeddings",
     rag_kind_conversation: "Chat", rag_kind_fact: "Fact", rag_kind_place: "Place",
-    sim_title: "🧪 Logical twin", sim_hint: "Software copy of Cozmo's hardware: test changes here before flashing/trusting the physical robot. Movement, camera, voice, pet and modes work the same as with real Cozmo.",
+    sim_title: "🧪 Logical twin", sim_hint: "Software copy of Cozmo's hardware: test changes here before flashing/trusting the physical robot. Movement, camera, voice audible on the PC speakers, microphone, pet and modes work the same as with real Cozmo.",
     sim_on_charger: "🔌 On charger", sim_off_charger: "🧲 Off charger", sim_pet: "Pet",
     sim_pickup: "⬆️ Pick up", sim_putdown: "⬇️ Put down", sim_cliff_on: "⚠️ Cliff", sim_cliff_off: "✅ Clear cliff",
     sim_cube: "Cube present", sim_reset: "♻️ Reset twin",
     sim_charger: "on charger", sim_floor: "on floor", sim_cube_yes: "cube", sim_cube_no: "no cube",
+    sim_audio_on: "voice audible on PC speakers", sim_audio_off: "voice in silent mode",
     dev_tab: "Developer",
     photos_refresh: "Reload gallery",
     photos_empty: "No photos yet. Press 📸 and they'll appear here.",
@@ -839,6 +841,7 @@ function onStatus(s) {
         parts.push(tel.on_charger ? `🔌 ${t("sim_charger")}` : `🧲 ${t("sim_floor")}`);
         parts.push(s.cube && s.cube.seen ? `🧱 ${t("sim_cube_yes")}` : `🚫 ${t("sim_cube_no")}`);
         if (s.battery_pct != null) parts.push(`🔋 ${s.battery_pct}%`);
+        parts.push(s.sim_audio ? `🔊 ${t("sim_audio_on")}` : `🔇 ${t("sim_audio_off")}`);
         if (tel.picked_up) parts.push("⬆️ picked");
         if (tel.cliff) parts.push("⚠️ cliff");
         simStatus.textContent = parts.join(" · ");

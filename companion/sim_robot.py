@@ -44,6 +44,7 @@ from .robot import (
     BATTERY_FULL_V,
     GOTO_MAX_DISTANCE_MM,
     MAX_DRIVE_DURATION,
+    SAY_ANGRY_FACE_CYCLE,
     SAY_FACE_CYCLE,
     SPEAK_SECS_PER_CHAR,
     TURN_DEG_PER_SEC,
@@ -98,6 +99,17 @@ class SimRobot:
         self.last_spoken_at = 0.0
         self._speaking_until = 0.0
         self._speech_cancel = threading.Event()
+        self._speech_lock = threading.Lock()
+        self._speech_active = False
+        self._speech_gen = 0
+        # Audible twin voice: synthesize the same WAV the physical robot would
+        # receive and play it on the PC speakers for its real duration.
+        # COZMO_SIM_AUDIO=0 mutes the twin (fast timing-only mode for tests).
+        self._audio_enabled = os.environ.get("COZMO_SIM_AUDIO", "1") != "0"
+        self._audio_warned = False
+        self._last_audio_file = ""
+        self._last_audio_seconds = 0.0
+        self._audio_plays = 0
         try:
             self._speech_factor = max(
                 0.0, float(os.environ.get("COZMO_SIM_SPEECH_FACTOR", "0.2") or 0.2)
@@ -244,6 +256,10 @@ class SimRobot:
     def shutdown(self) -> None:
         if self._stop.is_set():
             return
+        try:
+            self.stop_speaking()
+        except Exception:  # noqa: BLE001
+            pass
         self._stop.set()
         try:
             self._exec.submit(self._disconnect_blocking)
@@ -290,6 +306,30 @@ class SimRobot:
     def is_speaking(self) -> bool:
         with self._lock:
             return time.time() < self._speaking_until
+
+    @property
+    def sim_audio(self) -> bool:
+        """True when twin speech is audible on the PC speakers right now."""
+        if not self._audio_enabled:
+            return False
+        try:
+            from .tts import audio_output_available, tts_available
+
+            return bool(audio_output_available() and tts_available())
+        except Exception:  # noqa: BLE001
+            return False
+
+    @property
+    def sim_audio_backend(self) -> str:
+        """Playback backend for the twin voice (winsound, afplay, paplay…)."""
+        if not self._audio_enabled:
+            return "off"
+        try:
+            from .tts import audio_output_backend
+
+            return audio_output_backend() or "none"
+        except Exception:  # noqa: BLE001
+            return "none"
 
     @property
     def face_expression(self) -> str:
@@ -688,10 +728,14 @@ class SimRobot:
     # ------------------------------------------------------------------
 
     def stop_speaking(self) -> None:
-        self._speech_cancel.set()
         with self._lock:
+            self._speech_gen += 1
             self._speaking_until = 0.0
             self.last_spoken_at = 0.0
+            if self._speech_active:
+                self._speech_cancel.set()
+            else:
+                self._speech_cancel.clear()
 
     def stop_animation_stream(self) -> None:
         pass
@@ -703,33 +747,131 @@ class SimRobot:
         self.lights_off()
         self.move_head(0.0)
 
+    def _next_sentence_face(self) -> str:
+        with self._lock:
+            current = self._face_expression
+            idx = self._say_face_idx
+            self._say_face_idx += 1
+        cycle = SAY_ANGRY_FACE_CYCLE if current == "angry" else SAY_FACE_CYCLE
+        return cycle[idx % len(cycle)]
+
+    def _say_sentence(self, sentence: str) -> bool:
+        sentence = (sentence or "").strip()
+        if not sentence:
+            return False
+        with self._lock:
+            self.last_spoken_at = time.time()
+            self._speaking_until = time.time() + 30.0
+        if self._audio_enabled:
+            path = None
+            try:
+                from .tts import (
+                    audio_output_available,
+                    play_wav,
+                    synthesize,
+                    wav_duration,
+                )
+
+                if audio_output_available():
+                    path = synthesize(
+                        sentence,
+                        lang=self.tts_lang,
+                        voice=self.tts_voice,
+                        preset=self.tts_preset,
+                    )
+            except Exception as e:  # noqa: BLE001
+                log.warning("Twin TTS synthesis failed: %s", e)
+                path = None
+            if path is not None:
+                duration = max(0.05, wav_duration(path))
+                with self._lock:
+                    self._last_audio_file = str(path)
+                    self._last_audio_seconds = duration
+                    self._speaking_until = time.time() + duration + 1.0
+                if self._speech_cancel.is_set():
+                    with self._lock:
+                        self._speaking_until = 0.0
+                    return False
+                if audio_output_available():
+                    played = False
+                    try:
+                        played = play_wav(
+                            path,
+                            cancel_event=self._speech_cancel,
+                            duration=duration,
+                        )
+                    except Exception as e:  # noqa: BLE001
+                        log.warning("Twin audio playback failed: %s", e)
+                    if self._speech_cancel.is_set():
+                        with self._lock:
+                            self._speaking_until = 0.0
+                        return False
+                    if played:
+                        with self._lock:
+                            self._audio_plays += 1
+                        return True
+                    # No usable audio device: silent timing fallback.
+                    fallback = max(
+                        0.05,
+                        len(sentence) * SPEAK_SECS_PER_CHAR * self._speech_factor,
+                    )
+                    if self._speech_cancel.wait(fallback):
+                        with self._lock:
+                            self._speaking_until = 0.0
+                        return False
+                    return True
+                # Headless / no player installed: silent timing fallback.
+                fallback = max(
+                    0.05, len(sentence) * SPEAK_SECS_PER_CHAR * self._speech_factor
+                )
+                if self._speech_cancel.wait(fallback):
+                    with self._lock:
+                        self._speaking_until = 0.0
+                    return False
+                return True
+        # Silent fallback (COZMO_SIM_AUDIO=0, no TTS engine or error):
+        # timed speech scaled by COZMO_SIM_SPEECH_FACTOR just like before.
+        dur = max(0.05, len(sentence) * SPEAK_SECS_PER_CHAR * self._speech_factor)
+        with self._lock:
+            self._speaking_until = time.time() + dur + 0.5
+        canceled = self._speech_cancel.wait(dur)
+        with self._lock:
+            self._speaking_until = 0.0 if canceled else time.time() + 1.0
+        return not canceled
+
     def say(self, text: str) -> bool:
         sentences = split_sentences(text)
         if not sentences:
             return False
-        durations = [
-            max(0.05, len(s) * SPEAK_SECS_PER_CHAR * self._speech_factor)
-            for s in sentences
-        ]
-        now = time.time()
-        with self._lock:
-            self._speech_cancel.clear()
-            self.last_spoken = " ".join(sentences)
-            self.last_spoken_at = now
-            self._speaking_until = now + sum(durations)
-            self._frame_id += 1
-        for i, dur in enumerate(durations):
-            if i > 0:
-                try:
-                    self.set_face(SAY_FACE_CYCLE[self._say_face_idx % len(SAY_FACE_CYCLE)])
-                    self._say_face_idx += 1
-                except Exception:  # noqa: BLE001
-                    pass
-            if self._speech_cancel.wait(dur):
-                break
-        with self._lock:
-            self._speaking_until = 0.0
-        return True
+        gen = self._speech_gen
+        spoken = False
+        with self._speech_lock:
+            with self._lock:
+                if gen != self._speech_gen:
+                    return False
+                self._speech_active = True
+                self._speech_cancel.clear()
+                self.last_spoken = " ".join(sentences)
+                self.last_spoken_at = time.time()
+                self._frame_id += 1
+            try:
+                for i, sentence in enumerate(sentences):
+                    if self._speech_cancel.is_set():
+                        break
+                    if i > 0:
+                        try:
+                            self.set_face(self._next_sentence_face())
+                        except Exception:  # noqa: BLE001
+                            pass
+                    spoken = self._say_sentence(sentence) or spoken
+                    if self._speech_cancel.is_set():
+                        break
+            finally:
+                with self._lock:
+                    self._speech_active = False
+                    self._speaking_until = 0.0
+                    self._speech_cancel.clear()
+        return spoken
 
     def play_anim(self, name: str) -> bool:
         if not self.connected:
