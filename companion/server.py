@@ -543,6 +543,9 @@ class Hub:
         self._auto_return_attempted = False
         self._social_active = False
         self._cube_active = False
+        # Explicit user camera-off: pet-mode bursts / event boosts must not
+        # turn the camera back on until the user enables it again.
+        self._camera_manual_off = False
         self._pending_speech = 0
         self._last_battery_log = 0.0
         self._battery_history: deque = deque(maxlen=120)
@@ -3654,15 +3657,19 @@ class Hub:
             r.disconnect()
             await self.log_to_ui(self.t("disconnected"))
         elif action == "drive":
+            self.emotions.interact()
             if self._require_robot():
                 r.submit(self._safe(r.drive, msg.get("left", 0), msg.get("right", 0), msg.get("duration", 0.3)))
         elif action == "stop":
+            self.emotions.interact()
             if r.connected:
                 r.submit(self._safe(r.stop))
         elif action == "lift":
+            self.emotions.interact()
             if self._require_robot():
                 r.submit(self._safe(r.move_lift, msg.get("value", 0.5)))
         elif action == "head":
+            self.emotions.interact()
             if self._require_robot():
                 r.submit(self._safe(r.move_head, msg.get("value", 0.5)))
         elif action == "say":
@@ -3670,6 +3677,7 @@ class Hub:
                 text = str(msg.get("text", ""))[:200]
                 r.submit(self._safe(r.say, text))
         elif action == "anim":
+            self.emotions.interact()
             if self._require_robot():
                 self._narrate_action("narr_anim")
                 r.submit(self._safe(r.play_anim, str(msg.get("name", ""))))
@@ -3685,14 +3693,17 @@ class Hub:
                 ensure_ascii=False,
             ))
         elif action == "dance":
+            self.emotions.interact()
             if self._require_robot():
                 self._narrate_action("narr_dance")
                 r.submit(self._safe(r.dance))
         elif action == "look":
+            self.emotions.interact()
             if self._require_robot():
                 self._narrate_action("narr_look")
                 r.submit(self._safe(r.look_around))
         elif action == "lights":
+            self.emotions.interact()
             if self._require_robot():
                 color = msg.get("color", "off")
                 rgb = COLORS.get(color) or self._parse_hex_color(color)
@@ -3700,11 +3711,16 @@ class Hub:
                     r.submit(self._safe(r.set_lights, rgb))
         elif action == "camera":
             enabled = bool(msg.get("enabled"))
+            self.emotions.interact()
             if enabled and self._require_robot():
+                self._camera_manual_off = False
                 r.submit(self._safe(r.set_camera, True))
-            elif not enabled and r.connected:
-                r.submit(self._safe(r.set_camera, False))
+            elif not enabled:
+                self._camera_manual_off = True
+                if r.connected:
+                    r.submit(self._safe(r.set_camera, False))
         elif action == "photo":
+            self.emotions.interact()
             if self._require_robot():
                 self._narrate_action("narr_photo")
                 r.submit(self._take_photo)
@@ -4336,6 +4352,8 @@ class Hub:
 
     def _wake_pet_watch(self, seconds: float = 15.0) -> None:
         """Event trigger: keep the free-mode camera burst alive a bit longer."""
+        if self._camera_manual_off:
+            return
         if self.pet.running:
             self._pet_watch_until = max(self._pet_watch_until, time.time() + seconds)
 
@@ -4346,6 +4364,8 @@ class Hub:
         there: turn the camera on briefly so he can see/greet them, then let
         the normal no-viewer auto-off switch it back off.
         """
+        if self._camera_manual_off:
+            return
         until = time.time() + seconds
         self._pet_watch_until = max(self._pet_watch_until, until)
         self._camera_boost_until = max(self._camera_boost_until, until)
@@ -4482,7 +4502,7 @@ class Hub:
                     # (WATCH_BURST every WATCH_INTERVAL) plus event wakeups
                     # (petting/pickup/voice set _pet_watch_until), instead of
                     # streaming frames forever (~2x idle drain measured).
-                    if self.pet.running and not self._social_active:
+                    if self.pet.running and not self._social_active and not self._camera_manual_off:
                         now_t = time.time()
                         if now_t < self._pet_watch_until:
                             burst_until = max(burst_until, self._pet_watch_until)
@@ -4691,6 +4711,10 @@ class Hub:
         now = time.time()
         with self._pet_scene_lock:
             cached = dict(self._pet_scene_cache or {})
+        if self._camera_manual_off:
+            scene = dict(cached)
+            scene["camera"] = False
+            return scene
         if cached and now - float(cached.get("ts", 0.0) or 0.0) < 1.5:
             return cached
         # Keep the camera awake while the pet looks around and narrates.

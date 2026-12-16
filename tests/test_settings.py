@@ -368,6 +368,27 @@ class TestHubPetVoiceSearchActivity(unittest.TestCase):
                 hub.memory.close()
                 hub.robot.shutdown()
 
+    def test_manual_camera_off_blocks_pet_camera_wakeups(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            hub = create_app(self._config(root)).state.hub
+            try:
+                hub._camera_manual_off = True
+                hub.pet._running = True
+                hub._pet_watch_until = 0.0
+                hub._camera_boost_until = 0.0
+                hub._wake_pet_watch(10.0)
+                self.assertEqual(hub._pet_watch_until, 0.0)
+                hub.robot._connected = True
+                hub._boost_camera(10.0)
+                self.assertEqual(hub._camera_boost_until, 0.0)
+                snap = hub._pet_scene_info()
+                self.assertFalse(snap.get("camera"))
+            finally:
+                hub.robot._connected = False
+                hub.memory.close()
+                hub.pet.stop()
+
     def test_pet_voice_auto_wake_sync(self):
         from unittest import mock
         with tempfile.TemporaryDirectory() as tmp:
