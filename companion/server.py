@@ -26,7 +26,7 @@ import urllib.request
 from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import List, Optional, Set
+from typing import Dict, List, Optional, Set
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
@@ -526,6 +526,9 @@ class Hub:
         self.emotions = EmotionState(on_change=self._on_emotion_change)
         self.llm = OllamaClient(config.ollama_url, config.ollama_model, config.personality)
         self.memory = Memory(config.data_dir / "companion.db")
+        self._pet_scene_cache: dict = {}
+        self._pet_scene_lock = threading.Lock()
+
         def _pet_interval(key: str, default: float) -> float:
             try:
                 return max(5.0, float(os.environ.get(key, "") or default))
@@ -549,6 +552,7 @@ class Hub:
             sing_hook=lambda: self._run_coro(self._sing_song()),
             home_hook=lambda: self._run_coro(self._go_home()),
             base_info=self._pet_base_info,
+            scene_hook=self._pet_scene_info,
         )
 
         # Speech recognition follows the panel language when a Vosk model for
@@ -3975,6 +3979,85 @@ class Hub:
         )
         info["ts"] = max(float(info.get("ts", 0.0) or 0.0), float(rec.get("ts", 0.0) or 0.0))
         return info
+
+    def _pet_scene_info(self) -> Dict[str, object]:
+        """Scene snapshot for pet-mode narration (YOLO objects + faces).
+
+        Wakes a short camera burst when needed and caches the last scan for a
+        moment so the pet thread and robot thread don't run YOLO twice.
+        """
+        now = time.time()
+        with self._pet_scene_lock:
+            cached = dict(self._pet_scene_cache or {})
+        if cached and now - float(cached.get("ts", 0.0) or 0.0) < 1.5:
+            return cached
+        # Keep the camera awake while the pet looks around and narrates.
+        self._wake_pet_watch(5.0)
+        if (
+            self.robot.connected
+            and not self.robot.camera_enabled
+            and not self._social_active
+        ):
+            self.robot.submit(self._safe(self.robot.set_camera, True))
+        jpeg = self.robot.latest_jpeg(self.config.camera_quality)
+        if not jpeg:
+            try:
+                jpeg = self.robot.latest_jpeg_since(
+                    self.robot.latest_frame_ts(),
+                    timeout=1.5,
+                    quality=self.config.camera_quality,
+                )
+            except Exception:  # noqa: BLE001
+                jpeg = None
+        objects = []
+        if jpeg and self._objects_available and self._yolo_model_path is not None:
+            try:
+                with self._pet_scene_lock:
+                    if self._object_detector is None:
+                        self._object_detector = ObjectDetector(self._yolo_model_path)
+                    # OpenCV DNN nets are not thread-safe: serialize inference.
+                    detections, (width, _height) = self._object_detector.detect_jpeg(
+                        jpeg, conf_threshold=0.35
+                    )
+                seen = set()
+                for det in detections:
+                    name = str(det.get("name") or "")
+                    if not name or name in seen:
+                        continue
+                    seen.add(name)
+                    direction = None
+                    box = det.get("box") or []
+                    if len(box) == 4 and width:
+                        cx = (float(box[0]) + float(box[2]) / 2.0) / float(width)
+                        if cx < 0.38:
+                            direction = "left"
+                        elif cx > 0.62:
+                            direction = "right"
+                        else:
+                            direction = "center"
+                    objects.append({
+                        "name": name,
+                        "confidence": float(det.get("confidence", 0.0) or 0.0),
+                        "direction": direction,
+                    })
+                    if len(objects) >= 5:
+                        break
+            except Exception as e:  # noqa: BLE001
+                log.warning("Pet scene detection failed: %s", e)
+        faces_info = self._pet_vision_info()
+        scene: Dict[str, object] = {
+            "ts": now if jpeg else float(cached.get("ts", 0.0) or 0.0),
+            "camera": bool(jpeg),
+            "objects": objects,
+            "faces": int(faces_info.get("faces", 0) or 0),
+            "name": faces_info.get("name"),
+            "not_human": bool(faces_info.get("not_human")),
+            "cube": bool(self.robot.cube_fresh()) if self.robot.connected else False,
+            "yolo": bool(self._objects_available),
+        }
+        with self._pet_scene_lock:
+            self._pet_scene_cache = scene
+        return scene
 
     async def _on_faces(self, faces, width: int, jpeg: Optional[bytes] = None) -> None:
         """React to face presence changes (with hysteresis against flicker).

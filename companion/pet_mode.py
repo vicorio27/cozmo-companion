@@ -10,7 +10,7 @@ import logging
 import random
 import threading
 import time
-from typing import Callable, Optional
+from typing import Callable, Dict, List, Optional
 
 log = logging.getLogger("companion.pet")
 
@@ -85,9 +85,280 @@ OBSERVE_EMPTY = {
     ],
 }
 
+# COCO object classes → grammatical noun phrases for spoken narration.
+OBJECT_NAMES: Dict[str, Dict[str, str]] = {
+    "person": {"es": "una persona", "en": "a person"},
+    "bicycle": {"es": "una bici", "en": "a bicycle"},
+    "car": {"es": "un coche", "en": "a car"},
+    "motorcycle": {"es": "una moto", "en": "a motorcycle"},
+    "airplane": {"es": "un avión", "en": "an airplane"},
+    "bus": {"es": "un autobús", "en": "a bus"},
+    "train": {"es": "un tren", "en": "a train"},
+    "truck": {"es": "un camión", "en": "a truck"},
+    "boat": {"es": "un barco", "en": "a boat"},
+    "traffic light": {"es": "un semáforo", "en": "a traffic light"},
+    "fire hydrant": {"es": "un hidrante", "en": "a fire hydrant"},
+    "stop sign": {"es": "una señal de stop", "en": "a stop sign"},
+    "parking meter": {"es": "un parquímetro", "en": "a parking meter"},
+    "bench": {"es": "un banco", "en": "a bench"},
+    "bird": {"es": "un pájaro", "en": "a bird"},
+    "cat": {"es": "un gato", "en": "a cat"},
+    "dog": {"es": "un perro", "en": "a dog"},
+    "horse": {"es": "un caballo", "en": "a horse"},
+    "sheep": {"es": "una oveja", "en": "a sheep"},
+    "cow": {"es": "una vaca", "en": "a cow"},
+    "elephant": {"es": "un elefante", "en": "an elephant"},
+    "bear": {"es": "un oso", "en": "a bear"},
+    "zebra": {"es": "una cebra", "en": "a zebra"},
+    "giraffe": {"es": "una jirafa", "en": "a giraffe"},
+    "backpack": {"es": "una mochila", "en": "a backpack"},
+    "umbrella": {"es": "un paraguas", "en": "an umbrella"},
+    "handbag": {"es": "un bolso", "en": "a handbag"},
+    "tie": {"es": "una corbata", "en": "a tie"},
+    "suitcase": {"es": "una maleta", "en": "a suitcase"},
+    "frisbee": {"es": "un frisbi", "en": "a frisbee"},
+    "sports ball": {"es": "una pelota", "en": "a ball"},
+    "bottle": {"es": "una botella", "en": "a bottle"},
+    "wine glass": {"es": "una copa", "en": "a wine glass"},
+    "cup": {"es": "una taza", "en": "a cup"},
+    "fork": {"es": "un tenedor", "en": "a fork"},
+    "knife": {"es": "un cuchillo", "en": "a knife"},
+    "spoon": {"es": "una cuchara", "en": "a spoon"},
+    "bowl": {"es": "un cuenco", "en": "a bowl"},
+    "banana": {"es": "un plátano", "en": "a banana"},
+    "apple": {"es": "una manzana", "en": "an apple"},
+    "orange": {"es": "una naranja", "en": "an orange"},
+    "sandwich": {"es": "un sándwich", "en": "a sandwich"},
+    "pizza": {"es": "una pizza", "en": "a pizza"},
+    "donut": {"es": "una dona", "en": "a donut"},
+    "cake": {"es": "un pastel", "en": "a cake"},
+    "chair": {"es": "una silla", "en": "a chair"},
+    "couch": {"es": "un sofá", "en": "a couch"},
+    "potted plant": {"es": "una planta", "en": "a potted plant"},
+    "bed": {"es": "una cama", "en": "a bed"},
+    "dining table": {"es": "una mesa", "en": "a table"},
+    "toilet": {"es": "un váter", "en": "a toilet"},
+    "tv": {"es": "una tele", "en": "a TV"},
+    "laptop": {"es": "un portátil", "en": "a laptop"},
+    "mouse": {"es": "un ratón", "en": "a mouse"},
+    "remote": {"es": "un mando", "en": "a remote"},
+    "keyboard": {"es": "un teclado", "en": "a keyboard"},
+    "cell phone": {"es": "un móvil", "en": "a phone"},
+    "microwave": {"es": "un microondas", "en": "a microwave"},
+    "oven": {"es": "un horno", "en": "an oven"},
+    "toaster": {"es": "una tostadora", "en": "a toaster"},
+    "sink": {"es": "un fregadero", "en": "a sink"},
+    "refrigerator": {"es": "una nevera", "en": "a fridge"},
+    "book": {"es": "un libro", "en": "a book"},
+    "clock": {"es": "un reloj", "en": "a clock"},
+    "vase": {"es": "un jarrón", "en": "a vase"},
+    "scissors": {"es": "unas tijeras", "en": "scissors"},
+    "teddy bear": {"es": "un osito de peluche", "en": "a teddy bear"},
+    "hair drier": {"es": "un secador", "en": "a hair drier"},
+    "toothbrush": {"es": "un cepillo de dientes", "en": "a toothbrush"},
+}
+
+_DIRECTIONS = {
+    "es": {"left": "a la izquierda", "center": "en el centro", "right": "a la derecha"},
+    "en": {"left": "on the left", "center": "in the middle", "right": "on the right"},
+}
+
+NARRATE_ONE = {
+    "es": [
+        "Veo {obj}{dir}.",
+        "Ahí hay {obj}{dir}.",
+        "Mis ojos de juguete detectan {obj}{dir}.",
+        "¿Eso de ahí es {obj}? Pues sí.",
+    ],
+    "en": [
+        "I see {obj}{dir}.",
+        "There's {obj}{dir}.",
+        "My toy eyes spot {obj}{dir}.",
+        "Is that {obj} over there? Yes it is.",
+    ],
+}
+
+NARRATE_TWO = {
+    "es": [
+        "Veo {a} y {b}.",
+        "Tengo {a} y {b} delante.",
+        "Por aquí hay {a} y también {b}.",
+    ],
+    "en": [
+        "I see {a} and {b}.",
+        "I've got {a} and {b} in view.",
+        "There's {a} and {b} around here.",
+    ],
+}
+
+NARRATE_MANY = {
+    "es": [
+        "Veo {items}.",
+        "En mi vista hay {items}.",
+        "Detecto {items}. Vaya panorama.",
+    ],
+    "en": [
+        "I see {items}.",
+        "In my view there's {items}.",
+        "I detect {items}. What a view.",
+    ],
+}
+
+_OBJECT_GROUPS = {
+    "tech": {"laptop", "mouse", "keyboard", "cell phone", "tv", "remote", "clock"},
+    "food": {
+        "banana", "apple", "orange", "sandwich", "pizza", "donut", "cake",
+        "cup", "wine glass", "bottle", "bowl", "fork", "knife", "spoon",
+    },
+    "furniture": {"chair", "couch", "bed", "dining table", "bench"},
+    "animal": {
+        "cat", "dog", "bird", "teddy bear", "horse", "sheep", "cow",
+        "elephant", "bear", "zebra", "giraffe",
+    },
+    "vehicle": {"car", "bicycle", "motorcycle", "bus", "train", "truck", "airplane", "boat"},
+}
+
+_OBJECT_COMMENTS = {
+    "es": {
+        "tech": [
+            "Alguien trabaja demasiado.",
+            "Esa pantalla no brilla más que yo.",
+            "Otro cacharro que no me hace caso.",
+        ],
+        "food": [
+            "Me está dando hambre, aunque no tengo estómago.",
+            "¿Eso es para mí? Dime que sí.",
+            "Huele rico. Supongo. No tengo nariz.",
+        ],
+        "furniture": [
+            "Ahí me sentaría yo, si tuviera piernas.",
+            "Parece cómodo. Para un humano.",
+        ],
+        "animal": [
+            "¿Un amigo peludo o un rival?",
+            "Mejor mantengo las ruedas en el suelo.",
+        ],
+        "vehicle": ["Eso corre más que yo, y me da igual."],
+        "general": [
+            "Qué panorama tan interesante.",
+            "Mi cámara de juguete lo ve todo.",
+            "El mundo está lleno de cosas que no son yo.",
+        ],
+    },
+    "en": {
+        "tech": [
+            "Someone works too much.",
+            "That screen doesn't shine brighter than me.",
+            "Another gadget ignoring me.",
+        ],
+        "food": [
+            "I'm getting hungry, even without a stomach.",
+            "Is that for me? Say yes.",
+            "Smells nice. I guess. No nose here.",
+        ],
+        "furniture": [
+            "I'd sit there if I had legs.",
+            "Looks comfy. For a human.",
+        ],
+        "animal": [
+            "A furry friend or a rival?",
+            "Better keep my wheels on the ground.",
+        ],
+        "vehicle": ["Faster than me. Don't care."],
+        "general": [
+            "What an interesting view.",
+            "My toy camera sees everything.",
+            "The world is full of things that aren't me.",
+        ],
+    },
+}
+
+_SAVAGE_COMMENTS = {
+    "es": {
+        "tech": [
+            "Ese cacharro debería estar trabajando y no mirándome.",
+            "Tecnología barata. Mi pantalla es mejor.",
+        ],
+        "food": [
+            "Eso tiene pintilla de sobras.",
+            "Si eso lleva ahí desde ayer, invita.",
+        ],
+        "furniture": [
+            "Ese mueble tiene más polvo que personalidad.",
+            "Alguien debería ordenar este sitio.",
+        ],
+        "animal": [
+            "Ese bicho me mira raro.",
+            "Si se acerca, me subo a algo.",
+        ],
+        "vehicle": ["Ese trasto ocupa sitio y no hace nada útil."],
+        "general": [
+            "Vaya desorden tienes.",
+            "Todo esto sobra, menos yo.",
+        ],
+    },
+    "en": {
+        "tech": [
+            "That junk should be working instead of staring at me.",
+            "Cheap tech. My screen is better.",
+        ],
+        "food": [
+            "That looks like leftovers.",
+            "If that's been there since yesterday, nice.",
+        ],
+        "furniture": [
+            "That furniture has more dust than personality.",
+            "Somebody should clean this place.",
+        ],
+        "animal": [
+            "That critter is giving me weird looks.",
+            "If it gets closer, I'm climbing something.",
+        ],
+        "vehicle": ["That thing takes up space and does nothing useful."],
+        "general": [
+            "What a mess you have here.",
+            "All this is useless. Except me.",
+        ],
+    },
+}
+
 USER_IDLE_GRACE = 8.0  # seconds of user inactivity before the pet acts
 SING_RANDOM_CHANCE = 0.15  # per pet action: burst into a rude song out of nowhere
 EXPLORE_CHANCE = 0.6  # per pet action: physically wander/search for action
+SCENE_NARRATE_GAP = 4.0  # minimum gap between scene narrations (new view)
+SCENE_REPEAT_SECS = 25.0  # re-comment an unchanged scene after this long
+SCENE_STALE_SECS = 20.0  # ignore scene snapshots older than this
+
+
+def _join_items(items: List[str], lang: str) -> str:
+    if not items:
+        return ""
+    if len(items) == 1:
+        return items[0]
+    if len(items) == 2:
+        conj = "y" if lang == "es" else "and"
+        return f"{items[0]} {conj} {items[1]}"
+    conj = " y " if lang == "es" else " and "
+    return ", ".join(items[:-1]) + conj + items[-1]
+
+
+def _scene_object_list(scene: dict) -> List[dict]:
+    """Normalize scene objects to ``[{name, direction}]`` (unique names)."""
+    out: List[dict] = []
+    seen = set()
+    for item in scene.get("objects") or []:
+        if isinstance(item, dict):
+            name = str(item.get("name") or "")
+            direction = item.get("direction")
+        else:
+            name, direction = str(item or ""), None
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        if direction not in ("left", "center", "right"):
+            direction = None
+        out.append({"name": name, "direction": direction})
+    return out
 
 
 class PetMode:
@@ -106,6 +377,7 @@ class PetMode:
         sing_hook: Optional[Callable[[], None]] = None,
         home_hook: Optional[Callable[[], None]] = None,
         base_info: Optional[Callable[[], dict]] = None,
+        scene_hook: Optional[Callable[[], dict]] = None,
     ) -> None:
         self._robot = robot
         self._emotions = emotions
@@ -115,6 +387,9 @@ class PetMode:
         self._sing_hook = sing_hook
         self._home_hook = home_hook
         self._base_info = base_info
+        self._scene_hook = scene_hook
+        self._last_scene_sig: Optional[tuple] = None
+        self._last_narrate_ts = 0.0
         self._cube_routine_idx = 0
         self._on_action = on_action
         self._min = min_interval
@@ -241,6 +516,28 @@ class PetMode:
                 if self._home_hook:
                     self._home_hook()
                 return "volviendo a su base 🏠"
+        # Narrate what he is seeing: whenever the scene has objects (new or
+        # changed, or unchanged for a while), comment on them before doing
+        # anything else so pet mode verbalizes its view as it goes.
+        scene = self._get_scene()
+        if scene:
+            names = self._scene_names(scene)
+            sig = tuple(names)
+            now = time.time()
+            if names and now - self._last_narrate_ts >= SCENE_NARRATE_GAP and (
+                sig != self._last_scene_sig
+                or now - self._last_narrate_ts >= SCENE_REPEAT_SECS
+            ):
+                line = self._scene_line(scene)
+                if line:
+                    self._robot.submit(
+                        self._wrap(
+                            lambda s=scene, l=line, g=sig: self._narrate_scene(
+                                s, line=l, sig=g
+                            )
+                        )
+                    )
+                    return f"narra lo que ve: «{line}» 👀"
         # Physical exploration is the default idle behavior (owner's spec:
         # look at things and explore a bit): scan, turn and drive a short
         # stretch, so pet mode feels like wandering, not just talking.
@@ -355,14 +652,17 @@ class PetMode:
             if not on_charger:
                 surprises.append(("giro sorpresa 🌀", lambda: self._robot.turn(360.0)))
             options = [random.choice(surprises)]
-        # Cubes are handled by the priority routine at the top; here, if he
-        # sees someone who is not the recognized owner, comment on it.
-        try:
-            info = self._owner_info() if self._owner_info else None
-            if info and time.time() - float(info.get("ts", 0) or 0) < 120 and int(info.get("faces", 0) or 0) >= 1 and not info.get("name"):
-                options.append(("comenta lo que ve 👀", self._observe))
-        except Exception:  # noqa: BLE001
-            pass
+        # Commenting on the view stays on the table when nothing new was
+        # narrated yet (new objects were handled as a priority above).
+        if scene is not None:
+            options.append(("mira y comenta lo que ve 👀", self._observe))
+        else:
+            try:
+                info = self._owner_info() if self._owner_info else None
+                if info and time.time() - float(info.get("ts", 0) or 0) < 120 and int(info.get("faces", 0) or 0) >= 1 and not info.get("name"):
+                    options.append(("comenta lo que ve 👀", self._observe))
+            except Exception:  # noqa: BLE001
+                pass
         if not options:
             return None
 
@@ -453,6 +753,7 @@ class PetMode:
             tel = {}
         if tel.get("on_charger"):
             self._head_scan()
+            self._narrate_scene(only_new=True)
             return
         steps = random.randint(3, 5)
         for i in range(steps):
@@ -485,7 +786,11 @@ class PetMode:
                     self._safe_look()
                 except Exception:  # noqa: BLE001
                     pass
+                self._narrate_scene(only_new=True)
             time.sleep(0.2)
+        # Final look of the excursion: narrate anything new in view.
+        if not self._blocked():
+            self._narrate_scene(only_new=True)
 
     def _track_person(self) -> None:
         """Follow and center whoever is in view, then identify them.
@@ -586,11 +891,16 @@ class PetMode:
         self._track_person()
 
     def _observe(self) -> None:
-        """Look around and say what he sees (or that he sees nothing)."""
+        """Look around and say what he sees (objects, faces, or nothing)."""
         try:
             self._safe_look()
         except Exception:  # noqa: BLE001
             pass
+        scene = self._get_scene()
+        if scene:
+            line = self._narrate_scene(scene, only_new=False, allow_empty=True)
+            if line:
+                return
         info = self._owner_info() if self._owner_info else {}
         faces = int((info or {}).get("faces", 0) or 0)
         if faces >= 1:
@@ -598,6 +908,135 @@ class PetMode:
         else:
             line = random.choice(OBSERVE_EMPTY.get(self.lang, OBSERVE_EMPTY["en"]))
         self._robot.say(line)
+
+    # ------------------------------------------------------------------
+    # Scene narration
+    # ------------------------------------------------------------------
+
+    def _get_scene(self) -> Optional[dict]:
+        """Ask the server for a fresh view snapshot, or None if unavailable."""
+        if not self._scene_hook:
+            return None
+        try:
+            scene = self._scene_hook()
+        except Exception as e:  # noqa: BLE001
+            log.debug("pet scene hook failed: %s", e)
+            return None
+        if not isinstance(scene, dict):
+            return None
+        ts = scene.get("ts")
+        if ts is not None and float(ts or 0.0) > 0:
+            if time.time() - float(ts) > SCENE_STALE_SECS:
+                return None
+        return scene
+
+    def _scene_names(self, scene: dict) -> List[str]:
+        """Visible object names that are worth narrating (no duplicates)."""
+        faces = int(scene.get("faces", 0) or 0)
+        skip_person = bool(scene.get("not_human") or faces >= 1 or scene.get("name"))
+        names: List[str] = []
+        for obj in _scene_object_list(scene):
+            if obj["name"] == "person" and skip_person:
+                continue
+            names.append(obj["name"])
+        return names
+
+    def _scene_comment(self, objs: List[dict], lang: str, rng) -> Optional[str]:
+        category = "general"
+        for obj in objs:
+            for cat, members in _OBJECT_GROUPS.items():
+                if obj["name"] in members:
+                    category = cat
+                    break
+            if category != "general":
+                break
+        pool = list(_OBJECT_COMMENTS[lang].get(category, []))
+        if self.savage:
+            pool += _SAVAGE_COMMENTS[lang].get(category, [])
+        if not pool:
+            return None
+        return rng.choice(pool)
+
+    def _scene_line(
+        self, scene: dict, allow_empty: bool = False, rng=None
+    ) -> Optional[str]:
+        """Build a spoken narration line for the given scene snapshot."""
+        lang = "es" if self.lang == "es" else "en"
+        rng = rng or random
+        faces = int(scene.get("faces", 0) or 0)
+        skip_person = bool(scene.get("not_human") or faces >= 1 or scene.get("name"))
+        objs = [
+            o for o in _scene_object_list(scene)
+            if not (o["name"] == "person" and skip_person)
+        ]
+        if not objs:
+            if not allow_empty:
+                return None
+            if faces >= 1:
+                return rng.choice(OBSERVE_SEEN[lang]).format(n=faces)
+            return rng.choice(OBSERVE_EMPTY[lang])
+        chosen = objs[:4]
+        names = [
+            OBJECT_NAMES.get(o["name"], {}).get(lang) or o["name"].replace("_", " ")
+            for o in chosen
+        ]
+        if len(names) == 1:
+            direction = ""
+            d = chosen[0].get("direction")
+            if d in _DIRECTIONS[lang]:
+                direction = " " + _DIRECTIONS[lang][d]
+            line = rng.choice(NARRATE_ONE[lang]).format(obj=names[0], dir=direction)
+        elif len(names) == 2:
+            line = rng.choice(NARRATE_TWO[lang]).format(a=names[0], b=names[1])
+        else:
+            line = rng.choice(NARRATE_MANY[lang]).format(
+                items=_join_items(names, lang)
+            )
+        comment = self._scene_comment(chosen, lang, rng)
+        if comment and rng.random() < 0.55:
+            line = f"{line} {comment}"
+        return line
+
+    def _narrate_scene(
+        self,
+        scene: Optional[dict] = None,
+        only_new: bool = True,
+        allow_empty: bool = False,
+        line: Optional[str] = None,
+        sig: Optional[tuple] = None,
+    ) -> Optional[str]:
+        """Speak what is in view (runs on the robot thread).
+
+        With ``only_new`` the current object set must differ from the last
+        narrated one, or enough time must have passed, so exploring doesn't
+        repeat the same sentence every time. Returns the spoken line or None.
+        """
+        now = time.time()
+        if scene is None:
+            scene = self._get_scene()
+        if not scene:
+            return None
+        if sig is None:
+            sig = tuple(self._scene_names(scene))
+        if line is None:
+            if not sig and not allow_empty:
+                return None
+            if only_new:
+                if sig and sig == self._last_scene_sig and now - self._last_narrate_ts < SCENE_REPEAT_SECS:
+                    return None
+                if not sig and now - self._last_narrate_ts < SCENE_REPEAT_SECS:
+                    return None
+            line = self._scene_line(scene, allow_empty=allow_empty)
+        if not line:
+            return None
+        self._last_scene_sig = sig
+        self._last_narrate_ts = now
+        try:
+            self._robot.say(line)
+        except Exception as e:  # noqa: BLE001
+            log.warning("pet narration failed: %s", e)
+            return None
+        return line
 
     def _rest_pose(self) -> None:
         self._robot.move_head(0.0)
