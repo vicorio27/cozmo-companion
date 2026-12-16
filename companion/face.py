@@ -168,7 +168,7 @@ def render(expression: str) -> Optional[Image.Image]:
     return im
 
 
-def _colorize_oled(mono: Image.Image) -> Image.Image:
+def colorize_oled(mono: Image.Image) -> Image.Image:
     """Turn a 1-bit face bitmap into a blue-on-black OLED preview."""
     rgb = Image.new("RGB", mono.size, OLED_OFF_RGB)
     src = mono.load()
@@ -179,6 +179,9 @@ def _colorize_oled(mono: Image.Image) -> Image.Image:
             if src[x, y]:
                 dst[x, y] = OLED_ON_RGB
     return rgb
+
+
+_colorize_oled = colorize_oled
 
 
 @lru_cache(maxsize=32)

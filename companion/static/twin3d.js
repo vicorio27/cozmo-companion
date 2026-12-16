@@ -13,6 +13,10 @@ const stage = document.getElementById('sim-avatar-stage');
 const canvas = document.getElementById('sim-avatar-3d');
 
 const DEFAULT_LIGHTS = [46, 204, 113];
+const WORLD_SCALE = 0.004; // 250 mm = 1 scene unit
+const VIEW_TARGET_Y = 1.08;
+const VIEW_TARGET_Z = 0.05;
+const VIEW_OFFSET = { x: 2.35, y: 1.57, z: 5.0 };
 const clamp01 = (v) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0.5));
 const lerp = (a, b, t) => a + (b - a) * t;
 
@@ -40,16 +44,20 @@ function initTwin3D() {
   renderer.toneMappingExposure = 1.08;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 60);
-  camera.position.set(2.35, 2.65, 5.05);
+  const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 80);
+  camera.position.set(
+    VIEW_OFFSET.x,
+    VIEW_TARGET_Y + VIEW_OFFSET.y,
+    VIEW_TARGET_Z + VIEW_OFFSET.z,
+  );
 
   const controls = new OrbitControls(camera, canvas);
-  controls.target.set(0, 1.08, 0.05);
+  controls.target.set(0, VIEW_TARGET_Y, VIEW_TARGET_Z);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.enablePan = false;
   controls.minDistance = 3.0;
-  controls.maxDistance = 8.5;
+  controls.maxDistance = 9.5;
   controls.minPolarAngle = 0.32;
   controls.maxPolarAngle = Math.PI * 0.52;
   controls.update();
@@ -57,21 +65,29 @@ function initTwin3D() {
   setupEnvironment(renderer, scene);
   setupLights(scene);
 
-  /* ---------------- Stage pedestal & accent ring ---------------- */
-  const pedestal = new THREE.Mesh(
-    new THREE.CylinderGeometry(2.42, 2.52, 0.1, 72),
-    new THREE.MeshStandardMaterial({ color: 0x0c1424, roughness: 0.55, metalness: 0.28 }),
+  /* ---------------- Test arena floor + moving grid + robot glow ring ---------------- */
+  const floorMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(40, 40),
+    new THREE.MeshStandardMaterial({ color: 0x09121f, roughness: 0.88, metalness: 0.12 }),
   );
-  pedestal.position.y = -0.05;
-  pedestal.receiveShadow = true;
-  scene.add(pedestal);
+  floorMesh.rotation.x = -Math.PI / 2;
+  floorMesh.position.y = -0.004;
+  floorMesh.receiveShadow = true;
+  scene.add(floorMesh);
+
+  const grid = new THREE.GridHelper(40, 80, 0x2d5785, 0x182d47);
+  grid.position.y = 0.001;
+  grid.material.transparent = true;
+  grid.material.opacity = 0.55;
+  grid.material.depthWrite = false;
+  scene.add(grid);
 
   const rimRing = new THREE.Mesh(
-    new THREE.TorusGeometry(2.43, 0.016, 8, 96),
-    new THREE.MeshBasicMaterial({ color: 0x4da3ff, transparent: true, opacity: 0.34 }),
+    new THREE.TorusGeometry(1.02, 0.018, 8, 72),
+    new THREE.MeshBasicMaterial({ color: 0x4da3ff, transparent: true, opacity: 0.42 }),
   );
   rimRing.rotation.x = Math.PI / 2;
-  rimRing.position.y = 0.008;
+  rimRing.position.y = 0.012;
   scene.add(rimRing);
 
   /* ---------------- Live OLED face texture ---------------- */
@@ -87,21 +103,30 @@ function initTwin3D() {
   faceTexture.magFilter = THREE.LinearFilter;
   faceTexture.generateMipmaps = false;
   const faceMaterial = new THREE.MeshBasicMaterial({ map: faceTexture, toneMapped: false });
-  let faceLoadedUrl = '';
 
-  function loadFace(url) {
-    if (!url || url === faceLoadedUrl) return;
-    faceLoadedUrl = url;
+  const faceImages = new Map();
+  function getFaceImage(url) {
+    if (!url) return null;
+    let entry = faceImages.get(url);
+    if (entry) return entry;
     const img = new Image();
-    img.onload = () => {
-      faceCtx.fillStyle = '#03080e';
-      faceCtx.fillRect(0, 0, faceCanvas.width, faceCanvas.height);
-      faceCtx.imageSmoothingEnabled = true;
-      faceCtx.drawImage(img, 0, 0, faceCanvas.width, faceCanvas.height);
-      faceTexture.needsUpdate = true;
-    };
-    img.onerror = () => { /* keep previous face */ };
+    entry = { img, ready: false };
+    img.onload = () => { entry.ready = true; };
+    img.onerror = () => {};
     img.src = url;
+    faceImages.set(url, entry);
+    return entry;
+  }
+
+  let facePaintedKey = '';
+  function paintFace(entry, key) {
+    if (!entry || !entry.ready || key === facePaintedKey) return;
+    faceCtx.fillStyle = '#03080e';
+    faceCtx.fillRect(0, 0, faceCanvas.width, faceCanvas.height);
+    faceCtx.imageSmoothingEnabled = true;
+    faceCtx.drawImage(entry.img, 0, 0, faceCanvas.width, faceCanvas.height);
+    faceTexture.needsUpdate = true;
+    facePaintedKey = key;
   }
 
   /* ---------------- State ---------------- */
@@ -109,6 +134,8 @@ function initTwin3D() {
     lift: 0.5,
     headDeg: 9.75,
     angleDeg: 0,
+    posX: 0,
+    posY: 0,
     lights: DEFAULT_LIGHTS.slice(),
     cube: false,
     carrying: false,
@@ -120,7 +147,40 @@ function initTwin3D() {
     speaking: false,
     faceUrl: '/api/face/neutral.png',
   };
-  const current = { lift: 0.5, headDeg: 9.75, angleDeg: 0, charger: 1, cube: 0 };
+  const current = {
+    lift: 0.5,
+    headDeg: 9.75,
+    angleDeg: 0,
+    posX: 0,
+    posY: 0,
+    charger: 1,
+    cube: 0,
+  };
+  let activeAnim = null;
+  let animSeq = 0;
+
+  function playAnimation(clip) {
+    if (!clip || !clip.duration_ms) return;
+    window.__cozmoTwinLastAnim = clip.name || "";
+    activeAnim = {
+      id: ++animSeq,
+      clip,
+      start: performance.now(),
+      duration: Math.max(33, Number(clip.duration_ms) || 0),
+      baseHead: current.headDeg,
+      baseLift: current.lift,
+    };
+    window.__cozmoTwinPendingAnim = clip;
+    for (const url of clip.face_frames || []) getFaceImage(url);
+  }
+
+  function stopAnimation(name) {
+    if (!activeAnim) return;
+    const clip = activeAnim.clip || {};
+    if (name && clip.name && name !== clip.name) return;
+    activeAnim = null;
+    if (window.__cozmoTwinPendingAnim === clip) window.__cozmoTwinPendingAnim = null;
+  }
 
   function setState(state) {
     if (!state) return;
@@ -131,6 +191,12 @@ function initTwin3D() {
     }
     if (state.angleDeg !== undefined && Number.isFinite(Number(state.angleDeg))) {
       target.angleDeg = Number(state.angleDeg);
+    }
+    if (state.posX !== undefined && Number.isFinite(Number(state.posX))) {
+      target.posX = Number(state.posX);
+    }
+    if (state.posY !== undefined && Number.isFinite(Number(state.posY))) {
+      target.posY = Number(state.posY);
     }
     if (Array.isArray(state.lights) && state.lights.length >= 3) {
       target.lights = state.lights.slice(0, 3).map((v) => Math.max(0, Math.min(255, Math.round(Number(v) || 0))));
@@ -145,13 +211,20 @@ function initTwin3D() {
     target.speaking = !!state.speaking;
     if (state.faceUrl) {
       target.faceUrl = state.faceUrl;
-      loadFace(state.faceUrl);
+      getFaceImage(state.faceUrl);
     }
   }
 
-  loadFace(target.faceUrl);
-  // Expose early so app.js can push status snapshots while the GLB loads.
-  window.CozmoTwin3D = { setState, resetView: () => {}, isReady: false };
+  getFaceImage(target.faceUrl);
+  if (window.__cozmoTwinPendingAnim) playAnimation(window.__cozmoTwinPendingAnim);
+  // Expose early so app.js can push status snapshots/animations while the GLB loads.
+  window.CozmoTwin3D = {
+    setState,
+    resetView: () => {},
+    playAnimation,
+    stopAnimation,
+    isReady: false,
+  };
 
   /* ---------------- Load Blender-built GLB ---------------- */
   let root = null;
@@ -172,7 +245,13 @@ function initTwin3D() {
       try {
         setupModel(gltf.scene);
         stage.classList.add('has-3d');
-        window.CozmoTwin3D = { setState, resetView, isReady: true };
+        window.CozmoTwin3D = {
+          setState,
+          resetView,
+          playAnimation,
+          stopAnimation,
+          isReady: true,
+        };
         if (window.__cozmoTwin3DState) setState(window.__cozmoTwin3DState);
         lastFrame = 0;
         resize();
@@ -186,7 +265,13 @@ function initTwin3D() {
     (err) => {
       console.warn('[twin3d] GLB load failed, keeping 2D avatar:', err);
       stage.classList.remove('has-3d');
-      window.CozmoTwin3D = { setState, resetView: () => {}, isReady: false };
+      window.CozmoTwin3D = {
+        setState,
+        resetView: () => {},
+        playAnimation: () => {},
+        stopAnimation: () => {},
+        isReady: false,
+      };
     },
   );
 
@@ -266,9 +351,65 @@ function initTwin3D() {
   }
 
   function resetView() {
-    camera.position.set(2.35, 2.65, 5.05);
-    controls.target.set(0, 1.08, 0.05);
+    const sx = -current.posY * WORLD_SCALE;
+    const sz = current.posX * WORLD_SCALE;
+    controls.target.set(sx, VIEW_TARGET_Y, sz + VIEW_TARGET_Z);
+    camera.position.set(
+      sx + VIEW_OFFSET.x,
+      VIEW_TARGET_Y + VIEW_OFFSET.y,
+      sz + VIEW_TARGET_Z + VIEW_OFFSET.z,
+    );
     controls.update();
+  }
+
+  /* ---------------- Animation clip sampling (mirrors sim_animations.py) ---------------- */
+  function sampleTrack(track, tMs, initial) {
+    let prev = Number(initial) || 0;
+    if (!track || !track.length) return prev;
+    for (const kf of track) {
+      const kt = Number(kf.t || 0);
+      if (tMs < kt) break;
+      const kd = Number(kf.d || 0);
+      const targetVal = kf.v !== undefined ? Number(kf.v) : prev;
+      if (kd <= 0 || tMs >= kt + kd) {
+        prev = targetVal;
+        continue;
+      }
+      const frac = Math.max(0, Math.min(1, (tMs - kt) / kd));
+      return prev + (targetVal - prev) * frac;
+    }
+    return prev;
+  }
+
+  function sampleLights(track, tMs) {
+    if (!track || !track.length) return null;
+    for (const kf of track) {
+      const kt = Number(kf.t || 0);
+      const kd = Number(kf.d || 0);
+      if (tMs >= kt && tMs < kt + kd) {
+        const rgb = Array.isArray(kf.rgb) ? kf.rgb : [0, 0, 0];
+        return rgb.length >= 3 ? rgb.slice(0, 3).map((v) => Math.max(0, Math.min(255, Math.round(Number(v) || 0)))) : [0, 0, 0];
+      }
+    }
+    return [0, 0, 0];
+  }
+
+  function sampleFaceIndex(track, tMs) {
+    let idx = -1;
+    for (const kf of track) {
+      if (Number(kf.t || 0) <= tMs) idx = Number(kf.f);
+      else break;
+    }
+    return idx;
+  }
+
+  function activeBodySpeed(track, tMs) {
+    for (const kf of track || []) {
+      const kt = Number(kf.t || 0);
+      const kd = Number(kf.d || 0);
+      if (tMs >= kt && tMs < kt + kd) return Number(kf.speed) || 0;
+    }
+    return 0;
   }
 
   /* ---------------- Animation loop ---------------- */
@@ -290,33 +431,88 @@ function initTwin3D() {
     const still = reducedMotion.matches;
     idlePhase = still ? 0 : t * 0.001;
 
-    current.lift = lerp(current.lift, target.lift, smooth);
-    current.headDeg = lerp(current.headDeg, target.headDeg, smooth);
+    // Active pycozmo animation clip (head, lift, lights, face frames, body shake).
+    let animHead = null;
+    let animLift = null;
+    let animLights = null;
+    let animFace = null;
+    let animSpeed = 0;
+    if (activeAnim) {
+      const a = activeAnim;
+      const clip = a.clip || {};
+      const tMs = t - a.start;
+      if (tMs >= a.duration) {
+        activeAnim = null;
+        if (window.__cozmoTwinPendingAnim === clip) window.__cozmoTwinPendingAnim = null;
+      } else if (tMs >= 0) {
+        if (clip.head && clip.head.length) animHead = sampleTrack(clip.head, tMs, a.baseHead);
+        if (clip.lift && clip.lift.length) animLift = sampleTrack(clip.lift, tMs, a.baseLift);
+        if (clip.lights && clip.lights.length) animLights = sampleLights(clip.lights, tMs);
+        if (clip.face_tracks && clip.face_tracks.length && clip.face_frames && clip.face_frames.length) {
+          const fi = sampleFaceIndex(clip.face_tracks, tMs);
+          if (fi >= 0 && fi < clip.face_frames.length) {
+            animFace = { url: clip.face_frames[fi], key: `anim:${a.id}:${fi}` };
+          }
+        }
+        if (clip.body && clip.body.length) animSpeed = activeBodySpeed(clip.body, tMs);
+      }
+    }
+
+    if (animHead !== null) current.headDeg = animHead;
+    else current.headDeg = lerp(current.headDeg, target.headDeg, smooth);
+    if (animLift !== null) current.lift = animLift;
+    else current.lift = lerp(current.lift, target.lift, smooth);
+
     let deltaAngle = target.angleDeg - current.angleDeg;
     while (deltaAngle > 180) deltaAngle -= 360;
     while (deltaAngle < -180) deltaAngle += 360;
     current.angleDeg += deltaAngle * smooth;
+    current.posX = lerp(current.posX, target.posX, smooth);
+    current.posY = lerp(current.posY, target.posY, smooth);
     const wantCharger = target.onCharger || target.charging ? 1 : 0;
     current.charger = lerp(current.charger, wantCharger, smooth);
+
+    // Paint the live face: animation procedural frame or normal expression.
+    const faceUrl = animFace ? animFace.url : target.faceUrl;
+    const faceKey = animFace ? animFace.key : target.faceUrl;
+    const faceEntry = getFaceImage(faceUrl);
+    if (faceEntry) paintFace(faceEntry, faceKey);
 
     const headNorm = clamp01((current.headDeg + 25) / 69.5);
     const speakBob = target.speaking && !still ? Math.sin(idlePhase * 5.2) * 0.012 : 0;
     headGroup.rotation.x = -(headNorm - 0.5) * 0.38 + speakBob;
     headGroup.rotation.y = target.speaking && !still ? Math.sin(idlePhase * 2.1) * 0.025 : 0;
-
     liftGroup.rotation.x = 0.28 - current.lift * 0.80;
 
+    const sceneX = -current.posY * WORLD_SCALE;
+    const sceneZ = current.posX * WORLD_SCALE;
     const rootBaseY = -0.05 + current.charger * 0.07;
     const pickupLift = target.pickedUp ? 0.30 + (still ? 0 : Math.sin(idlePhase * 3.1) * 0.025) : 0;
     const moveBob = target.moving && !still ? Math.abs(Math.sin(idlePhase * 12)) * 0.012 : 0;
     const cliffWobble = target.cliff && !still ? Math.sin(idlePhase * 15) * 0.035 : 0;
     const speakTilt = target.speaking && !still ? Math.sin(idlePhase * 2.4) * 0.018 : 0;
-    root.position.set(0, rootBaseY + pickupLift + moveBob, 0);
+    const speedNorm = Math.min(1, Math.abs(animSpeed) / 200);
+    const animRock = animSpeed && !still ? Math.sin(idlePhase * 22) * 0.012 * speedNorm : 0;
+    const animPitch = animSpeed && !still ? Math.cos(idlePhase * 18) * 0.016 * speedNorm : 0;
+    root.position.set(sceneX, rootBaseY + pickupLift + moveBob, sceneZ);
     root.rotation.y = THREE.MathUtils.degToRad(-current.angleDeg);
-    root.rotation.z = (target.pickedUp ? (still ? 0.06 : Math.sin(idlePhase * 2.3) * 0.08) : 0) + cliffWobble;
-    root.rotation.x = speakTilt;
+    root.rotation.z =
+      (target.pickedUp ? (still ? 0.06 : Math.sin(idlePhase * 2.3) * 0.08) : 0) + cliffWobble + animRock;
+    root.rotation.x = speakTilt + animPitch;
 
-    // Charger slides/fades away when Cozmo leaves the dock.
+    // Keep the camera following the robot horizontally while preserving the
+    // user's orbit offset; the arena grid slides underneath (visible motion).
+    const wantedX = sceneX;
+    const wantedZ = sceneZ + VIEW_TARGET_Z;
+    const dx = wantedX - controls.target.x;
+    const dz = wantedZ - controls.target.z;
+    controls.target.x = wantedX;
+    controls.target.z = wantedZ;
+    camera.position.x += dx;
+    camera.position.z += dz;
+    rimRing.position.set(sceneX, 0.012, sceneZ);
+
+    // Charger hides when Cozmo leaves the dock (it stays at world origin).
     chargerGroup.visible = current.charger > 0.02;
     const cs = Math.max(0.001, current.charger);
     chargerGroup.scale.set(1, cs, 1);
@@ -326,8 +522,9 @@ function initTwin3D() {
         : 0.0;
     }
 
-    // Backpack RGB strips follow the real twin light color.
-    const [lr, lg, lb] = target.lights;
+    // Backpack RGB strips: animation keyframes override, else real twin color.
+    const lightSrc = animLights !== null ? animLights : target.lights;
+    const [lr, lg, lb] = lightSrc;
     const rgbCss = `rgb(${lr}, ${lg}, ${lb})`;
     if (backpackMat) {
       backpackMat.emissive.set(rgbCss);
@@ -343,10 +540,10 @@ function initTwin3D() {
     }
     rimRing.material.opacity = target.speaking
       ? 0.5 + (still ? 0 : Math.sin(idlePhase * 4) * 0.18)
-      : 0.34;
+      : 0.42;
     rimRing.material.color.set(target.cliff ? 0xff7b72 : 0x4da3ff);
 
-    // Cube: on the floor next to Cozmo, or carried on the lift fork.
+    // Cube: on the floor next to the dock, or carried on the lift fork.
     current.cube = lerp(current.cube, target.cube ? 1 : 0, smooth);
     cubeGroup.scale.setScalar(Math.max(0.001, current.cube));
     if (target.cube && cubeSlot) {

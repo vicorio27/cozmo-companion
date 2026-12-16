@@ -1269,6 +1269,20 @@ class Hub:
         self._run_coro(self._handle_robot_event(name, value))
 
     async def _handle_robot_event(self, name: str, value: object) -> None:
+        if name == "sim_anim":
+            if isinstance(value, dict):
+                await self.broadcast({
+                    "type": "sim_anim",
+                    "name": value.get("name", ""),
+                    "clip": value.get("clip"),
+                })
+            return
+        if name == "sim_anim_end":
+            await self.broadcast({
+                "type": "sim_anim_end",
+                "name": value.get("name", "") if isinstance(value, dict) else "",
+            })
+            return
         # During the social scan, charger/cliff/orientation events are caused
         # by the scan itself (turning on the dock). Do not let them change the
         # mood or queue speech; only the cliff stop is kept for safety.
@@ -6022,6 +6036,44 @@ class Hub:
                 self._current_person_id = None
                 self._not_human_until = 0.0
 
+    async def _sim_loop(self) -> None:
+        """Push live twin telemetry at ~20 Hz while moving/animating/speaking."""
+        last_sig = ""
+        while True:
+            try:
+                await asyncio.sleep(0.05)
+                if (
+                    not self.clients
+                    or not hasattr(self.robot, "sim_command")
+                    or not self.robot.connected
+                ):
+                    last_sig = ""
+                    continue
+                state = self.robot.sim_ui_state()
+                if not state:
+                    continue
+                payload = {
+                    "type": "sim_state",
+                    "telemetry": state,
+                    "lights": state.get("lights"),
+                    "face": state.get("face"),
+                    "face_shown": self._effective_face(),
+                    "face_text": state.get("face_text", ""),
+                    "cube_seen": bool(state.get("cube_seen")),
+                    "speaking": bool(
+                        self.robot.is_speaking or self._pending_speech > 0
+                    ),
+                }
+                sig = json.dumps(payload, sort_keys=True)
+                busy = bool(state.get("busy") or self._pending_speech > 0)
+                if busy or sig != last_sig:
+                    await self.broadcast(payload)
+                    last_sig = sig
+            except asyncio.CancelledError:
+                break
+            except Exception:  # noqa: BLE001
+                log.exception("sim loop error")
+
     async def _status_loop(self) -> None:
         while True:
             try:
@@ -6282,6 +6334,7 @@ def create_app(config: Config) -> FastAPI:
         hub._tasks = [
             asyncio.create_task(hub._camera_loop()),
             asyncio.create_task(hub._status_loop()),
+            asyncio.create_task(hub._sim_loop()),
         ]
         log.info("Cozmo Companion %s ready (STT=%s, LLM=%s)",
                  __version__, hub._stt_available, hub._llm_ok)

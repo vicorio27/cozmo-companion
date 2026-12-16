@@ -123,13 +123,27 @@ class SimRobot:
 
         self._connected = False
         self._camera_enabled = False
+        # Use the real pycozmo animation bundle (993 clips) when installed;
+        # fall back to the small built-in list when assets are missing.
+        try:
+            from .sim_animations import available_animations
+
+            all_anims = list(available_animations())
+        except Exception:  # noqa: BLE001
+            all_anims = list(SIM_ANIMATIONS)
+        self._all_anim_names: List[str] = all_anims or list(SIM_ANIMATIONS)
         self._anims_loaded = True
-        self._anim_names: List[str] = list(SIM_ANIMATIONS)
+        self._anim_names: List[str] = list(self._all_anim_names)
         self._anim_error = ""
         self._heartbeat_count = 0
         self._last_heartbeat_ts = 0.0
         self._stop = threading.Event()
         self._moving = False
+        self._anim_cancel = threading.Event()
+        self._anim_active = False
+        self._anim_name = ""
+        self._anim_started_at = 0.0
+        self._anim_ends_at = 0.0
 
         # Physical state.
         self._x = 0.0
@@ -187,7 +201,7 @@ class SimRobot:
         with self._lock:
             self._connected = True
             self._anims_loaded = True
-            self._anim_names = list(SIM_ANIMATIONS)
+            self._anim_names = list(self._all_anim_names)
             self._anim_error = ""
             self._last_heartbeat_ts = time.time()
             self._heartbeat_count += 1
@@ -246,6 +260,7 @@ class SimRobot:
 
     def _disconnect_blocking(self) -> None:
         self._set_camera_locked(False)
+        self._anim_cancel.set()
         with self._lock:
             self._connected = False
             self._moving = False
@@ -253,6 +268,8 @@ class SimRobot:
             self._anims_loaded = False
             self._last_heartbeat_ts = 0.0
             self._speaking_until = 0.0
+            self._anim_active = False
+            self._anim_name = ""
 
     def shutdown(self) -> None:
         if self._stop.is_set():
@@ -584,6 +601,25 @@ class SimRobot:
                 "orientation": self._orientation,
             }
 
+    def sim_ui_state(self) -> dict:
+        """Extended live telemetry pushed at ~20 Hz to the web twin viewer."""
+        state = self.telemetry()
+        if not state:
+            return {}
+        with self._lock:
+            state["lights"] = [int(c) for c in self._lights]
+            state["face"] = self._face_expression
+            state["face_text"] = self._face_text
+            state["cube_seen"] = bool(self._cube_present)
+            state["anim"] = self._anim_name if self._anim_active else ""
+            state["anim_active"] = bool(self._anim_active)
+            state["busy"] = bool(
+                self._moving
+                or self._anim_active
+                or time.time() < self._speaking_until
+            )
+        return state
+
     def drive(self, left: float, right: float, duration: float = 0.3) -> None:
         """Simulate differential-drive motion for ``duration`` seconds."""
         if not self.connected:
@@ -637,6 +673,7 @@ class SimRobot:
             self._frame_id += 1
 
     def stop(self) -> None:
+        self._anim_cancel.set()
         with self._lock:
             self._moving = False
             self._frame_id += 1
@@ -739,6 +776,7 @@ class SimRobot:
     # ------------------------------------------------------------------
 
     def stop_speaking(self) -> None:
+        self._anim_cancel.set()
         with self._lock:
             self._speech_gen += 1
             self._speaking_until = 0.0
@@ -884,14 +922,138 @@ class SimRobot:
                     self._speech_cancel.clear()
         return spoken
 
+    @staticmethod
+    def _sample_anim_track(track: List[dict], t_ms: float, initial: float) -> float:
+        prev = float(initial)
+        if not track:
+            return prev
+        for kf in track:
+            kt = float(kf.get("t", 0))
+            if t_ms < kt:
+                break
+            kd = float(kf.get("d", 0))
+            target = float(kf.get("v", prev))
+            if kd <= 0 or t_ms >= kt + kd:
+                prev = target
+                continue
+            frac = max(0.0, min(1.0, (t_ms - kt) / kd))
+            return prev + (target - prev) * frac
+        return prev
+
+    @staticmethod
+    def _sample_anim_lights(lights: List[dict], t_ms: float):
+        if not lights:
+            return None
+        for kf in lights:
+            kt = float(kf.get("t", 0))
+            kd = float(kf.get("d", 0))
+            if kt <= t_ms < kt + kd:
+                rgb = kf.get("rgb") or [0, 0, 0]
+                return tuple(int(max(0, min(255, c))) for c in rgb[:3])
+        return (0, 0, 0)
+
+    def _apply_anim_body(self, body: List[dict], prev_ms: float, now_ms: float) -> bool:
+        """Integrate overlapping body-motion keyframes into the twin pose."""
+        moved = False
+        for kf in body:
+            kt = float(kf.get("t", 0))
+            kd = float(kf.get("d", 0))
+            start = max(prev_ms, kt)
+            end = min(now_ms, kt + kd)
+            if end <= start:
+                continue
+            dt = (end - start) / 1000.0
+            speed = float(kf.get("speed", 0) or 0)
+            radius = kf.get("r", "STRAIGHT")
+            with self._lock:
+                if self._on_charger or self._picked_up or self._falling or self._cliff:
+                    continue
+                ang = math.radians(self._angle)
+                if radius == "STRAIGHT":
+                    v = self._clamp(speed * 0.1, -200.0, 200.0)  # mm/s (clip tenths)
+                    self._x += v * math.cos(ang) * dt
+                    self._y += v * math.sin(ang) * dt
+                    moved = True
+                elif radius == "TURN_IN_PLACE":
+                    omega = self._clamp(speed * 0.5, -240.0, 240.0)  # deg/s
+                    self._angle = wrap_degrees(self._angle + omega * dt)
+                    moved = True
+                else:
+                    v = self._clamp(speed * 0.1, -200.0, 200.0)
+                    r_mm = float(radius) if radius not in (None, "") else 0.0
+                    omega = 0.0
+                    if abs(r_mm) > 1e-3:
+                        omega = self._clamp(math.degrees(v / r_mm), -240.0, 240.0)
+                    self._x += v * math.cos(ang) * dt
+                    self._y += v * math.sin(ang) * dt
+                    self._angle = wrap_degrees(self._angle + omega * dt)
+                    moved = True
+        if moved:
+            with self._lock:
+                self._moving = True
+                self._frame_id += 1
+        return moved
+
     def play_anim(self, name: str) -> bool:
+        """Play a real pycozmo clip: head, lift, body motion, lights + OLED face."""
         if not self.connected:
             return False
-        if name and name not in self._anim_names:
-            return True  # tolerate unknown/full pycozmo names in simulation
-        time.sleep(0.12)
+        name = str(name or "").strip()
+        from .sim_animations import get_clip, public_clip
+
+        clip = get_clip(name)
+        if clip is None:
+            return False
+        duration_ms = max(33, int(clip.get("duration_ms", 400)))
+        head_track = clip.get("head") or []
+        lift_track = clip.get("lift") or []
+        body_track = clip.get("body") or []
+        lights_track = clip.get("lights") or []
         with self._lock:
+            self._anim_cancel.clear()
+            self._anim_active = True
+            self._anim_name = name
+            self._anim_started_at = time.time()
+            self._anim_ends_at = self._anim_started_at + duration_ms / 1000.0
+            start_head = self._head_deg_locked()
+            start_lift = self._lift
+            start_lights = tuple(self._lights)
+            start_frame = self._frame_id
             self._frame_id += 1
+        self._emit("sim_anim", {"name": name, "clip": public_clip(clip)})
+        prev_ms = 0.0
+        t0 = time.monotonic()
+        try:
+            while not self._anim_cancel.is_set():
+                elapsed = (time.monotonic() - t0) * 1000.0
+                done = elapsed >= duration_ms
+                t_ms = min(elapsed, float(duration_ms))
+                if head_track or lift_track or lights_track or body_track:
+                    head_val = self._sample_anim_track(head_track, t_ms, start_head) if head_track else None
+                    lift_val = self._sample_anim_track(lift_track, t_ms, start_lift) if lift_track else None
+                    rgb = self._sample_anim_lights(lights_track, t_ms) if lights_track else None
+                    with self._lock:
+                        if head_val is not None:
+                            self._head = self._clamp((head_val + 25.0) / 69.5, 0.0, 1.0)
+                        if lift_val is not None:
+                            self._lift = self._clamp(lift_val, 0.0, 1.0)
+                        if rgb is not None:
+                            self._lights = rgb
+                        self._frame_id += 1
+                if body_track and t_ms > prev_ms:
+                    self._apply_anim_body(body_track, prev_ms, t_ms)
+                prev_ms = t_ms
+                if done:
+                    break
+                self._anim_cancel.wait(0.033)
+        finally:
+            with self._lock:
+                self._lights = start_lights
+                self._anim_active = False
+                self._anim_name = ""
+                self._moving = False
+                self._frame_id = max(self._frame_id, start_frame + 1)
+            self._emit("sim_anim_end", {"name": name})
         return True
 
     def set_lights(self, rgb: Tuple[int, int, int]) -> None:

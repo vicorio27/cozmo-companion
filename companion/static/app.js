@@ -658,8 +658,66 @@ function handleMessage(msg) {
     case "voices": onVoices(msg); break;
     case "models": onModels(msg); break;
     case "pet_activity": renderPetActivity(msg.entries); break;
+    case "sim_state": onSimState(msg); break;
+    case "sim_anim": onSimAnim(msg); break;
+    case "sim_anim_end": onSimAnimEnd(msg); break;
     case "pong": break;
   }
+}
+
+/* ---------------- Live twin state & animations (~20 Hz) ---------------- */
+function onSimState(msg) {
+  if (!msg || !msg.telemetry) return;
+  const tel = msg.telemetry;
+  state = { ...state, telemetry: tel };
+  if (Array.isArray(msg.lights)) state.sim_lights = msg.lights;
+  if (msg.face !== undefined) state.face = msg.face;
+  if (msg.face_shown !== undefined) state.face_shown = msg.face_shown;
+  if (msg.face_text !== undefined) state.face_text = msg.face_text;
+  if (msg.speaking !== undefined) {
+    state.speaking = !!msg.speaking;
+    if (state.speaking) voiceLocalSpeakingUntil = 0;
+  }
+  if (msg.cube_seen !== undefined) {
+    state.cube = { ...(state.cube || {}), seen: !!msg.cube_seen };
+  }
+  renderTelemetry(tel);
+  if (state.face_expressions) renderSimFace(state);
+  updateVoiceOverlay();
+  const stopSpeakBtn = $("btn-stop-speaking");
+  if (stopSpeakBtn) stopSpeakBtn.style.display = state.speaking ? "" : "none";
+  const simStatus = $("sim-status");
+  if (simStatus && state.sim_mode) {
+    const parts = [];
+    const pose = tel.pose || {};
+    if (pose.x !== undefined) {
+      parts.push(`📍 ${Math.round(pose.x)}, ${Math.round(pose.y)} · ${Math.round(pose.angle_deg)}°`);
+    }
+    parts.push(tel.on_charger ? `🔌 ${t("sim_charger")}` : `🧲 ${t("sim_floor")}`);
+    parts.push(state.cube && state.cube.seen ? `🧱 ${t("sim_cube_yes")}` : `🚫 ${t("sim_cube_no")}`);
+    if (state.battery_pct != null) parts.push(`🔋 ${state.battery_pct}%`);
+    if (tel.picked_up) parts.push("⬆️ picked");
+    if (tel.cliff) parts.push("⚠️ cliff");
+    parts.push(state.sim_audio ? `🔊 ${t("sim_audio_on")}` : `🔇 ${t("sim_audio_off")}`);
+    simStatus.textContent = parts.join(" · ");
+  }
+}
+
+function onSimAnim(msg) {
+  if (!msg || !msg.clip) return;
+  window.__cozmoTwinPendingAnim = msg.clip;
+  const el = $("sim-anim-label");
+  if (el) el.textContent = `🎬 ${msg.name || msg.clip.name || ""}`;
+  const api = window.CozmoTwin3D;
+  if (api && typeof api.playAnimation === "function") api.playAnimation(msg.clip);
+}
+
+function onSimAnimEnd(msg) {
+  window.__cozmoTwinPendingAnim = null;
+  const el = $("sim-anim-label");
+  if (el) el.textContent = "";
+  const api = window.CozmoTwin3D;
+  if (api && typeof api.stopAnimation === "function") api.stopAnimation(msg && msg.name);
 }
 
 /* ---------------- Status ---------------- */
@@ -2199,10 +2257,13 @@ function renderSimAvatar(s, faceUrl, faceLabel) {
       ? `📍 ${Math.round(pose.x)}, ${Math.round(pose.y)} · ${Math.round(pose.angle_deg)}°`
       : "";
   }
+  const pose = tel.pose || {};
   const payload = {
     lift,
     headDeg,
-    angleDeg: (tel.pose && Number.isFinite(Number(tel.pose.angle_deg))) ? Number(tel.pose.angle_deg) : 0,
+    angleDeg: Number.isFinite(Number(pose.angle_deg)) ? Number(pose.angle_deg) : 0,
+    posX: Number.isFinite(Number(pose.x)) ? Number(pose.x) : 0,
+    posY: Number.isFinite(Number(pose.y)) ? Number(pose.y) : 0,
     lights: rgb,
     cube: !!(s.cube && s.cube.seen),
     carrying: !!tel.carrying_block,

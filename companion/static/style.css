@@ -773,6 +773,8 @@ body.voice-mode-open, body.bj-open { overflow: hidden; }
   color: var(--text); font-size: 0.78rem; font-variant-numeric: tabular-nums;
 }
 .sim-avatar-pose:empty { display: none; }
+.sim-anim-label { margin-top: 4px; font-size: 0.78rem; color: var(--accent2); font-weight: 600; }
+.sim-anim-label:empty { display: none; }
 .sim-face-title {
   font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.08em;
   color: var(--text-dim);

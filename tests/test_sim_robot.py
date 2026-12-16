@@ -1,5 +1,6 @@
 """Software twin (SimRobot) tests: hardware model + app in --sim mode."""
 import asyncio
+import json
 import os
 import sys
 import tempfile
@@ -268,6 +269,82 @@ class TestSimRobotAudio(unittest.TestCase):
                     self.assertFalse(robot.is_speaking)
                 finally:
                     robot.shutdown()
+
+
+class TestSimAnimations(unittest.TestCase):
+    def test_clip_sampling(self):
+        from companion.sim_animations import sample_face_index, sample_lights, sample_track
+
+        track = [{"t": 0, "d": 100, "v": 10.0}, {"t": 100, "d": 100, "v": 20.0}]
+        self.assertAlmostEqual(sample_track(track, 50, 0.0), 5.0, places=2)
+        self.assertAlmostEqual(sample_track(track, 150, 0.0), 15.0, places=2)
+        self.assertAlmostEqual(sample_track(track, 500, 0.0), 20.0, places=2)
+        lights = [{"t": 0, "d": 100, "rgb": [255, 0, 0]}, {"t": 100, "d": 50, "rgb": [0, 0, 0]}]
+        self.assertEqual(sample_lights(lights, 50), [255, 0, 0])
+        self.assertEqual(sample_lights(lights, 120), [0, 0, 0])
+        faces = [{"t": 0, "f": 0}, {"t": 100, "f": 2}]
+        self.assertEqual(sample_face_index(faces, 50), 0)
+        self.assertEqual(sample_face_index(faces, 150), 2)
+
+    def test_real_animation_library_parses(self):
+        from companion import sim_animations as sa
+
+        if not sa.has_animations():
+            self.skipTest("pycozmo animation assets are not installed")
+        names = sa.available_animations()
+        self.assertGreater(len(names), 100)
+        self.assertIn("anim_pounce_success_01", names)
+        clip = sa.get_clip("anim_pounce_success_01")
+        self.assertEqual(clip["source"], "pycozmo")
+        self.assertGreater(clip["duration_ms"], 1000)
+        self.assertTrue(clip["head"])
+        self.assertTrue(clip["lift"])
+        self.assertTrue(clip["body"])
+        self.assertTrue(clip["face_tracks"])
+        self.assertTrue(clip["face_frames"])
+        pub = sa.public_clip(clip)
+        json.dumps(pub)
+        self.assertTrue(pub["face_frames"][0].startswith("data:image/png;base64,"))
+        self.assertIsNone(sa.get_clip("definitely_not_a_cozmo_animation"))
+
+    def test_play_anim_updates_twin_pose_head_lift_and_emits_clip(self):
+        clip = {
+            "name": "anim_test_clip",
+            "duration_ms": 220,
+            "source": "test",
+            "head": [{"t": 0, "d": 100, "v": 40.0}],
+            "lift": [{"t": 0, "d": 100, "v": 1.0}],
+            "body": [{"t": 0, "d": 150, "speed": 100, "r": "STRAIGHT"}],
+            "lights": [{"t": 0, "d": 150, "rgb": [255, 0, 0]}],
+            "face_tracks": [],
+            "face_frames": [],
+            "audio_events": [],
+        }
+        events = []
+        with mock.patch("companion.sim_animations.get_clip", return_value=clip):
+            robot = SimRobot()
+            robot.on_event = lambda name, value: events.append((name, value))
+            try:
+                robot.sim_command({"cmd": "take_off_charger"})
+                events.clear()
+                started = time.monotonic()
+                self.assertTrue(robot.play_anim("anim_test_clip"))
+                self.assertGreaterEqual(time.monotonic() - started, 0.18)
+                names = [e[0] for e in events]
+                self.assertIn("sim_anim", names)
+                self.assertIn("sim_anim_end", names)
+                anim_payload = next(v for n, v in events if n == "sim_anim")
+                self.assertEqual(anim_payload["name"], "anim_test_clip")
+                self.assertEqual(anim_payload["clip"]["head"][0]["v"], 40.0)
+                tel = robot.telemetry()
+                self.assertAlmostEqual(tel["head_deg"], 40.0, delta=1.0)
+                self.assertGreaterEqual(tel["lift"], 0.99)
+                self.assertGreater(tel["pose"]["x"], 0.5)
+                self.assertFalse(robot._anim_active)
+                # Animation lights are restored after the clip ends.
+                self.assertEqual(robot.lights_rgb, (0, 255, 0))
+            finally:
+                robot.shutdown()
 
 
 class TestServerSimMode(unittest.TestCase):
