@@ -7,9 +7,11 @@ recent exchanges are injected into the LLM system prompt as context.
 from __future__ import annotations
 
 import logging
+import re
 import sqlite3
 import threading
 import time
+import unicodedata
 from pathlib import Path
 from typing import List, Optional, Union
 
@@ -168,6 +170,79 @@ class Memory:
             {"ts": r[0], "kind": r[1], "text": r[2], "lang": r[3], "emotion": r[4], "person_id": r[5]}
             for r in reversed(rows)
         ]
+
+    @staticmethod
+    def _fold(text: str) -> str:
+        raw = unicodedata.normalize("NFKD", (text or "").lower())
+        raw = "".join(ch for ch in raw if not unicodedata.combining(ch))
+        return re.sub(r"\s+", " ", raw).strip()
+
+    @classmethod
+    def _search_tokens(cls, text: str) -> List[str]:
+        stop = {
+            "que", "con", "por", "para", "como", "una", "uno", "unos", "unas",
+            "los", "las", "del", "esta", "este", "eso", "esa", "pero", "mas",
+            "muy", "sin", "sobre", "entre", "cuando", "donde", "porque", "hola",
+            "the", "and", "you", "your", "that", "this", "with", "for", "have",
+            "what", "about", "remember", "know", "you", "are", "was", "were",
+            "from", "they", "them", "there", "here", "just", "like", "into",
+        }
+        words = re.findall(r"[a-z0-9]+", cls._fold(text))
+        return [w for w in words if len(w) >= 3 and w not in stop]
+
+    def search(
+        self,
+        query: str,
+        limit: int = 5,
+        person_id: Optional[str] = None,
+    ) -> List[dict]:
+        """Lightweight lexical RAG: past exchanges relevant to ``query``.
+
+        Ranks stored user/cozmo/event memories by keyword overlap + a small
+        recency bonus. Cheap enough to run on every chat turn without a GPU
+        or an embedding model.
+        """
+        tokens = self._search_tokens(query)
+        if not tokens:
+            return []
+        q_fold = self._fold(query)
+        try:
+            with self._lock:
+                if person_id:
+                    rows = self._conn.execute(
+                        "SELECT ts, kind, text, person_id FROM interactions "
+                        "WHERE kind IN (?, ?, ?) AND (person_id = ? OR person_id IS NULL) "
+                        "ORDER BY ts DESC LIMIT 400",
+                        (KIND_USER, KIND_COZMO, KIND_EVENT, person_id),
+                    ).fetchall()
+                else:
+                    rows = self._conn.execute(
+                        "SELECT ts, kind, text, person_id FROM interactions "
+                        "WHERE kind IN (?, ?, ?) ORDER BY ts DESC LIMIT 400",
+                        (KIND_USER, KIND_COZMO, KIND_EVENT),
+                    ).fetchall()
+        except sqlite3.Error as e:
+            log.warning("Could not search memories: %s", e)
+            return []
+        now = time.time()
+        ranked = []
+        weights = {KIND_USER: 1.0, KIND_COZMO: 0.55, KIND_EVENT: 0.4}
+        for ts, kind, text, pid in rows:
+            folded = self._fold(text)
+            if not folded or folded == q_fold:
+                continue
+            words = set(self._search_tokens(text))
+            hits = sum(1 for t in tokens if t in words)
+            if not hits:
+                continue
+            recency = max(0.0, 1.0 - (now - float(ts or 0.0)) / (90 * 86400)) * 0.2
+            score = hits * weights.get(kind, 0.5) + recency
+            ranked.append({
+                "ts": ts, "kind": kind, "text": text, "person_id": pid,
+                "score": round(score, 3),
+            })
+        ranked.sort(key=lambda r: r["score"], reverse=True)
+        return ranked[:limit]
 
     def conversation_context(self, turns: int = 6) -> str:
         """Format the last user/cozmo exchanges for the LLM system prompt."""

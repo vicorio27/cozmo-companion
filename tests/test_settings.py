@@ -192,6 +192,63 @@ class TestHubPersistedSetup(unittest.TestCase):
                 hub.memory.close()
                 hub.pet.stop()
 
+    def test_faces_live_persists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            hub = create_app(self._config(root)).state.hub
+            try:
+                hub._faces_available = True
+                hub._toggle_faces(True)
+                self.assertTrue(hub.faces_enabled)
+                self.assertTrue(settings_mod.load_settings(root / "data")["faces_live"])
+                hub._toggle_faces(False)
+                self.assertFalse(settings_mod.load_settings(root / "data")["faces_live"])
+            finally:
+                hub.memory.close()
+                hub.pet.stop()
+
+    def test_apply_default_profile(self):
+        import asyncio
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            hub = create_app(self._config(root)).state.hub
+            try:
+                hub._faces_available = True
+                hub.llm.installed_models = mock.MagicMock(
+                    return_value=["phi3:latest", "lfm2-1.2b:latest"]
+                )
+                hub.llm.set_personality("default")
+                hub.settings["personality"] = "default"
+                hub.settings["pet_enabled"] = False
+
+                async def run():
+                    hub.loop = asyncio.get_running_loop()
+                    return await hub._apply_default_profile("default")
+
+                self.assertTrue(asyncio.run(run()))
+                stored = settings_mod.load_settings(root / "data")
+                self.assertTrue(hub.pet.running)
+                self.assertEqual(hub.llm.personality, "unleashed")
+                self.assertEqual(hub.llm.model, "lfm2-1.2b:latest")
+                self.assertEqual(stored["llm_model"], "lfm2-1.2b:latest")
+                self.assertEqual(stored["personality"], "unleashed")
+                self.assertEqual(stored["conv_mode"], "button")
+                self.assertTrue(stored["pet_enabled"])
+                self.assertTrue(stored["pet_voice"])
+                self.assertTrue(stored["pet_routines"])
+                self.assertTrue(stored["pet_memory"])
+                self.assertTrue(stored["search_enabled"])
+                self.assertTrue(stored["cubes_enabled"])
+                self.assertTrue(hub.pet.narrate)
+                self.assertTrue(hub.pet.playful)
+                self.assertTrue(hub.pet.play_cubes)
+                # Unknown profile name is rejected.
+                self.assertFalse(asyncio.run(hub._apply_default_profile("nope")))
+            finally:
+                hub.pet.stop()
+                hub.memory.close()
+
     def test_language_switch_persists(self):
         import asyncio
         with tempfile.TemporaryDirectory() as tmp:

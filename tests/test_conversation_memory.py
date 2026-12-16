@@ -95,6 +95,28 @@ class TestConversationMemoryHub(unittest.TestCase):
                 hub.memory.close()
                 hub.pet.stop()
 
+    def test_lexical_memory_search_and_rag_context(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            hub = create_app(self._config(root)).state.hub
+            try:
+                hub.memory.add("user", "Mi perro se llama Toby y le encanta el parque", person_id="f1")
+                hub.memory.add("user", "Hoy he comido pasta", person_id="f1")
+                hub.memory.add("cozmo", "Qué buen perro, Toby", person_id="f1")
+                hits = hub.memory.search("¿te acuerdas de mi perro?", person_id="f1")
+                self.assertTrue(hits)
+                self.assertTrue(any("Toby" in h["text"] for h in hits))
+                self.assertFalse(any("pasta" in h["text"] for h in hits))
+                # Unknown words return nothing gracefully.
+                self.assertEqual(hub.memory.search("xyzzy"), [])
+                hub.memory.remember_place("person", "Alejo", direction="left")
+                ctx = hub._memory_knowledge_context("f1", query="¿te acuerdas de mi perro?")
+                self.assertIn("Relevant past memories retrieved", ctx)
+                self.assertIn("Toby", ctx)
+            finally:
+                hub.memory.close()
+                hub.pet.stop()
+
     def test_knowledge_context_and_chat_passes_it_to_llm(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

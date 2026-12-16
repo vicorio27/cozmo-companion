@@ -53,7 +53,7 @@ from .perception import FaceDetector, ObjectDetector, faces_available, objects_a
 from .pet_mode import OBJECT_NAMES, SEARCH_LINES, PetMode, object_query
 from .recorder import VideoRecorder
 from .robot import AUTO_RETURN_VOLTAGE, HEARTBEAT_TIMEOUT_SECS, Robot, dock_staging_pose, same_pose_origin, should_auto_return
-from .settings import load_settings, save_settings
+from .settings import DEFAULT_PROFILE, load_settings, save_settings
 from .social import bollos_setup, parse_spoken_number, pick_angry, pick_greeting, pick_joke, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock, pick_song, random_bollos_target
 from .stt import VoskListener, stt_available
 from .tts import list_voices, preset_list, tts_available
@@ -633,7 +633,9 @@ class Hub:
             except RuntimeError as e:
                 log.warning("Face detector disabled: %s", e)
                 self._faces_available = False
-        self.faces_enabled = False
+        self.faces_enabled = (
+            bool(self.settings.get("faces_live", False)) and self._faces_available
+        )
         self._face_present = False
         self._last_recognized: Optional[dict] = None
         self._last_faces_info: Dict[str, object] = {"faces": 0, "ts": 0.0}
@@ -978,12 +980,15 @@ class Hub:
         """Apply mode options chosen in the setup wizard and persist them."""
         allowed = {
             "pet_narrate", "pet_playful", "pet_cubes", "pet_voice",
-            "pet_routines", "pet_memory", "search_enabled", "cubes_enabled",
+            "pet_routines", "pet_memory", "faces_live",
+            "search_enabled", "cubes_enabled",
         }
         clean = {k: updates.get(k) for k in allowed if k in updates}
         if not clean:
             return
         self._save_settings(**clean)
+        if "faces_live" in clean:
+            self.faces_enabled = bool(clean.get("faces_live")) and self._faces_available
         self.pet.narrate = bool(self.settings.get("pet_narrate", True))
         self.pet.playful = bool(self.settings.get("pet_playful", True))
         self.pet.play_cubes = (
@@ -1432,7 +1437,7 @@ class Hub:
             )
         return " ".join(parts)
 
-    def _memory_knowledge_context(self, person_id: Optional[str]) -> str:
+    def _memory_knowledge_context(self, person_id: Optional[str], query: str = "") -> str:
         """Build the 'what Cozmo knows' block injected into the LLM prompt."""
         lines = ["Current local time: " + time.strftime("%Y-%m-%d %H:%M")]
         person = None
@@ -1482,6 +1487,23 @@ class Hub:
             recent = []
         if recent:
             lines.append("Recent things the user said: " + " | ".join(recent[-5:]))
+        if query:
+            try:
+                hits = self.memory.search(query, limit=5, person_id=person_id)
+            except Exception:  # noqa: BLE001
+                hits = []
+            hits = [
+                h for h in hits
+                if _normalize(h.get("text") or "") != _normalize(query)
+            ]
+            if hits:
+                lines.append(
+                    "Relevant past memories retrieved for this message: "
+                    + " | ".join(
+                        f"[{h.get('kind')}] {self._shorten(h.get('text') or '', 120)}"
+                        for h in hits
+                    )
+                )
         try:
             places = self.memory.places(limit=8)
         except Exception:  # noqa: BLE001
@@ -1715,7 +1737,7 @@ class Hub:
             return
         loop = asyncio.get_running_loop()
         await self.log_to_ui("🤔 Pensando...", "info")
-        knowledge = self._memory_knowledge_context(person_id)
+        knowledge = self._memory_knowledge_context(person_id, query=text)
         llm_started = time.perf_counter()
         try:
             tag_emotion, reply = await loop.run_in_executor(
@@ -3850,6 +3872,8 @@ class Hub:
             if isinstance(updates, dict):
                 self._update_settings(updates)
                 await self.broadcast(self.status())
+        elif action == "apply_profile":
+            await self._apply_default_profile(str(msg.get("name", "default")))
         elif action == "lang":
             lang = str(msg.get("lang", ""))
             if lang in LOG_STRINGS:
@@ -4264,6 +4288,7 @@ class Hub:
             self.broadcast_ts({"type": "error", "message": "opencv-contrib-python-headless no instalado (pip install -r requirements.txt)"})
             return
         self.faces_enabled = enabled
+        self._save_settings(faces_live=bool(enabled))
         if not enabled:
             self._face_present = False
             self._face_absent_checks = 0
@@ -4315,6 +4340,73 @@ class Hub:
             self.broadcast_ts({"type": "log", "level": "info", "message": self.t("pet_off")})
         self._save_settings(pet_enabled=bool(enabled))
         self.broadcast_ts(self.status())
+
+    async def _apply_default_profile(self, name: str = "default") -> bool:
+        """Apply the built-in recommended profile (skip-wizard default).
+
+        Enables every feature with sensible defaults: pet mode running with
+        all sub-options, acid personality, recommended local model if
+        installed, conversation by button, cubes/search enabled.
+        """
+        if name not in ("default", "recomendado", "recommended"):
+            return False
+        loop = asyncio.get_running_loop()
+        model = self.llm.model
+        try:
+            models = await loop.run_in_executor(None, self.llm.installed_models)
+            for pref in ("lfm2-1.2b", "phi3"):
+                match = next(
+                    (
+                        m for m in models
+                        if isinstance(m, str)
+                        and (m == pref or m.startswith(pref))
+                    ),
+                    None,
+                )
+                if match:
+                    model = match
+                    break
+        except Exception:  # noqa: BLE001
+            pass
+        profile = dict(DEFAULT_PROFILE)
+        # Release pet (and its auto wake listener) before re-applying modes.
+        if self.pet.running:
+            self._toggle_pet(False)
+        if self.conv_mode != "button":
+            self._set_conv_mode("button")
+        if self.wake_mode:
+            self._toggle_wake(False, persist=False)
+        personality = str(profile.get("personality") or "unleashed")
+        self.llm.set_personality(personality)
+        self.llm.set_model(model)
+        self._narrate = bool(profile.get("narrate", True))
+        self.conv_pause = float(profile.get("conv_pause", 1.5))
+        self.faces_enabled = (
+            bool(profile.get("faces_live", False)) and self._faces_available
+        )
+        self.pet.savage = self.llm.personality == "unleashed"
+        self.pet.narrate = bool(profile.get("pet_narrate", True))
+        self.pet.playful = bool(profile.get("pet_playful", True))
+        self.pet.play_cubes = (
+            bool(profile.get("pet_cubes", True))
+            and bool(profile.get("cubes_enabled", True))
+        )
+        self.pet.routines = bool(profile.get("pet_routines", True))
+        self.pet.use_memory = bool(profile.get("pet_memory", True))
+        updates = dict(profile)
+        updates["conv_mode"] = "button"
+        updates["wake_mode"] = False
+        updates["llm_model"] = model
+        self._save_settings(**updates)
+        self._toggle_pet(True)
+        await self.log_to_ui(
+            "🚀 Perfil recomendado aplicado: todos los modos y funciones listos."
+            if self.lang == "es" else
+            "🚀 Recommended profile applied: all modes and features ready.",
+            "ok",
+        )
+        await self.broadcast(self.status())
+        return True
 
     async def _on_connect_done(self, ok: bool, message: str) -> None:
         if ok:

@@ -516,3 +516,20 @@ input[type=color] { width: 32px; height: 32px; border: none; background: none; c
 
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+/* ---------- Mode status strip ---------- */
+.modes-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 8px 20px 0; max-width: 1400px; margin: 0 auto;
+  font-size: 0.82rem; color: var(--text-dim);
+}
+.modes-title { font-weight: 600; color: var(--text); margin-right: 2px; }
+.mode-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  background: var(--bg-input); border: 1px solid var(--border);
+  border-radius: 20px; padding: 4px 10px;
+}
+.mode-chip b { color: var(--text-dim); font-weight: 600; }
+.mode-chip.on { border-color: var(--ok); color: var(--text); }
+.mode-chip.on b { color: var(--ok); }
+.mode-chip.off { opacity: 0.65; }

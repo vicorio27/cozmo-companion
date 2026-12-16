@@ -29,6 +29,7 @@ DEFAULTS: Dict[str, Any] = {
     "pet_voice": True,
     "pet_routines": True,
     "pet_memory": True,
+    "faces_live": False,
     "narrate": None,
     "personality": None,
     "llm_model": None,
@@ -40,8 +41,29 @@ DEFAULTS: Dict[str, Any] = {
 
 _BOOL_KEYS = (
     "wake_mode", "pet_enabled", "pet_narrate", "pet_playful", "pet_cubes",
-    "pet_voice", "pet_routines", "pet_memory", "search_enabled", "cubes_enabled",
+    "pet_voice", "pet_routines", "pet_memory", "faces_live",
+    "search_enabled", "cubes_enabled",
 )
+
+# Built-in "recommended / complete" profile: one-click setup for people who
+# skip the wizard. Language, voice and API keys stay as configured by env.
+DEFAULT_PROFILE: Dict[str, Any] = {
+    "conv_mode": "button",
+    "conv_pause": 1.5,
+    "wake_mode": False,
+    "pet_enabled": True,
+    "pet_narrate": True,
+    "pet_playful": True,
+    "pet_cubes": True,
+    "pet_voice": True,
+    "pet_routines": True,
+    "pet_memory": True,
+    "faces_live": False,
+    "narrate": True,
+    "search_enabled": True,
+    "cubes_enabled": True,
+    "personality": "unleashed",
+}
 _TEXT_KEYS = ("personality", "llm_model", "tts_voice", "tts_preset")
 
 
