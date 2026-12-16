@@ -336,30 +336,74 @@ Paso a paso:
 2. Conecta el PC a la WiFi de Cozmo (ej. `Cozmo_XXXXXX`). El SSID puede estar **oculto**; el robot muestra la contraseña con movimientos del brazo.
 3. Pulsa **«Conectar»** en el panel web.
 
-## 🧪 Gemelo lógico y página de Desarrollo (probar antes que el hardware)
+## 🧪 Gemelo lógico (twin) y página de Desarrollo — prueba antes de tocar el hardware
 
-El gemelo lógico es una copia software del hardware de Cozmo con la misma interfaz que usa el servidor (`Robot`): puedes montar y probar aquí todos los cambios de modos, mascota, RAG, cámara, control remoto, búsqueda, rutinas y eventos **antes** de pasar al Cozmo físico.
+El **gemelo lógico** es una copia software del hardware de Cozmo que expone exactamente la misma interfaz que usa el servidor (`Robot`): mismos métodos de movimiento, cámara, luces, cara OLED, voz, batería, cargador, cubo y eventos físicos. Sirve para **probar toda la app sin robot físico ni WiFi**: desarrollo, demos, pruebas automáticas, Blackjack con cartas escaneadas, modos nuevos… y solo cuando te convence pasas al Cozmo de verdad.
 
-Hay una **pestaña/página de desarrollador** en el panel: botón **🧪 Desarrollo** en la cabecera o URL **`/dev`**. **Al abrirla se arranca automáticamente el twin** con Cozmo simulado (sin robot físico), listo para moverse y hablarle como si existiera. Desde ahí puedes:
-- **Sesión twin aislada** (tarjeta 📦): al entrar se copia la memoria/ajustes canónicos a `data/twin/session.db` + `data/twin/settings.json`. Todo lo que hables, cambies o hagas en el gemelo queda solo en esa copia:
-  - **✅ Aceptar simulación**: fusiona la memoria (charlas, hechos, lugares, RAG, actividad) y los ajustes en `data/companion.db` / `data/settings.json`, guarda un aviso para el hardware y marca la simulación como válida. Cuando conectes el Cozmo físico (o lo cargues y enciendas más tarde), verá esos cambios y **se pondrá gruñón con chistes sarcásticos** sobre haber sido clonado/dejado en el cargador. La memoria aceptada funciona como **“alma twin” en modo offline**: puedes seguir usando a Cozmo en simulación mientras el robot está apagado y sus recuerdos quedarán listos para el hardware.
-  - **🗑️ Descartar prueba**: restaura memoria y ajustes originales, borra la copia twin y vuelve al hardware **sin ningún cambio ni influencia** en el robot.
-- Cambiar en caliente entre **🧪 Probar en gemelo lógico** y **🔌 Usar Cozmo hardware** (sin reiniciar; si cambias a hardware con una prueba sin aceptar, se descarta automáticamente).
-- **Moverlo**: D-pad/WASD, sliders de brazo/cabeza, parar, bailar, explorar, cantar, luces, mascota on/off.
-- **Ver la cámara** en vivo, apagarla/encenderla y hacer fotos.
-- **Hablarle**: chat escrito (con respuestas del LLM y memoria), órdenes directas (`baila`, `busca una taza`, `modo mascota`…), preguntas rápidas (`¿Qué sabes de mí?`) y micrófono del PC.
-- **Controles del gemelo**: poner/sacar del cargador, levantar/apoyar, borde, acariciar, batería 100/50/15%, cubo presente y reiniciar twin, más un log de eventos.
+![Demo animada del gemelo lógico: página Desarrollo, panel, Blackjack con cartas reales y modo conversación](docs/images/twin-demo.gif)
+
+*Demo real grabada con `python run.py --sim`: 1) `/dev` arranca el twin; 2) panel; 3) escaneo de cartas en el suelo; 4) Cozmo elige la mejor carta para 21; 5) aceptar/descartar la sesión; 6) modo conversación con ondas; 7) retos en el panel.*
+
+### 🚀 Cómo arrancarlo
+
+Dos formas, ambas con el mismo resultado:
 
 ```powershell
-python run.py --sim          # arranca directamente en sesión twin aislada; o COZMO_SIM=1
-python run.py                # arranca en hardware; abre /dev y el twin arranca solo
+python run.py --sim                 # arranca directo en el gemelo (equivale a COZMO_SIM=1)
+python run.py                       # arranca en hardware; pulsa 🧪 Desarrollo (/dev) y el twin arranca solo
 ```
 
-- En la cabecera aparece la insignia **🧪 TWIN** y una tarjeta **🧪 Gemelo lógico** para simular: poner/sacar del cargador, levantar/apoyar, borde, acariciar, batería (100/50/15%), cubo presente y reiniciar el twin.
-- El robot virtual arranca **conectado y en su cargador** (desactiva `COZMO_SIM_AUTOCONNECT=0` para probar el flujo de Conectar). Su pose `x/y/angle` responde al D-pad/WASD; el cargador está en el origen, así que marcar base + alejarse + volver a casa funciona de extremo a extremo.
-- La cámara sintética dibuja una habitación con objetos etiquetados y HUD; si quieres que YOLO detecte objetos reales en el gemelo, apunta `COZMO_SIM_SCENE_IMAGE` a una foto (`C:\ruta\foto.jpg`). La salida de voz se simula con tiempos escalados (`COZMO_SIM_SPEECH_FACTOR=0.2` por defecto).
-- Flujo recomendado: `python -m pytest -q` → `python run.py` → abrir **🧪 Desarrollo** (arranca twin solo) → moverlo, cámara, charla, mascota y eventos → **✅ Aceptar simulación** (si te convence) → **🔌 Usar Cozmo hardware** → Conectar. Si no te convence: **🗑️ Descartar prueba** y nada toca al robot.
-- Lo que no simula: WiFi/pycozmo reales, audio TTS audible (solo tiempos), animaciones físicas reales ni BLE del cubo (rutinas simplificadas).
+- **`--sim`**: el panel se abre con la insignia **🧪 TWIN**, el robot virtual arranca **conectado y en su cargador** (pon `COZMO_SIM_AUTOCONNECT=0` si quieres probar el flujo de Conectar), y en la cabecera aparece la tarjeta **🧪 Gemelo lógico** con sus controles. Si el puerto 8000 está ocupado (Docker/WSL), `run.py` elige el siguiente libre y muestra la URL.
+- **Desde el panel normal**: pulsa **🧪 Desarrollo** en la cabecera (o abre `http://127.0.0.1:8000/dev`). Al abrir la página se **arranca el gemelo automáticamente** en una **sesión twin aislada**. Ahí tienes el banco de pruebas completo: cambiar entre **🧪 Probar en gemelo lógico** / **🔌 Usar Cozmo hardware**, **✅ Aceptar simulación**, **🗑️ Descartar prueba**, control remoto, cámara, chat/órdenes/micrófono, controles del gemelo y log de eventos.
+
+### 📦 Sesión twin aislada: probar no es lo mismo que aceptar
+
+Al entrar en el gemelo, la app **no toca** la memoria ni los ajustes reales de Cozmo. Copia `data/companion.db` y `data/settings.json` a `data/twin/session.db` y `data/twin/settings.json`, y a partir de ahí todo lo que haces en el twin (charlas, hechos, lugares, RAG, recordatorios, retos y fichas de Blackjack, cambios de personalidad o de modelo) queda **solo en esa copia**:
+
+- **✅ Aceptar simulación**: fusiona la memoria y los ajustes de la sesión twin en `data/companion.db` y `data/settings.json` y marca la simulación como válida. Cuando conectes el Cozmo físico (o lo enciendas/cargues más tarde), Cozmo verá esos cambios y **se pondrá gruñón** con chistes sarcásticos por haber usado a su clon mientras estaba apagado. Es el flujo del **“alma twin” offline**: si Cozmo está apagado, puedes seguir hablando con el gemelo y, al aceptar, sus recuerdos quedan listos para el robot real.
+- **🗑️ Descartar prueba**: restaura memoria y ajustes originales, borra la copia twin y vuelve a hardware **sin ningún cambio ni influencia** en el robot. Si cierras el servidor o cambias a hardware sin aceptar, la prueba también se descarta sola.
+- **Cambiar de modo en caliente**: **Probar en gemelo lógico** y **Usar Cozmo hardware** cambian el robot activo sin reiniciar la app. Si vuelves a hardware con una simulación sin aceptar, se descarta automáticamente; si no, se conserva lo aceptado.
+
+### 🧪 Qué puedes probar en el twin
+
+- **Movimiento y hardware**: D-pad/WASD, pose `x/y/angle`, entrar/salir del cargador con acoplamiento, brazo y cabeza con sliders, ojos (14 expresiones), luces traseras, animaciones (993), batería (100/50/15%, carga), eventos físicos (levantar/apoyar, borde, caída, caricias, boca abajo) y cubo presente. La tarjeta **🧪 Gemelo lógico** del panel y `/dev` permiten dispararlos con un clic.
+- **Cámara**: vista en vivo sintética (habitación dibujada con HUD), apagado/encendido y fotos. Si apuntas `COZMO_SIM_SCENE_IMAGE` a una foto real, la cámara del twin usa esa imagen: ideal para probar YOLO o el **escáner de cartas del Blackjack** con una foto de cartas en el suelo.
+- **Conversación y personalidad**: chat escrito (con LLM/memoria/RAG), órdenes (`baila`, `busca una taza`, `modo mascota`…), cambios de personalidad en caliente, noticias IT, recordatorios, apoyo emocional, rencor con «dos piedras», modo conversación inmersivo y **⏹ Callar**. Todo funciona igual que con hardware; sin Ollama, las respuestas curadas (insultos, apoyo, noticias, recordatorios, amistad) siguen funcionando.
+- **Blackjack con cartas reales**: abre **🃏 Blackjack** en la tarjeta 🤝 Cozmo y tú; con el twin puedes usar una foto de cartas como escena de cámara (`COZMO_SIM_SCENE_IMAGE=C:\ruta\cartas.jpg`), pulsar **📷 Escanear cartas** y ver cómo OpenCV detecta las cartas y un modelo de visión local de Ollama (`qwen3.5:0.8B` por defecto) lee sus rangos; luego **Usar como mi mano** o **🧠 Que Cozmo elija la mejor**. Fichas, racha, manos y los 6 retos se guardan en `game_stats` de la sesión twin (y siguen aislados hasta aceptar).
+- **Pruebas automáticas y de accesibilidad**: `python -m pytest -q` y `python tools/a11y_audit.py` usan el twin para validar la lógica, la UI y la accesibilidad sin tocar tu memoria real.
+
+### 🔌 Página 🧪 Desarrollo (`/dev`)
+
+- **Modo de robot / banco de pruebas**: botones para pasar a gemelo u hardware, aplicar perfil recomendado y ver la telemetría actual.
+- **📦 Sesión twin (prueba aislada)**: estado (`🟡 PRUEBA AISLADA`, `✅ ACEPTADA`, `🔌 HARDWARE`) y botones **✅ Aceptar simulación** / **🗑️ Descartar prueba**.
+- **Control remoto y cámara**: D-pad, sliders de brazo/cabeza, acciones (bailar, explorar, cantar, mascota, luces), cámara en directo y foto.
+- **Hablarle a Cozmo**: chat, órdenes, atajos (`¿Qué sabes de mí?`, `Saluda`, `Baila`, `Busca una taza`) y micrófono del PC.
+- **Controles del gemelo**: en cargador / fuera, acariciar, levantar / apoyar, borde, batería 100/50/15%, cubo presente, reiniciar twin, y log de eventos.
+
+### ⚙️ Variables del twin
+
+| Variable | Por defecto | Para qué |
+|---|---|---|
+| `COZMO_SIM=1` | `0` | Arranca en gemelo igual que `python run.py --sim` |
+| `COZMO_SIM_AUTOCONNECT=0` | conectado | Arranca desconectado para probar el flujo de Conectar |
+| `COZMO_SIM_SPEECH_FACTOR=0.2` | `0.2` | Escala la duración del habla simulada (0.2 = 5× más rápido) |
+| `COZMO_SIM_SCENE_IMAGE` | vacío | Ruta a una imagen (JPEG/PNG) que usa la cámara sintética; p. ej. una foto de cartas para el Blackjack o de objetos para YOLO |
+| `COZMO_VISION_MODEL` | `qwen3.5:0.8B` | Modelo de visión de Ollama para leer cartas reales en Blackjack |
+
+### ⚠️ Qué no simula
+
+- El enlace WiFi real de Cozmo y `pycozmo` (cámara física, IMU real, audio por el altavoz del robot).
+- Audio TTS audible: el twin solo simula **tiempos** y el estado hablando/escuchando (útil para probar ondas, subtítulos y turnos de conversación).
+- Animaciones físicas reales ni BLE del cubo: las rutinas con cubo están simplificadas (presencia, luces y gestos básicos).
+- La precisión de lectura de cartas reales depende de la foto/luz y del modelo de visión; en el twin puedes usar una imagen nítida, pero conviene validar con cartas físicas en el Cozmo real y luz de habitación.
+
+### ✅ Flujo recomendado
+
+1. `python -m pytest -q` y `python tools/a11y_audit.py` (todo en twin, no toca datos reales).
+2. `python run.py` → pulsa **🧪 Desarrollo** (el gemelo arranca solo) o directamente `python run.py --sim`.
+3. Prueba moverlo, cámara, chat, noticias, recordatorios, mascota, Blackjack con cartas escaneadas y modo conversación.
+4. Si te convence: **✅ Aceptar simulación**; si no: **🗑️ Descartar prueba**.
+5. **🔌 Usar Cozmo hardware** → **Conectar** (WiFi de Cozmo) → si aceptaste, Cozmo reaccionará a los cambios de su gemelo.
 
 ![Página de desarrollo con gemelo lógico](docs/images/dev.png)
 

@@ -339,30 +339,74 @@ Step by step:
 2. Connect your PC to Cozmo's WiFi (e.g. `Cozmo_XXXXXX`). The SSID may be **hidden**; the robot shows the PSK through lift movements.
 3. Click **Connect** in the web panel.
 
-## 🧪 Logical twin & Developer page (test before going to hardware)
+## 🧪 Logical twin & Developer page — test before touching hardware
 
-The logical twin is a software copy of Cozmo's hardware exposing the same interface the server uses (`Robot`): mount and test all changes to modes, pet, RAG, camera, remote control, search, routines and events **before** moving them to the physical Cozmo.
+The **logical twin** is a software copy of Cozmo's hardware that exposes exactly the same interface the server uses (`Robot`): same movement, camera, lights, OLED face, voice, battery, charger, cube and physical events. It lets you **test the whole app with no physical robot and no WiFi**: development, demos, automated tests, Blackjack with scanned cards, new modes… and only move to the real Cozmo once you are happy with it.
 
-There is a **developer tab/page**: the **🧪 Developer** button in the header or URL **`/dev`**. **Opening it automatically starts the twin** with simulated Cozmo (no physical robot), ready to move and talk to as if it existed. From there you can:
-- **Isolated twin session** (📦 card): on entry the canonical memory/settings are copied to `data/twin/session.db` + `data/twin/settings.json`. Everything said/changed/done in the twin stays in that copy only:
-  - **✅ Accept simulation**: merges memory (chats, facts, places, RAG, activity) and settings into `data/companion.db` / `data/settings.json`, writes a notice for the hardware and marks the simulation valid. When you connect the physical Cozmo (or charge/turn it on later), it sees those changes and **gets grumpy with sarcastic jokes** about being cloned/left on the charger. Accepted memory works as an offline **“twin soul”**: you can keep using Cozmo in simulation while the robot is off and its memories will be ready for hardware.
-  - **🗑️ Discard test**: restores original memory/settings, deletes the twin copy and returns to hardware with **no changes or influence** on the robot.
-- Switch live between **🧪 Try logical twin** and **🔌 Use Cozmo hardware** (no restart; switching to hardware with an unaccepted test discards it automatically).
-- **Move it**: D-pad/WASD, lift/head sliders, stop, dance, explore, sing, lights, pet on/off.
-- **Watch the camera** live, toggle it and take photos.
-- **Talk to it**: text chat (LLM replies + memory), direct commands (`dance`, `find a cup`, `pet mode`…), quick prompts (`What do you know about me?`) and the PC microphone.
-- **Twin controls**: place/remove from charger, pick up/put down, cliff, pet, battery 100/50/15%, cube present and reset twin, plus an event log.
+![Animated demo of the logical twin: Developer page, panel, Blackjack with real cards and conversation mode](docs/images/twin-demo.gif)
+
+*Real demo recorded with `python run.py --sim`: 1) `/dev` starts the twin; 2) panel; 3) scanning cards on the floor; 4) Cozmo picks the best card for 21; 5) accept/discard the session; 6) conversation mode with waves; 7) challenges in the panel.*
+
+### 🚀 How to start it
+
+Two ways, same result:
 
 ```powershell
-python run.py --sim          # boot into an isolated twin session; or COZMO_SIM=1
-python run.py                # boot into hardware; open /dev and the twin starts automatically
+python run.py --sim                 # boot straight into the twin (same as COZMO_SIM=1)
+python run.py                       # boot into hardware; press 🧪 Developer (/dev) and the twin starts automatically
 ```
 
-- A **🧪 TWIN** badge appears in the header plus a **🧪 Logical twin** card to simulate: place/remove from charger, pick up/put down, cliff, pet, battery (100/50/15%), cube present and reset twin.
-- The virtual robot boots **connected on its charger** (set `COZMO_SIM_AUTOCONNECT=0` to test the Connect flow). Its `x/y/angle` pose responds to D-pad/WASD; the charger sits at the origin, so mark base + drive away + return home works end-to-end.
-- The synthetic camera draws a labeled room with a HUD; for real YOLO detections in the twin point `COZMO_SIM_SCENE_IMAGE` at a photo (`C:\path\photo.jpg`). Simulated speech duration is scaled (`COZMO_SIM_SPEECH_FACTOR=0.2` by default).
-- Recommended flow: `python -m pytest -q` → `python run.py` → open **🧪 Developer** (twin starts automatically) → move, camera, chat, pet and events → **✅ Accept simulation** (if you agree) → **🔌 Use Cozmo hardware** → Connect. If not: **🗑️ Discard test** and nothing touches the robot.
-- Not simulated: real WiFi/pycozmo, audible TTS (timing only), real physical animations or cube BLE (routines are simplified).
+- **`--sim`**: the panel opens with the **🧪 TWIN** badge, the virtual robot boots **connected on its charger** (set `COZMO_SIM_AUTOCONNECT=0` to test the Connect flow), and the header shows the **🧪 Logical twin** card with its controls. If port 8000 is busy (Docker/WSL), `run.py` picks the next free one and prints the URL.
+- **From the normal panel**: press **🧪 Developer** in the header (or open `http://127.0.0.1:8000/dev`). Opening the page **automatically starts the twin** in an **isolated twin session**. There you get the full test bench: switch between **🧪 Try logical twin** / **🔌 Use Cozmo hardware**, **✅ Accept simulation**, **🗑️ Discard test**, remote control, camera, chat/commands/microphone, twin controls and event log.
+
+### 📦 Isolated twin session: testing is not the same as accepting
+
+When you enter the twin, the app **does not touch** Cozmo's real memory or settings. It copies `data/companion.db` and `data/settings.json` to `data/twin/session.db` and `data/twin/settings.json`, and from then on everything you do in the twin (chats, facts, places, RAG, reminders, Blackjack chips/challenges, personality or model changes) stays **only in that copy**:
+
+- **✅ Accept simulation**: merges the twin session's memory and settings into `data/companion.db` and `data/settings.json` and marks the simulation as valid. When you connect the physical Cozmo (or turn it on/charge it later), Cozmo sees those changes and **gets grumpy** with sarcastic jokes about you using his clone while he was off. This is the offline **“twin soul”** flow: if Cozmo is off, you can keep talking to the twin and, once accepted, its memories are ready for the real robot.
+- **🗑️ Discard test**: restores the original memory and settings, deletes the twin copy and returns to hardware with **no changes or influence** on the robot. If you close the server or switch to hardware without accepting, the test is discarded automatically too.
+- **Live mode switch**: **Try logical twin** and **Use Cozmo hardware** switch the active robot without restarting the app. Going back to hardware with an unaccepted simulation discards it automatically; otherwise accepted changes are kept.
+
+### 🧪 What you can test in the twin
+
+- **Movement & hardware**: D-pad/WASD, `x/y/angle` pose, charger docking/undocking, lift and head sliders, eyes (14 expressions), backpack lights, animations (993), battery (100/50/15%, charging), physical events (pick up/put down, cliff, falls, petting, face down) and cube present. The **🧪 Logical twin** card in the panel and `/dev` trigger them with one click.
+- **Camera**: synthetic live view (drawn room with HUD), off/on and photos. Point `COZMO_SIM_SCENE_IMAGE` at a real photo and the twin camera uses that image: perfect for testing YOLO or the **Blackjack card scanner** with a photo of cards on the floor.
+- **Conversation & personality**: text chat (LLM/memory/RAG), commands (`dance`, `find a cup`, `pet mode`…), live personality changes, IT news, reminders, emotional support, «dos piedras» grudge, immersive conversation mode and **⏹ Shush Cozmo**. Everything behaves like hardware; without Ollama, curated replies (insults, support, news, reminders, friendship) still work.
+- **Blackjack with real cards**: open **🃏 Blackjack** on the 🤝 Cozmo & you card; in the twin you can use a photo of cards as the camera scene (`COZMO_SIM_SCENE_IMAGE=C:\path\cards.jpg`), press **📷 Scan cards** and watch OpenCV detect the cards while a local Ollama vision model (`qwen3.5:0.8B` by default) reads their ranks; then **Use as my hand** or **🧠 Let Cozmo pick the best one**. Chips, streak, hands and the 6 challenges are saved in the twin session's `game_stats` (and stay isolated until you accept).
+- **Automated & accessibility tests**: `python -m pytest -q` and `python tools/a11y_audit.py` use the twin to validate logic, UI and accessibility without touching your real memory.
+
+### 🔌 🧪 Developer page (`/dev`)
+
+- **Robot mode / test bench**: buttons to switch to twin or hardware, apply the recommended profile and see current telemetry.
+- **📦 Twin session (isolated test)**: state (`🟡 ISOLATED TEST`, `✅ ACCEPTED`, `🔌 HARDWARE`) and **✅ Accept simulation** / **🗑️ Discard test** buttons.
+- **Remote control & camera**: D-pad, lift/head sliders, actions (dance, explore, sing, pet, lights), live camera and photo.
+- **Talk to Cozmo**: chat, commands, quick prompts (`What do you know about me?`, `Say hi`, `Dance`, `Find a cup`) and PC microphone.
+- **Twin controls**: on charger / off charger, pet, pick up / put down, cliff, battery 100/50/15%, cube present, restart twin, plus an event log.
+
+### ⚙️ Twin environment variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `COZMO_SIM=1` | `0` | Boot into the twin, same as `python run.py --sim` |
+| `COZMO_SIM_AUTOCONNECT=0` | connected | Boot disconnected to test the Connect flow |
+| `COZMO_SIM_SPEECH_FACTOR=0.2` | `0.2` | Scales simulated speech duration (0.2 = 5× faster) |
+| `COZMO_SIM_SCENE_IMAGE` | empty | Path to an image (JPEG/PNG) used by the synthetic camera; e.g. a photo of cards for Blackjack or objects for YOLO |
+| `COZMO_VISION_MODEL` | `qwen3.5:0.8B` | Ollama vision model used to read real cards in Blackjack |
+
+### ⚠️ What it does not simulate
+
+- Cozmo's real WiFi link and `pycozmo` (physical camera, real IMU, audio through the robot speaker).
+- Audible TTS audio: the twin only simulates **timings** and the speaking/listening state (useful for testing waves, captions and conversation turns).
+- Real physical animations or cube BLE: cube routines are simplified (presence, lights and basic gestures).
+- Real card-reading accuracy depends on the photo/lighting and the vision model; in the twin you can use a sharp image, but you should validate physical cards on the real Cozmo under room lighting.
+
+### ✅ Recommended flow
+
+1. `python -m pytest -q` and `python tools/a11y_audit.py` (all in the twin, never touches real data).
+2. `python run.py` → press **🧪 Developer** (the twin starts automatically) or run `python run.py --sim` directly.
+3. Test movement, camera, chat, news, reminders, pet, Blackjack with scanned cards and conversation mode.
+4. If you like it: **✅ Accept simulation**; if not: **🗑️ Discard test**.
+5. **🔌 Use Cozmo hardware** → **Connect** (Cozmo WiFi) → if accepted, Cozmo reacts to its twin's changes.
 
 ![Developer page with logical twin](docs/images/dev.png)
 
