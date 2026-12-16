@@ -12,7 +12,9 @@ Examples:
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from typing import Dict, Optional, Tuple
 
 # Canonical color names -> RGB.
@@ -171,6 +173,7 @@ class Command:
     text: str = ""
     color: Optional[str] = None
     raw: str = field(default="")
+    due_ts: Optional[float] = None
 
     def describe(self, lang: str = "es") -> str:
         """Human-readable summary of the parsed command."""
@@ -217,6 +220,9 @@ class Command:
             "stop_search": {"es": "cancelar la búsqueda", "en": "cancel the search"},
             "know_me": {"es": "contar lo que sabe de ti", "en": "tell you what he knows about you"},
             "remember_fact": {"es": f"recordar «{self.text}»", "en": f"remember \"{self.text}\""},
+            "remind_me": {"es": f"recordarme «{self.text}»", "en": f"remind you to \"{self.text}\""},
+            "list_reminders": {"es": "listar recordatorios pendientes", "en": "list pending reminders"},
+            "it_news": {"es": "leer las noticias más importantes de IT", "en": "read the top IT news"},
             "mode_google": {"es": "modo búsqueda en Google", "en": "Google search mode"},
             "say": {"es": f"decir «{self.text}»", "en": f"say «{self.text}»"},
             "lights": {"es": f"luces {self.color}", "en": f"lights {self.color}"},
@@ -250,6 +256,98 @@ def _extract_number(text: str) -> Optional[float]:
     return None
 
 
+_REMINDER_WORD_NUMBERS = {
+    **WORD_NUMBERS,
+    "un": 1, "uno": 1, "una": 1, "a": 1, "an": 1, "one": 1,
+    "quince": 15, "veinte": 20, "treinta": 30, "media": 0.5, "half": 0.5,
+    "fifteen": 15, "twenty": 20, "thirty": 30,
+}
+_REMINDER_UNITS = {
+    "segundo": 1, "segundos": 1, "seg": 1, "segs": 1,
+    "second": 1, "seconds": 1, "sec": 1, "secs": 1,
+    "minuto": 60, "minutos": 60, "min": 60, "mins": 60,
+    "minute": 60, "minutes": 60,
+    "hora": 3600, "horas": 3600, "hour": 3600, "hours": 3600,
+    "dia": 86400, "dias": 86400, "day": 86400, "days": 86400,
+}
+_REMINDER_REL_RE = re.compile(
+    r"\b(?:en|dentro de|in)\s+"
+    r"(\d+(?:[.,]\d+)?|un|uno|una|a|an|one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"quince|veinte|treinta|fifteen|twenty|thirty|media|half)\s+"
+    r"(segundos?|segs?|secs?|seconds?|minutos?|mins?|minutes?|horas?|hours?|dias?|days?)\b"
+)
+
+
+def _reminder_clean_text(text: str) -> str:
+    cleaned = re.sub(r"\s+", " ", text).strip(" ,.;:-")
+    for filler in ("que ", "de ", "a ", "that ", "to ", "por favor ", "please "):
+        while cleaned.startswith(filler):
+            cleaned = cleaned[len(filler):].strip()
+    for suffix in (" por favor", " please"):
+        if cleaned.endswith(suffix):
+            cleaned = cleaned[:-len(suffix)].strip()
+    # Drop leftover dangling connectors after removing a time phrase.
+    cleaned = re.sub(r"\s+(en|de|a|at|on|in|to|that|que)$", "", cleaned).strip(" ,.;:-")
+    return cleaned.strip()
+
+
+def _parse_reminder_when(body: str) -> Tuple[Optional[float], str]:
+    """Split a reminder into (due timestamp, task text). Defaults to 1 hour."""
+    now = time.time()
+    due: Optional[float] = None
+    cleaned = body.strip()
+    m = _REMINDER_REL_RE.search(cleaned)
+    if m:
+        raw_num = m.group(1).replace(",", ".")
+        try:
+            num = float(raw_num)
+        except ValueError:
+            num = float(_REMINDER_WORD_NUMBERS.get(raw_num, 1))
+        unit = _REMINDER_UNITS.get(m.group(2).lower(), 60)
+        due = now + num * unit
+        cleaned = (cleaned[:m.start()] + " " + cleaned[m.end():]).strip()
+    if due is None:
+        half_hour = re.search(r"\bin\s+half\s+an?\s+hour\b", cleaned)
+        if half_hour:
+            due = now + 1800
+            cleaned = (cleaned[:half_hour.start()] + " " + cleaned[half_hour.end():]).strip()
+    if due is None:
+        for pattern, unit_secs in (
+            (r"\ben\s+un\s+momento\b|\bin\s+a\s+moment\b", 600),
+            (r"\ben\s+un\s+rato\b|\bin\s+a\s+bit\b|\bin\s+a\s+while\b", 1800),
+            (r"\bluego\b|\blater\b|\bm[aá]s\s+tarde\b|\bdespu[eé]s\b", 3600),
+        ):
+            match = re.search(pattern, cleaned)
+            if match:
+                due = now + unit_secs
+                cleaned = (cleaned[:match.start()] + " " + cleaned[match.end():]).strip()
+                break
+    if due is None:
+        match = re.search(r"\bma[nñ]ana(?:\s+por\s+la\s+ma[nñ]ana)?\b|\btomorrow(?:\s+morning)?\b", cleaned)
+        if match:
+            tomorrow = (datetime.fromtimestamp(now) + timedelta(days=1)).replace(
+                hour=9, minute=0, second=0, microsecond=0
+            )
+            due = tomorrow.timestamp()
+            cleaned = (cleaned[:match.start()] + " " + cleaned[match.end():]).strip()
+    if due is None:
+        match = re.search(r"\besta\s+tarde\b|\bthis\s+afternoon\b", cleaned)
+        if match:
+            target = datetime.fromtimestamp(now).replace(hour=17, minute=0, second=0, microsecond=0)
+            due = target.timestamp() if target.timestamp() > now + 60 else now + 3600
+            cleaned = (cleaned[:match.start()] + " " + cleaned[match.end():]).strip()
+    if due is None:
+        match = re.search(r"\besta\s+noche\b|\btonight\b", cleaned)
+        if match:
+            target = datetime.fromtimestamp(now).replace(hour=20, minute=30, second=0, microsecond=0)
+            due = target.timestamp() if target.timestamp() > now + 60 else now + 3600
+            cleaned = (cleaned[:match.start()] + " " + cleaned[match.end():]).strip()
+    if due is None:
+        due = now + 3600
+    task = _reminder_clean_text(cleaned)
+    return due, task
+
+
 def parse(text: str) -> Optional[Command]:
     """Parse text into a Command, or None if it is not a robot command."""
     if not text:
@@ -271,6 +369,28 @@ def parse(text: str) -> Optional[Command]:
         )
         name = match.group(1).title() if match else ""
         return Command("learn_face", text=name, raw=raw)
+
+    # Best-friend reminders: "recuérdame llamar a mamá mañana",
+    # "remind me to call mom in 10 minutes".
+    for trigger in (
+        "recuérdame que ", "recuerdame que ", "recuérdame ", "recuerdame ",
+        "remind me to ", "remind me that ", "remind me ",
+    ):
+        if text.startswith(trigger):
+            body = text[len(trigger):].strip()
+            if body:
+                due_ts, task = _parse_reminder_when(body)
+                if task:
+                    return Command("remind_me", text=task, due_ts=due_ts, raw=raw)
+
+    if any(phrase in text for phrase in (
+        "qué recordatorios tengo", "que recordatorios tengo",
+        "mis recordatorios", "qué me tienes que recordar",
+        "que me tienes que recordar", "qué me tenías que recordar",
+        "que me tenias que recordar", "what reminders do i have",
+        "my reminders", "what do you have to remind me",
+    )):
+        return Command("list_reminders", raw=raw)
 
     # Explicit long-term memory: "recuerda que ...", "remember that ...".
     for trigger in (
@@ -296,6 +416,24 @@ def parse(text: str) -> Optional[Command]:
             payload = text[len(trigger):].strip()
             if payload:
                 return Command("say", text=payload, raw=raw)
+
+    # IT news mode: read the top technology headlines fetched from RSS feeds.
+    if any(trigger in f" {text} " for trigger in (
+        " noticias de tecnologia ", " noticias de tecnología ",
+        " noticias tecnologia ", " noticias tecnología ", " noticias it ",
+        " noticias de it ", " noticias de informatica ", " noticias de informática ",
+        " novedades de tecnologia ", " novedades de tecnología ",
+        " novedades tech ", " noticias tech ", " modo noticias ",
+        " modo noticias it ", " lee las noticias ", " leeme las noticias ",
+        " léeme las noticias ", " lee las noticias de tecnologia ",
+        " lee las noticias de tecnología ", " cuentame las noticias ",
+        " cuéntame las noticias ", " dime las noticias ", " ponme las noticias ",
+        " que noticias hay ", " qué noticias hay ", " tech news ", " it news ",
+        " technology news ", " latest tech news ", " read the tech news ",
+        " read me the tech news ", " read me tech news ", " what s new in tech ",
+        " what's new in tech ", " whats new in tech ", " what is new in tech ",
+    )):
+        return Command("it_news", raw=raw)
 
     # "Google it" style requests: Cozmo mocks the request (no internet on
     # Cozmo's WiFi anyway), then answers from the local LLM if available.

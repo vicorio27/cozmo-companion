@@ -333,8 +333,23 @@ class OllamaClient:
         emotion_modifier: Optional[str] = None,
         context: Optional[str] = None,
         knowledge: Optional[str] = None,
+        friend_mode: bool = False,
     ) -> str:
         parts = [PERSONALITIES[self.personality]["prompt"]]
+        parts.append(
+            "BEST FRIEND RULE (always applies): you are the user's loyal best "
+            "friend. Stay in character and keep your humour, but you genuinely "
+            "care about them, remember your shared history and ask how they are. "
+            "If they are sad, stressed, lonely, sick or hurt, DROP the insults "
+            "and roasts and be warm, supportive and kind first."
+        )
+        if friend_mode:
+            parts.append(
+                "FRIEND SUPPORT MODE (right now): the user sounds down. Drop all "
+                "insults and profanity, be gentle and loyal, acknowledge their "
+                "feelings without minimizing them, and ask one short caring "
+                "follow-up question. Do not joke at their expense."
+            )
         if emotion_modifier:
             parts.append(emotion_modifier)
         if knowledge:
@@ -486,6 +501,7 @@ class OllamaClient:
         max_tokens: int = 80,
         lang: str = "es",
         return_emotion: bool = False,
+        friend_mode: bool = False,
     ):
         """Send text to Ollama's chat endpoint and return the cleaned reply.
 
@@ -498,7 +514,9 @@ class OllamaClient:
         messages = [
             {
                 "role": "system",
-                "content": self.build_system_prompt(emotion_modifier, context, knowledge),
+                "content": self.build_system_prompt(
+                    emotion_modifier, context, knowledge, friend_mode=friend_mode
+                ),
             }
         ]
         for item in history or []:

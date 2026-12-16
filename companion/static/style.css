@@ -484,6 +484,13 @@ input[type=color] { width: 32px; height: 32px; border: none; background: none; c
 .emotion-btn small { font-size: 0.62rem; color: var(--text-dim); line-height: 1.1; }
 .emotion-btn.active small { color: #0a1526; font-weight: 700; }
 .emotion-btn.active { border-color: var(--accent2); box-shadow: 0 0 8px rgba(255, 159, 67, 0.4); }
+.friend-badge { color: var(--accent2); border-color: var(--accent2); }
+.friend-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 4px; }
+.friend-stat { background: var(--bg-input); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.friend-stat-num { font-size: 1.35rem; font-weight: 700; color: var(--accent); line-height: 1.1; }
+.friend-stat-lbl { font-size: 0.7rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.4px; margin-top: 2px; }
+.friend-topic { font-size: 0.82rem; color: var(--text); margin-top: 10px; line-height: 1.4; }
+.friend-reminders { font-size: 0.8rem; color: var(--text-dim); margin-top: 4px; }
 
 /* ---------- Battery ---------- */
 .battery-card .battery-stats { display: flex; align-items: baseline; gap: 10px; }

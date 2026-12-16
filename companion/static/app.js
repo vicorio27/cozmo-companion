@@ -47,6 +47,12 @@ const I18N = {
     cmd_help_title: "📋 Comandos que puedes decir — toca uno para usarlo:",
     emotions: "Emociones", listening: "Escuchando...", pet: "Mascota",
     boredom_label: "Aburrimiento",
+    friend_title: "🤝 Cozmo y tú", friend_badge: "💛 Mejor amigo",
+    friend_days: "días juntos", friend_chats: "charlas",
+    friend_facts: "cosas que recuerda", friend_places: "lugares",
+    friend_no_topic: "Todavía no hemos hablado mucho; cuéntame algo de ti.",
+    friend_reminders_none: "⏰ Sin recordatorios pendientes",
+    friend_hint: "Pídele «recuérdame ...» y Cozmo te lo recordará; dile «recuerda que ...» y lo guardará para siempre.",
     talk: "🎤 Hablar con Cozmo",
     narrate: "Narrar",
     pet_hint: "🐾 Mascota autónoma: actúa solo cada 10–25 s, explora, narra lo que ve, te escucha con «Cozmo…», busca objetos o personas («busca una taza», «busca a Alejo»), recuerda dónde los vio, tiene rutinas por hora/batería y juega con cubos. (Esto no es el modo de conversación Libre.)",
@@ -134,6 +140,12 @@ const I18N = {
     cmd_help_title: "📋 Commands you can say — tap one to use it:",
     emotions: "Emotions", listening: "Listening...", pet: "Pet",
     boredom_label: "Boredom",
+    friend_title: "🤝 Cozmo & you", friend_badge: "💛 Best friend",
+    friend_days: "days together", friend_chats: "chats",
+    friend_facts: "things he remembers", friend_places: "places",
+    friend_no_topic: "We haven't talked much yet; tell me something about you.",
+    friend_reminders_none: "⏰ No pending reminders",
+    friend_hint: "Ask him \"remind me ...\" and Cozmo will remind you; say \"remember that ...\" and he'll keep it forever.",
     talk: "🎤 Talk to Cozmo",
     narrate: "Narrate",
     pet_hint: "🐾 Pet autonomy: acts on his own every 10–25 s, explores, narrates what he sees, listens for \"Cozmo…\", searches for objects or people (\"find a cup\", \"find Alejo\"), remembers where he saw them, follows time/battery routines and plays with cubes. (This is not the Hands-free conversation mode.)",
@@ -549,6 +561,7 @@ function onStatus(s) {
   else if (s.connected && s.heartbeat_age_s != null)
     setRobotState("off", `${Math.round(s.heartbeat_age_s)}s`);
   renderBattery(s);
+  renderFriendship(s);
   updateWizardConn();
 
   // AI model (Ollama)
@@ -812,6 +825,24 @@ function onModels(msg) {
 }
 
 /* ---------------- Battery panel ---------------- */
+function renderFriendship(s) {
+  const f = s.friendship;
+  if (!f) return;
+  const set = (id, val) => { const el = $(id); if (el) el.textContent = val; };
+  set("friend-days", f.days_together ?? 1);
+  set("friend-chats", f.user_messages ?? 0);
+  set("friend-facts", f.facts ?? 0);
+  set("friend-places", f.places ?? 0);
+  const topic = (f.last_topic || "").trim();
+  set("friend-last-topic", topic
+    ? (lang === "es" ? `Lo último que hablamos: «${topic}»` : `Last thing we talked about: "${topic}"`)
+    : t("friend_no_topic"));
+  const rem = Number(f.pending_reminders || 0);
+  set("friend-reminders", rem > 0
+    ? (lang === "es" ? `⏰ Recordatorios pendientes: ${rem}` : `⏰ Pending reminders: ${rem}`)
+    : t("friend_reminders_none"));
+}
+
 function renderBattery(s) {
   const tel = s.telemetry || {};
   const voltage = typeof s.battery === "number" ? s.battery : null;
@@ -1725,6 +1756,7 @@ const CMD_GROUPS = [
       { label: { es: "🔌 Sal del cargador", en: "🔌 Leave charger" }, cmd: { es: "cozmo sal del cargador", en: "cozmo leave the charger" } },
       { label: { es: "💬 ¿Cómo estás?", en: "💬 How are you?" }, cmd: { es: "cozmo cómo estás", en: "cozmo how are you" } },
       { label: { es: "🔍 Googlea algo", en: "🔍 Google something" }, cmd: { es: "googlea la capital de Francia", en: "google the capital of France" } },
+      { label: { es: "📰 Noticias IT", en: "📰 IT news" }, cmd: { es: "léeme las noticias de tecnología", en: "read me the tech news" } },
     ],
   },
 ];

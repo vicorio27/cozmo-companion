@@ -102,6 +102,15 @@ class Config:
     personality: str = field(
         default_factory=lambda: os.environ.get("COZMO_PERSONALITY", "unleashed")
     )
+    news_count: int = field(
+        default_factory=lambda: int(os.environ.get("COZMO_NEWS_COUNT", "5") or 5)
+    )
+    news_timeout: float = field(
+        default_factory=lambda: float(os.environ.get("COZMO_NEWS_TIMEOUT", "8") or 8)
+    )
+    news_feeds: str = field(
+        default_factory=lambda: os.environ.get("COZMO_NEWS_FEEDS", "")
+    )
 
     vosk_model: Optional[Path] = field(default_factory=find_vosk_model)
     yolo_model: Optional[Path] = field(default_factory=find_yolo_model)

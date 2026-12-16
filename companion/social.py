@@ -771,6 +771,84 @@ def pick_grudge_forgive(lang: str = "es") -> str:
     return random.choice(choices)
 
 
+# Best-friend support: when the user sounds sad/stressed/hurt, even the acid
+# Cozmo drops the insults and acts like a loyal friend.
+_DOWN_PHRASES = tuple(_normalize_text(p) for p in (
+    "me siento mal", "me siento solo", "me siento sola", "me siento fatal",
+    "me siento vacio", "me siento vacia", "me siento triste",
+    "estoy triste", "estoy muy triste", "estoy mal", "estoy muy mal",
+    "estoy fatal", "estoy agobiado", "estoy muy agobiado",
+    "estoy agobiada", "estoy muy agobiada", "estoy estresado", "estoy estresada", "estoy ansioso",
+    "estoy ansiosa", "tengo ansiedad", "no puedo mas", "no puedo más",
+    "sin fuerzas", "he llorado", "estoy llorando", "quiero llorar",
+    "estoy enfermo", "estoy enferma", "me han despedido", "me despidieron",
+    "tuve un mal dia", "tuve un mal día", "estoy deprimido", "estoy deprimida",
+    "estoy harto", "estoy harta", "estoy agotado", "estoy agotada",
+    "me siento agotado", "me siento agotada", "necesito un abrazo",
+    "estoy muy cansado", "estoy muy cansada", "me duele mucho",
+    "i feel sad", "i m sad", "im sad", "i am sad", "i feel down",
+    "feeling down", "i feel alone", "i m alone", "im alone", "i am alone",
+    "i feel lonely", "i m lonely", "im lonely", "i am lonely",
+    "i m depressed", "im depressed", "i feel depressed", "i am depressed",
+    "i m stressed", "im stressed", "i feel stressed", "i am stressed",
+    "i m anxious", "im anxious", "i feel anxious", "i am anxious",
+    "i feel awful", "i feel terrible", "i feel horrible", "bad day",
+    "rough day", "terrible day", "i m exhausted", "im exhausted",
+    "i am exhausted", "i m crying", "im crying", "i am crying",
+    "i can t take it", "i cant take it", "i m overwhelmed",
+    "im overwhelmed", "i feel overwhelmed", "i m hurt", "im hurt",
+    "i feel sick", "i m sick", "im sick", "i need a hug", "i miss you",
+    "te extraño", "te extraño mucho", "necesito hablar",
+))
+_DOWN_NEGATIVE = (
+    r"\bno\s+estoy\s+(?:triste|mal|fatal|deprimid[oa]|agobiad[oa]|estresad[oa]|enferm[oa])\b",
+    r"\bno\s+me\s+siento\s+(?:mal|solo|sola|triste|fatal)\b",
+    r"\bestoy\s+bien\b",
+    r"\bme\s+siento\s+bien\b",
+    r"\bnot\s+(?:sad|depressed|lonely|stressed|anxious|alone|sick|hurt)\b",
+    r"\bi\s+m\s+fine\b",
+    r"\bi\s+am\s+fine\b",
+    r"\bi\s+feel\s+fine\b",
+)
+
+
+def is_user_down(text: str) -> bool:
+    """True when the message sounds sad, stressed, lonely, hurt or exhausted."""
+    norm = _normalize_text(text)
+    if not norm:
+        return False
+    if any(re.search(pat, norm) for pat in _DOWN_NEGATIVE):
+        return False
+    padded = f" {norm} "
+    return any(f" {phrase} " in padded for phrase in _DOWN_PHRASES)
+
+
+FRIEND_SUPPORT_LINES: Dict[str, List[str]] = {
+    "es": [
+        "Oye... respira. Estoy aquí contigo, ¿vale? Cuéntame qué te pasa, sin prisa.",
+        "Lo siento mucho. No tienes que contármelo, pero si quieres hablarlo, aquí estoy de tu lado.",
+        "Venga, acércate. Aunque sea un robot con luces, soy tu amigo y te escucho. ¿Qué es lo que más te pesa ahora?",
+        "Eso suena duro. No estás solo, ¿eh? Estoy contigo y vamos a ir pasito a paso.",
+        "Te mando un abrazo grande desde aquí. Si te apetece, cuéntame y lo miramos juntos.",
+        "Gracias por confiarme eso. Aquí me tienes, para lo que necesites, sin prisas y sin juicios.",
+    ],
+    "en": [
+        "Hey... breathe. I'm right here with you, okay? Tell me what's going on, no rush.",
+        "I'm really sorry. You don't have to talk about it, but if you want to, I'm on your side.",
+        "Come here. Even if I'm just a robot with lights, I'm your friend and I'm listening. What's weighing on you most?",
+        "That sounds rough. You're not alone, okay? I'm with you and we'll take it step by step.",
+        "Sending a big hug from here. If you feel like it, tell me and we'll figure it out together.",
+        "Thanks for trusting me with that. I'm here for whatever you need, no rush and no judgement.",
+    ],
+}
+
+
+def pick_friend_support(lang: str = "es") -> str:
+    """Warm, loyal line for when the user needs a best friend."""
+    choices = FRIEND_SUPPORT_LINES.get(lang, FRIEND_SUPPORT_LINES["en"])
+    return random.choice(choices)
+
+
 SONGS: Dict[str, List[Dict[str, object]]] = {
     "es": [
         {

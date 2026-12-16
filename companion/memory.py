@@ -74,6 +74,15 @@ CREATE TABLE IF NOT EXISTS rag_memories (
 );
 CREATE INDEX IF NOT EXISTS idx_rag_kind ON rag_memories(kind);
 CREATE INDEX IF NOT EXISTS idx_rag_ts ON rag_memories(ts);
+CREATE TABLE IF NOT EXISTS reminders (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts      REAL    NOT NULL,
+    due_ts  REAL    NOT NULL,
+    text    TEXT    NOT NULL,
+    lang    TEXT,
+    fired   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_reminders_due ON reminders(fired, due_ts);
 """
 
 # Kinds stored in the table.
@@ -1050,6 +1059,136 @@ class Memory:
             return int(self._conn.execute("SELECT COUNT(*) FROM interactions").fetchone()[0])
 
     # ------------------------------------------------------------------
+    # Best-friend stats & reminders
+    # ------------------------------------------------------------------
+
+    def relationship_stats(self) -> dict:
+        """Summary of the friendship: days together, chats, facts, places."""
+        now = time.time()
+        try:
+            with self._lock:
+                first_row = self._conn.execute(
+                    "SELECT MIN(ts) FROM interactions WHERE kind IN (?, ?)",
+                    (KIND_USER, KIND_COZMO),
+                ).fetchone()
+                first_ts = first_row[0] if first_row else None
+                user_msgs = int(self._conn.execute(
+                    "SELECT COUNT(*) FROM interactions WHERE kind = ?", (KIND_USER,)
+                ).fetchone()[0])
+                cozmo_msgs = int(self._conn.execute(
+                    "SELECT COUNT(*) FROM interactions WHERE kind = ?", (KIND_COZMO,)
+                ).fetchone()[0])
+                last_row = self._conn.execute(
+                    "SELECT MAX(ts) FROM interactions WHERE kind IN (?, ?)",
+                    (KIND_USER, KIND_COZMO),
+                ).fetchone()
+                last_ts = last_row[0] if last_row else None
+                facts_n = int(self._conn.execute("SELECT COUNT(*) FROM facts").fetchone()[0])
+                places_n = int(self._conn.execute("SELECT COUNT(*) FROM places").fetchone()[0])
+                people_n = int(self._conn.execute("SELECT COUNT(*) FROM persons").fetchone()[0])
+                pending_n = int(self._conn.execute(
+                    "SELECT COUNT(*) FROM reminders WHERE fired = 0"
+                ).fetchone()[0])
+                topic_row = self._conn.execute(
+                    "SELECT last_topic FROM persons "
+                    "WHERE last_topic IS NOT NULL AND TRIM(last_topic) != '' "
+                    "ORDER BY COALESCE(last_seen, created) DESC LIMIT 1"
+                ).fetchone()
+                last_topic = topic_row[0] if topic_row else None
+                if not last_topic:
+                    msg_row = self._conn.execute(
+                        "SELECT text FROM interactions WHERE kind = ? "
+                        "ORDER BY id DESC LIMIT 1",
+                        (KIND_USER,),
+                    ).fetchone()
+                    if msg_row and msg_row[0]:
+                        last_topic = str(msg_row[0]).strip()[:80]
+        except sqlite3.Error as e:
+            log.warning("Could not compute relationship stats: %s", e)
+            first_ts = last_ts = last_topic = None
+            user_msgs = cozmo_msgs = facts_n = places_n = people_n = pending_n = 0
+        days = max(1, int((now - float(first_ts)) // 86400) + 1) if first_ts else 1
+        hours_since = (
+            round(max(0.0, now - float(last_ts)) / 3600.0, 1) if last_ts else None
+        )
+        return {
+            "days_together": days,
+            "user_messages": user_msgs,
+            "cozmo_messages": cozmo_msgs,
+            "facts": facts_n,
+            "places": places_n,
+            "people": people_n,
+            "pending_reminders": pending_n,
+            "last_topic": last_topic,
+            "hours_since_last": hours_since,
+            "first_ts": first_ts,
+            "last_ts": last_ts,
+        }
+
+    def add_reminder(
+        self, text: str, due_ts: float, lang: Optional[str] = None
+    ) -> Optional[dict]:
+        text = (text or "").strip()[:300]
+        if not text:
+            return None
+        now = time.time()
+        try:
+            with self._lock:
+                cur = self._conn.execute(
+                    "INSERT INTO reminders (ts, due_ts, text, lang) VALUES (?, ?, ?, ?)",
+                    (now, float(due_ts), text, lang),
+                )
+                self._conn.commit()
+                rid = cur.lastrowid
+        except sqlite3.Error as e:
+            log.warning("Could not save reminder: %s", e)
+            return None
+        return {"id": rid, "ts": now, "due_ts": float(due_ts), "text": text, "lang": lang}
+
+    def due_reminders(self, now: Optional[float] = None) -> List[dict]:
+        now = time.time() if now is None else float(now)
+        try:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT id, ts, due_ts, text, lang FROM reminders "
+                    "WHERE fired = 0 AND due_ts <= ? ORDER BY due_ts ASC LIMIT 20",
+                    (now,),
+                ).fetchall()
+        except sqlite3.Error as e:
+            log.warning("Could not read due reminders: %s", e)
+            return []
+        return [
+            {"id": r[0], "ts": r[1], "due_ts": r[2], "text": r[3], "lang": r[4]}
+            for r in rows
+        ]
+
+    def mark_reminder_fired(self, reminder_id: int) -> None:
+        try:
+            with self._lock:
+                self._conn.execute(
+                    "UPDATE reminders SET fired = 1 WHERE id = ?", (int(reminder_id),)
+                )
+                self._conn.commit()
+        except sqlite3.Error as e:
+            log.warning("Could not mark reminder fired: %s", e)
+
+    def pending_reminders(self, limit: int = 20) -> List[dict]:
+        try:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT id, ts, due_ts, text, lang FROM reminders "
+                    "WHERE fired = 0 ORDER BY due_ts ASC LIMIT ?",
+                    (int(limit),),
+                ).fetchall()
+        except sqlite3.Error as e:
+            log.warning("Could not list reminders: %s", e)
+            return []
+        return [
+            {"id": r[0], "ts": r[1], "due_ts": r[2], "text": r[3], "lang": r[4]}
+            for r in rows
+        ]
+
+    # ------------------------------------------------------------------
     # Maintenance
     # ------------------------------------------------------------------
 
@@ -1060,6 +1199,7 @@ class Memory:
             self._conn.execute("DELETE FROM places")
             self._conn.execute("DELETE FROM pet_activity")
             self._conn.execute("DELETE FROM facts")
+            self._conn.execute("DELETE FROM reminders")
             self._conn.execute("DELETE FROM rag_memories")
             self._conn.commit()
 

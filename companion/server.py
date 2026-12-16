@@ -58,13 +58,14 @@ from .memory import (
     Memory,
     backup_database,
 )
+from .news import fetch_it_news, format_news_briefing
 from .perception import FaceDetector, ObjectDetector, faces_available, objects_available, turn_angle_for_face
 from .pet_mode import OBJECT_NAMES, SEARCH_LINES, PetMode, object_query
 from .recorder import VideoRecorder
 from .robot import AUTO_RETURN_VOLTAGE, HEARTBEAT_TIMEOUT_SECS, Robot, dock_staging_pose, same_pose_origin, should_auto_return
 from .settings import DEFAULT_PROFILE, load_settings, save_settings
 from .sim_robot import SimRobot
-from .social import bollos_setup, is_placating, parse_spoken_number, pick_angry, pick_greeting, pick_grudge, pick_grudge_forgive, pick_joke, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock, pick_soft_angry, pick_song, random_bollos_target
+from .social import bollos_setup, is_placating, is_user_down, parse_spoken_number, pick_angry, pick_friend_support, pick_greeting, pick_grudge, pick_grudge_forgive, pick_joke, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock, pick_soft_angry, pick_song, random_bollos_target
 from .stt import VoskListener, stt_available
 from .tts import list_voices, preset_list, tts_available
 
@@ -601,6 +602,7 @@ class Hub:
         self._pending_lang_offer_ts = 0.0
         self._angry_face_idx = 0
         self._grudge_active = False
+        self._last_reminder_check = 0.0
         self._singing = False
         # Dual listening: during a listening window the other language's Vosk
         # model transcribes the same mic audio in parallel (PC-side only —
@@ -1122,6 +1124,7 @@ class Hub:
             "twin_session": bool(self._twin_session_active),
             "twin_accepted": bool(self._twin_accepted),
             "grudge_active": bool(self._grudge_active),
+            "friendship": self._friendship_stats(),
             "robot_link_ok": self.robot.link_ok,
             "heartbeat_age_s": (
                 round(age, 1) if (age := self.robot.heartbeat_age()) is not None else None
@@ -1375,6 +1378,87 @@ class Hub:
             label = f"a {label}"
         return f"{label} {d}".strip()
 
+    def _friendship_stats(self) -> dict:
+        """Best-friend stats for status/UI (always returns a complete dict)."""
+        fallback = {
+            "days_together": 1,
+            "user_messages": 0,
+            "cozmo_messages": 0,
+            "facts": 0,
+            "places": 0,
+            "people": 0,
+            "pending_reminders": 0,
+            "last_topic": None,
+            "hours_since_last": None,
+            "first_ts": None,
+            "last_ts": None,
+            "name": None,
+        }
+        try:
+            stats = dict(self.memory.relationship_stats())
+        except Exception:  # noqa: BLE001
+            stats = dict(fallback)
+        try:
+            if self._current_person_id:
+                person = self.memory.get_person(self._current_person_id)
+                if person and person.get("name"):
+                    stats["name"] = person["name"]
+        except Exception:  # noqa: BLE001
+            pass
+        return stats
+
+    def _reminder_when_label(self, due_ts: float, lang: Optional[str] = None) -> str:
+        """Human-friendly localized 'when' for a reminder due timestamp."""
+        code = lang or self.lang
+        es = not str(code).startswith("en")
+        now = time.time()
+        delta = max(0.0, float(due_ts) - now)
+        lt = time.localtime(due_ts)
+        nt = time.localtime(now)
+        hhmm = time.strftime("%H:%M", lt)
+        if delta <= 90 * 60:
+            mins = max(1, int(round(delta / 60.0)))
+            if mins < 60:
+                return (f"en {mins} minuto{'s' if mins != 1 else ''}" if es
+                        else f"in {mins} minute{'s' if mins != 1 else ''}")
+            h, m = divmod(mins, 60)
+            if not m:
+                return (f"en {h} hora{'s' if h != 1 else ''}" if es
+                        else f"in {h} hour{'s' if h != 1 else ''}")
+            return (f"en {h} h y {m} min" if es else f"in {h} h {m} min")
+        if lt[:3] == nt[:3]:
+            return f"hoy a las {hhmm}" if es else f"today at {hhmm}"
+        tomorrow = time.localtime(now + 86400)
+        if lt[:3] == tomorrow[:3]:
+            return f"mañana a las {hhmm}" if es else f"tomorrow at {hhmm}"
+        date = time.strftime("%d/%m", lt)
+        return f"el {date} a las {hhmm}" if es else f"on {date} at {hhmm}"
+
+    async def _check_due_reminders(self) -> None:
+        """Fire best-friend reminders whose time has come."""
+        try:
+            due = self.memory.due_reminders()
+        except Exception:  # noqa: BLE001
+            return
+        es = self.lang == "es"
+        for rem in due:
+            try:
+                self.memory.mark_reminder_fired(int(rem["id"]))
+            except Exception:  # noqa: BLE001
+                pass
+            text = str(rem.get("text") or "")
+            if not text:
+                continue
+            line = (
+                f"⏰ Oye, me pediste que te recordara: «{text}». ¡Que no se te olvide!"
+                if es else
+                f"⏰ Hey, you asked me to remind you: \"{text}\". Don't forget!"
+            )
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+            self.memory.add(KIND_COZMO, line, lang=self.lang, emotion=self.emotions.get())
+            if self.robot.connected:
+                self._speak_async(line)
+
     def _memory_answer(self) -> str:
         """Direct, factual answer to 'what do you know about me?'."""
         es = self.lang == "es"
@@ -1467,6 +1551,18 @@ class Hub:
                     "You can teach me your face with \"learn my face as [your name]\" "
                     "or say \"remember that ...\" so I save things about you."
                 )
+        try:
+            rel = self.memory.relationship_stats()
+        except Exception:  # noqa: BLE001
+            rel = {}
+        days = int(rel.get("days_together") or 1)
+        chats = int(rel.get("user_messages") or 0) + int(rel.get("cozmo_messages") or 0)
+        if chats:
+            parts.append(
+                f"Llevamos {days} día{'s' if days != 1 else ''} juntos y hemos hablado {chats} veces."
+                if es else
+                f"We've been together for {days} day{'s' if days != 1 else ''} and talked {chats} times."
+            )
         if facts:
             items = "; ".join(f["text"] for f in facts[:5])
             parts.append(
@@ -1521,6 +1617,30 @@ class Hub:
             lines.append(
                 "Person you are talking to: unidentified (face/name not recognized right now)."
             )
+        try:
+            rel = self.memory.relationship_stats()
+        except Exception:  # noqa: BLE001
+            rel = {}
+        days = int(rel.get("days_together") or 1)
+        rel_line = (
+            "Best friend relationship: you are the user's loyal best friend; "
+            f"you have known each other for {days} day(s); messages from them: "
+            f"{int(rel.get('user_messages') or 0)}, from you: "
+            f"{int(rel.get('cozmo_messages') or 0)}; facts remembered: "
+            f"{int(rel.get('facts') or 0)}."
+        )
+        hours = rel.get("hours_since_last")
+        if hours is not None:
+            rel_line += f" Hours since last chat: {hours}."
+            if hours >= 6:
+                rel_line += (
+                    " It has been a while: welcome them back warmly and ask how "
+                    "they have been."
+                )
+        lines.append(rel_line)
+        pending_rem = int(rel.get("pending_reminders") or 0)
+        if pending_rem:
+            lines.append(f"Reminders you promised to give them: {pending_rem}.")
         try:
             people = [p["name"] for p in self.memory.people() if p.get("name")]
         except Exception:  # noqa: BLE001
@@ -1757,7 +1877,9 @@ class Hub:
         # Memory intents typed in chat: answer / remember directly without
         # depending on the LLM (so it never invents personal facts).
         _special = parse(text)
-        if _special is not None and _special.action in ("know_me", "remember_fact"):
+        if _special is not None and _special.action in (
+            "know_me", "remember_fact", "remind_me", "list_reminders", "it_news"
+        ):
             await self.execute_command(_special)
             return
         self.emotions.interact()
@@ -1768,6 +1890,13 @@ class Hub:
         detected_lang = _detect_language(text)
         reply_lang = detected_lang or self.lang
         person_id = self._current_person_id
+        # Best friend mode: if the user sounds down, drop any grudge/insult
+        # and answer with warmth first (acid personality included).
+        friend_mode = is_user_down(text)
+        if friend_mode:
+            is_insult = False
+            self._grudge_active = False
+            self.emotions.set("sad", reason="friend needs me")
         if not acid:
             self._grudge_active = False
         # Acid Cozmo behaves like a grumpy human: after an insult he keeps
@@ -1849,6 +1978,18 @@ class Hub:
                 self._speak_async(reply, lang=reply_lang)
             return
         if not self.llm_ok():
+            if friend_mode:
+                # Offline best friend: curated warm reply instead of silence.
+                reply = pick_friend_support(reply_lang)
+                reply = self._maybe_offer_lang_switch(reply, detected_lang)
+                self.memory.add(
+                    KIND_COZMO, reply, lang=reply_lang, emotion="sad",
+                    person_id=person_id,
+                )
+                await self.broadcast({"type": "chat", "role": "cozmo", "text": reply})
+                if speak and self.robot.connected:
+                    self._speak_async(reply, lang=reply_lang)
+                return
             # Even with the LLM down, an other-language message still gets
             # the switch offer (in their language) instead of silence.
             if detected_lang and detected_lang != self.lang:
@@ -1877,6 +2018,7 @@ class Hub:
                     knowledge=knowledge,
                     lang=self.lang,
                     return_emotion=True,
+                    friend_mode=friend_mode,
                 ),
             )
         except RuntimeError as e:
@@ -1908,6 +2050,8 @@ class Hub:
                     pick_angry(reply_lang, severity=insult_severity or 1)
                     if acid else pick_soft_angry(reply_lang)
                 )
+            elif friend_mode:
+                reply = pick_friend_support(reply_lang)
             else:
                 reply = (
                     "Me he quedado sin palabras... qué incómodo."
@@ -3412,6 +3556,61 @@ class Hub:
                 self._speak_async(line)
             return
 
+        if cmd.action == "it_news":
+            es = self.lang == "es"
+            acid = getattr(self.llm, "personality", "") == "unleashed"
+            await self.log_to_ui(
+                "📰 Buscando las noticias más importantes de IT..."
+                if es else "📰 Fetching the top IT news...",
+                "info",
+            )
+            loop = asyncio.get_running_loop()
+            try:
+                items = await loop.run_in_executor(
+                    None,
+                    lambda: fetch_it_news(
+                        lang=self.lang,
+                        feeds_override=(self.config.news_feeds or None),
+                        count=self.config.news_count,
+                        timeout=self.config.news_timeout,
+                    ),
+                )
+            except Exception:  # noqa: BLE001
+                log.exception("IT news fetch failed")
+                items = []
+            if items:
+                line = format_news_briefing(items, lang=self.lang, acid=acid)
+            elif es:
+                line = (
+                    "📰 No tengo internet para traerte noticias, cabrón. "
+                    "Arregla el router o prueba en un rato."
+                    if acid else
+                    "📰 No he podido conectar con las fuentes de noticias "
+                    "(¿sin internet?). Prueba otra vez en un rato."
+                )
+            else:
+                line = (
+                    "📰 I've got no internet for your news, bastard. "
+                    "Fix the router or try again in a bit."
+                    if acid else
+                    "📰 I couldn't reach the news feeds (no internet?). "
+                    "Try again in a bit."
+                )
+            self.emotions.set("curious", reason="it news")
+            for item in items:
+                link = str(item.get("link") or "").strip()
+                if link:
+                    await self.log_to_ui(
+                        f"📰 {item.get('title', '')} — {link}", "info"
+                    )
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+            self.memory.add(
+                KIND_COZMO, line, lang=self.lang, emotion=self.emotions.get()
+            )
+            if r.connected:
+                self._speak_async(line)
+            return
+
         if cmd.action == "remember_fact":
             fact = (cmd.text or "").strip()
             es = self.lang == "es"
@@ -3425,6 +3624,62 @@ class Hub:
                 line = (
                     "Dime qué quieres que recuerde: «recuerda que ...»."
                     if es else "Tell me what to remember: \"remember that ...\"."
+                )
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+            self.memory.add(
+                KIND_COZMO, line, lang=self.lang, emotion=self.emotions.get()
+            )
+            if r.connected:
+                self._speak_async(line)
+            return
+
+        if cmd.action == "remind_me":
+            reminder_text = (cmd.text or "").strip()
+            es = self.lang == "es"
+            if reminder_text:
+                due_ts = float(cmd.due_ts or (time.time() + 3600))
+                self.memory.add_reminder(reminder_text, due_ts, lang=self.lang)
+                when = self._reminder_when_label(due_ts)
+                if getattr(self.llm, "personality", "") == "unleashed":
+                    line = (
+                        f"Vale, cabrón, apuntado: te lo recuerdo {when} — «{reminder_text}». No te escaquees."
+                        if es else
+                        f"Fine, bastard, noted: I'll remind you {when} — \"{reminder_text}\". Don't slack off."
+                    )
+                else:
+                    line = (
+                        f"¡Claro! Te lo recuerdo {when}: «{reminder_text}»."
+                        if es else
+                        f"Of course! I'll remind you {when}: \"{reminder_text}\"."
+                    )
+            else:
+                line = (
+                    "Dime qué te recuerdo: «recuérdame ...»."
+                    if es else "Tell me what to remind you about: \"remind me ...\"."
+                )
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+            self.memory.add(
+                KIND_COZMO, line, lang=self.lang, emotion=self.emotions.get()
+            )
+            if r.connected:
+                self._speak_async(line)
+            return
+
+        if cmd.action == "list_reminders":
+            es = self.lang == "es"
+            items = self.memory.pending_reminders(limit=5)
+            if items:
+                parts = [
+                    f"«{it['text']}» ({self._reminder_when_label(it['due_ts'])})"
+                    for it in items
+                ]
+                line = (
+                    "Tienes pendientes: " if es else "You have pending: "
+                ) + "; ".join(parts) + "."
+            else:
+                line = (
+                    "No tienes recordatorios pendientes."
+                    if es else "You have no pending reminders."
                 )
             await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
             self.memory.add(
@@ -5532,6 +5787,9 @@ class Hub:
                                     )
 
                             asyncio.create_task(_reconnect_once())
+                if time.time() - self._last_reminder_check >= 2.0:
+                    self._last_reminder_check = time.time()
+                    await self._check_due_reminders()
                 await self._maybe_warn_low_battery()
                 await self._maybe_auto_disconnect()
                 await self.broadcast(self.status())
