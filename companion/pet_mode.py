@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import logging
 import random
+import re
 import threading
 import time
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 log = logging.getLogger("companion.pet")
 
@@ -329,6 +330,150 @@ SCENE_NARRATE_GAP = 4.0  # minimum gap between scene narrations (new view)
 SCENE_REPEAT_SECS = 25.0  # re-comment an unchanged scene after this long
 SCENE_STALE_SECS = 20.0  # ignore scene snapshots older than this
 
+# Routines / battery / search memory lines.
+ROUTINE_LINES = {
+    "es": {
+        "night_sleep": [
+            "Es de noche: me voy a dormir. Buenas noches.",
+            "Ya es hora de descansar. Apago luces y sueño con cubos.",
+        ],
+        "night_off": [
+            "Es de noche y estoy despierto. Voy a descansar un poco.",
+            "Qué hora tan rara para explorar. Mejor descanso.",
+        ],
+        "morning": [
+            "Buenos días. ¿Hoy sí jugamos?",
+            "Huele a mañana. Tengo ganas de explorar.",
+        ],
+        "afternoon": [
+            "Buenas tardes. ¿Qué toca hoy?",
+            "La tarde está perfecta para una travesura.",
+        ],
+        "evening": [
+            "Se está acabando el día. Voy bajando el ritmo.",
+            "Buenas noches dentro de poco. Un último vistazo.",
+        ],
+        "low_battery": [
+            "Me queda poca batería: voy a descansar.",
+            "Batería baja. Mejor me quedo quietecito.",
+        ],
+        "charger_rest": [
+            "Estoy en el cargador. Aprovecho para descansar.",
+            "Recargando batería y paciencia.",
+        ],
+    },
+    "en": {
+        "night_sleep": [
+            "It's night time: I'm going to sleep. Good night.",
+            "Time to rest. Lights off and dreaming of cubes.",
+        ],
+        "night_off": [
+            "It's night and I'm awake. I'll rest for a bit.",
+            "A weird hour to explore. Better rest.",
+        ],
+        "morning": [
+            "Good morning. Are we playing today?",
+            "Smells like morning. I feel like exploring.",
+        ],
+        "afternoon": [
+            "Good afternoon. What's the plan?",
+            "The afternoon is perfect for some mischief.",
+        ],
+        "evening": [
+            "The day is winding down. Slowing down too.",
+            "Almost bedtime. One last look around.",
+        ],
+        "low_battery": [
+            "My battery is low: I'll rest.",
+            "Low battery. Better stay still.",
+        ],
+        "charger_rest": [
+            "I'm on the charger. Taking a little rest.",
+            "Recharging battery and patience.",
+        ],
+    },
+}
+
+SEARCH_LINES = {
+    "es": {
+        "start": "Modo búsqueda 🕵️ Voy a buscar {label}.",
+        "found_object": "¡Encontré {label}{dir}! 👀",
+        "found_person": "¡{label}, te encontré! ¿Jugamos?",
+        "found_cube": "¡Encontré el cubo! 🧱",
+        "not_found": "No encontré {label} por aquí. Sigo explorando.",
+        "wrong_person": "Ese es {name}, no {label}. Sigo buscando.",
+        "hint": "Creo que vi {label}{dir} hace un rato. Voy a comprobar.",
+        "memory": "Recuerdo que vi {label}{dir} {when}.",
+        "when_recent": "hace un rato",
+        "when_today": "hoy",
+        "when_yesterday": "ayer",
+        "cancelled": "Búsqueda cancelada. Vuelvo a explorar.",
+        "unsupported": "No sé reconocer «{raw}». Puedo buscar el cubo, personas o cosas como silla, taza, portátil, libro, móvil…",
+    },
+    "en": {
+        "start": "Search mode 🕵️ I'll look for {label}.",
+        "found_object": "Found {label}{dir}! 👀",
+        "found_person": "Found you, {label}! Shall we play?",
+        "found_cube": "Found the cube! 🧱",
+        "not_found": "I didn't find {label} around here. Back to exploring.",
+        "wrong_person": "That's {name}, not {label}. Still looking.",
+        "hint": "I think I saw {label}{dir} a while ago. Let me check.",
+        "memory": "I remember seeing {label}{dir} {when}.",
+        "when_recent": "a while ago",
+        "when_today": "today",
+        "when_yesterday": "yesterday",
+        "cancelled": "Search cancelled. Back to exploring.",
+        "unsupported": "I don't recognize \"{raw}\". I can search for the cube, people, or things like chair, cup, laptop, book, phone…",
+    },
+}
+
+_ARTICLES = {
+    "el", "la", "los", "las", "un", "una", "unos", "unas", "a", "al", "the", "an",
+}
+
+
+def _strip_articles(text: str) -> str:
+    words = re.findall(r"[^\W_]+", (text or "").lower(), re.UNICODE)
+    while words and words[0] in _ARTICLES:
+        words.pop(0)
+    return " ".join(words)
+
+
+def object_query(text: str) -> Tuple[Optional[str], str]:
+    """Map a spoken target to a COCO class label (or 'cube'), plus clean text."""
+    norm = _strip_articles(text)
+    if not norm:
+        return None, (text or "").strip()
+    if norm in ("cubo", "cubos", "cube", "cubes"):
+        return "cube", norm
+    for coco, names in OBJECT_NAMES.items():
+        for phrase in names.values():
+            stripped = _strip_articles(phrase)
+            if stripped and (
+                stripped == norm or stripped.rstrip("s") == norm.rstrip("s")
+            ):
+                return coco, norm
+    return None, norm
+
+
+def _same_name(a: Optional[str], b: Optional[str]) -> bool:
+    return bool(a and b) and _strip_articles(a) == _strip_articles(b)
+
+
+def _time_slot(hour: Optional[int] = None) -> str:
+    """Time-of-day routine slot for the current (or given) hour."""
+    try:
+        h = time.localtime().tm_hour if hour is None else int(hour)
+    except Exception:  # noqa: BLE001
+        h = 12
+    if h >= 22 or h < 7:
+        return "night"
+    if h < 12:
+        return "morning"
+    if h < 20:
+        return "afternoon"
+    return "evening"
+
 
 def _join_items(items: List[str], lang: str) -> str:
     if not items:
@@ -381,6 +526,10 @@ class PetMode:
         narrate: bool = True,
         playful: bool = True,
         play_cubes: bool = True,
+        routines: bool = True,
+        memory: bool = True,
+        battery_info: Optional[Callable[[], dict]] = None,
+        busy_hook: Optional[Callable[[], bool]] = None,
     ) -> None:
         self._robot = robot
         self._emotions = emotions
@@ -390,13 +539,26 @@ class PetMode:
         self.narrate = bool(narrate)
         self.playful = bool(playful)
         self.play_cubes = bool(play_cubes)
+        self.routines = bool(routines)
+        self.use_memory = bool(memory)
         self._owner_info = owner_info
         self._sing_hook = sing_hook
         self._home_hook = home_hook
         self._base_info = base_info
         self._scene_hook = scene_hook
+        self._battery_info = battery_info
+        self._busy_hook = busy_hook
         self._last_scene_sig: Optional[tuple] = None
         self._last_narrate_ts = 0.0
+        self._search: Optional[dict] = None
+        self._search_started = 0.0
+        self._search_steps = 0
+        self._search_wrong_ts = 0.0
+        self._last_night_line_ts = 0.0
+        self._last_night_home_ts = 0.0
+        self._last_low_bat_ts = 0.0
+        self._last_memory_ts = 0.0
+        self._last_memory_key: Optional[tuple] = None
         self._cube_routine_idx = 0
         self._on_action = on_action
         self._min = min_interval
@@ -431,7 +593,26 @@ class PetMode:
         self._stop.set()
         with self._lock:
             self._running = False
+        self._search = None
         log.info("Pet mode stopped")
+
+    @property
+    def search_target(self) -> Optional[str]:
+        return self._search.get("raw") if self._search else None
+
+    def start_search(self, target: dict) -> None:
+        """Start a target search (cube / person / object) during pet mode."""
+        self._search = dict(target or {})
+        self._search_started = time.time()
+        self._search_steps = 0
+        self._search_wrong_ts = 0.0
+
+    def cancel_search(self) -> bool:
+        had = self._search is not None
+        self._search = None
+        self._search_steps = 0
+        self._search_wrong_ts = 0.0
+        return had
 
     def sing_now(self) -> bool:
         """Sing right now through the pet song hook (pet-mode sing test)."""
@@ -458,6 +639,12 @@ class PetMode:
             return
         if time.time() - self._emotions.last_interaction < USER_IDLE_GRACE:
             return  # the user is actively playing; do not interrupt
+        if self._busy_hook:
+            try:
+                if self._busy_hook():
+                    return  # user speaking/listening or another activity running
+            except Exception:  # noqa: BLE001
+                pass
         description = self._choose_and_run()
         if description and self._on_action:
             try:
@@ -486,6 +673,26 @@ class PetMode:
             )
             self._robot.submit(self._wrap(lambda: self._robot.say(line)))
             return "pide que lo pongan derecho 🙃"
+        now = time.time()
+        if self._search:
+            return self._search_step(tel)
+        slot = _time_slot() if self.routines else "afternoon"
+        if self.routines and slot == "night":
+            return self._night_routine(tel)
+        battery = self._battery_now()
+        if battery and not battery.get("on_charger") and battery.get("low"):
+            if self._base_marked():
+                if now - self._last_low_bat_ts > 90:
+                    self._last_low_bat_ts = now
+                    if self._home_hook:
+                        self._home_hook()
+                return "batería baja: vuelve a su base 🔋"
+            if now - self._last_low_bat_ts > 120:
+                self._last_low_bat_ts = now
+                line = random.choice(ROUTINE_LINES[self.lang]["low_battery"])
+                self._robot.submit(self._wrap(self._rest_pose))
+                self._robot.submit(self._wrap(lambda l=line: self._robot.say(l)))
+            return "descansa por batería baja 🔋"
         try:
             if self.play_cubes and self._robot.cube_fresh() and not tel.get("on_charger"):
                 kind = ("line", "bring", "stack", "play")[self._cube_routine_idx % 4]
@@ -523,14 +730,22 @@ class PetMode:
                 if self._home_hook:
                     self._home_hook()
                 return "volviendo a su base 🏠"
+        # On the charger, rest more often (battery-friendly and calmer).
+        if self.routines and tel.get("on_charger"):
+            chance = 0.45 if slot == "evening" else 0.25
+            if random.random() < chance:
+                self._robot.submit(self._wrap(lambda: self._robot.move_head(0.1)))
+                if random.random() < 0.35:
+                    line = random.choice(ROUTINE_LINES[self.lang]["charger_rest"])
+                    self._robot.submit(self._wrap(lambda l=line: self._robot.say(l)))
+                return "descansa en el cargador 🔋"
         # Narrate what he is seeing: whenever the scene has objects (new or
         # changed, or unchanged for a while), comment on them before doing
         # anything else so pet mode verbalizes its view as it goes.
-        scene = self._get_scene()
+        scene = self._get_scene() if self.narrate else None
         if scene:
             names = self._scene_names(scene)
             sig = tuple(names)
-            now = time.time()
             if names and now - self._last_narrate_ts >= SCENE_NARRATE_GAP and (
                 sig != self._last_scene_sig
                 or now - self._last_narrate_ts >= SCENE_REPEAT_SECS
@@ -548,17 +763,23 @@ class PetMode:
         # Physical exploration is the default idle behavior (owner's spec:
         # look at things and explore a bit): scan, turn and drive a short
         # stretch, so pet mode feels like wandering, not just talking.
-        if emotion not in ("tired", "sad", "scared") and random.random() < EXPLORE_CHANCE:
+        explore_chance = EXPLORE_CHANCE
+        if self.routines:
+            explore_chance = {"morning": 0.7, "afternoon": 0.6, "evening": 0.45}.get(
+                slot, EXPLORE_CHANCE
+            )
+        if emotion not in ("tired", "sad", "scared") and random.random() < explore_chance:
             self._robot.submit(self._wrap(self._explore_move))
             return "explora moviéndose 🧭"
         # Random singing burst: Cozmo just starts singing a rude song on his
         # own (not when tired/sad/scared). The song itself runs on the hub
         # via the hook so it can rotate voice presets line by line.
+        sing_chance = SING_RANDOM_CHANCE * (0.5 if slot == "evening" else 1.0)
         if (
             self.playful
             and self._sing_hook
             and emotion not in ("tired", "sad", "scared")
-            and random.random() < SING_RANDOM_CHANCE
+            and random.random() < sing_chance
         ):
             self._sing_hook()
             return "canta una canción al azar 🎤"
@@ -629,7 +850,8 @@ class PetMode:
         # Routine-breaker: about 1 in 4 actions is a surprise (joke, spin,
         # light party or compliment) so free mode never feels mechanical.
         # Driving surprises are skipped on the charger (motor peaks).
-        if self.playful and emotion not in ("tired", "sad", "scared") and random.random() < 0.25:
+        surprise_chance = 0.25 if slot in ("morning", "afternoon") else 0.15
+        if self.playful and emotion not in ("tired", "sad", "scared") and random.random() < surprise_chance:
             def _party() -> None:
                 self._robot.set_lights((255, 0, 255))
                 self._robot.dance()
@@ -671,12 +893,276 @@ class PetMode:
                     options.append(("comenta lo que ve 👀", self._observe))
             except Exception:  # noqa: BLE001
                 pass
+        # Place memory: occasionally recall where something was last seen.
+        if (
+            self.use_memory
+            and scene is not None
+            and self._memory_places(scene)
+            and time.time() - self._last_memory_ts > 45
+        ):
+            options.append(("recuerda dónde vio algo 🧠", lambda s=scene: self._say_memory(s)))
+        # Time-of-day routine flavour (morning / afternoon / evening).
+        if self.routines:
+            routine_pool = ROUTINE_LINES[self.lang].get(slot) or []
+            if routine_pool and random.random() < 0.4:
+                rline = random.choice(routine_pool)
+                options.append(
+                    (f"rutina ({slot}): «{rline}»", lambda l=rline: self._robot.say(l))
+                )
         if not options:
             return None
 
         description, action = random.choice(options)
         self._robot.submit(self._wrap(action))
         return description
+
+    # ------------------------------------------------------------------
+    # Routines / battery / search / place memory
+    # ------------------------------------------------------------------
+
+    def _base_marked(self) -> bool:
+        try:
+            bi = self._base_info() if self._base_info else None
+        except Exception:  # noqa: BLE001
+            bi = None
+        return bool(bi and bi.get("marked") and not bi.get("on_charger"))
+
+    def _battery_now(self) -> dict:
+        if not self._battery_info:
+            return {}
+        try:
+            info = dict(self._battery_info() or {})
+        except Exception:  # noqa: BLE001
+            return {}
+        low = False
+        try:
+            if info.get("pct") is not None and float(info["pct"]) <= 22:
+                low = True
+        except (TypeError, ValueError):
+            pass
+        try:
+            if info.get("voltage") is not None and float(info["voltage"]) <= 3.68:
+                low = True
+        except (TypeError, ValueError):
+            pass
+        info["low"] = bool(info.get("low", low))
+        return info
+
+    def _night_routine(self, tel: dict) -> Optional[str]:
+        now = time.time()
+        lines = ROUTINE_LINES[self.lang]
+        if tel.get("on_charger"):
+            self._robot.submit(self._wrap(self._rest_pose))
+            if now - self._last_night_line_ts > 600:
+                self._last_night_line_ts = now
+                line = random.choice(lines["night_sleep"])
+                self._robot.submit(self._wrap(lambda l=line: self._robot.say(l)))
+            return "duerme en su cargador (rutina nocturna) 😴"
+        if self._base_marked() and self._home_hook:
+            if now - self._last_night_home_ts > 300:
+                self._last_night_home_ts = now
+                self._home_hook()
+                return "vuelve a su base por la noche 🏠"
+        self._robot.submit(self._wrap(lambda: self._robot.move_head(0.08)))
+        if now - self._last_night_line_ts > 600:
+            self._last_night_line_ts = now
+            line = random.choice(lines["night_off"])
+            self._robot.submit(self._wrap(lambda l=line: self._robot.say(l)))
+        return "descansa (rutina nocturna) 😴"
+
+    def _search_step(self, tel: dict) -> Optional[str]:
+        target = dict(self._search or {})
+        lang = "es" if self.lang == "es" else "en"
+        lines = SEARCH_LINES[lang]
+        kind = target.get("kind")
+        canonical = target.get("canonical")
+        label = target.get("label") or target.get("raw") or ("eso" if lang == "es" else "it")
+        now = time.time()
+        self._search_steps += 1
+
+        if kind == "cube":
+            try:
+                found = bool(self._robot.cube_fresh())
+            except Exception:  # noqa: BLE001
+                found = False
+            if found:
+                return self._search_found(target)
+        elif kind == "person":
+            try:
+                info = (self._owner_info() or {}) if self._owner_info else {}
+            except Exception:  # noqa: BLE001
+                info = {}
+            faces = int(info.get("faces", 0) or 0)
+            name = info.get("name")
+            if faces >= 1 and not info.get("not_human"):
+                if name and _same_name(name, canonical):
+                    return self._search_found(target)
+                if name:
+                    if now - self._search_wrong_ts > 30:
+                        self._search_wrong_ts = now
+                        line = lines["wrong_person"].format(name=name, label=label)
+                        self._robot.submit(self._wrap(lambda l=line: self._robot.say(l)))
+                        return f"busca a {label}: vio a {name}, sigue 🔍"
+                else:
+                    self._robot.submit(self._wrap(self._track_person))
+                    return f"sigue a una persona para ver si es {label} 👁️"
+        else:
+            scene = self._get_scene()
+            names = self._scene_names(scene) if scene else []
+            if scene and canonical and canonical in names:
+                direction = next(
+                    (o.get("direction") for o in _scene_object_list(scene)
+                     if o["name"] == canonical),
+                    None,
+                )
+                return self._search_found(target, direction)
+            if scene and not canonical:
+                # Unknown-vocabulary fallback: match by translated label words.
+                for obj in _scene_object_list(scene):
+                    nm = OBJECT_NAMES.get(obj["name"], {}).get(lang, "")
+                    if nm and _strip_articles(nm) == _strip_articles(label):
+                        return self._search_found(target, obj.get("direction"))
+
+        if self._search_steps > 16 or now - self._search_started > 240:
+            self._search = None
+            line = lines["not_found"].format(label=label)
+            self._robot.submit(self._wrap(lambda l=line: self._robot.say(l)))
+            return f"no encontró {label} 🔍"
+
+        if self._search_steps <= 2 and self.use_memory:
+            hint = self._search_hint(target)
+            if hint:
+                def _hint_then_scan(l=hint):
+                    self._robot.say(l)
+                    self._safe_look()
+                    self._narrate_scene(only_new=True)
+
+                self._robot.submit(self._wrap(_hint_then_scan))
+                return f"busca {label}: recuerda dónde lo vio 🧠"
+
+        if self._search_steps % 2 == 1:
+            def _scan():
+                self._safe_look()
+                self._narrate_scene(only_new=True)
+
+            self._robot.submit(self._wrap(_scan))
+            return f"busca {label} 🔍"
+
+        def _move():
+            try:
+                on_charger = bool((self._robot.telemetry() or {}).get("on_charger"))
+            except Exception:  # noqa: BLE001
+                on_charger = True
+            if on_charger:
+                self._head_scan()
+            else:
+                self._safe_turn(random.choice([-1, 1]) * random.uniform(30, 75))
+                if not self._blocked():
+                    self._short_drive(55.0, 0.75)
+            self._narrate_scene(only_new=True)
+
+        self._robot.submit(self._wrap(_move))
+        return f"busca {label} 🧭"
+
+    def _search_found(self, target: dict, direction: Optional[str] = None) -> str:
+        self._search = None
+        self._search_steps = 0
+        lang = "es" if self.lang == "es" else "en"
+        lines = SEARCH_LINES[lang]
+        kind = target.get("kind")
+        label = target.get("label") or target.get("raw") or "eso"
+        if kind == "cube":
+            line = lines["found_cube"]
+        elif kind == "person":
+            line = lines["found_person"].format(label=label)
+        else:
+            d = _DIRECTIONS[lang].get(direction or "", "")
+            dir_part = f" {d}" if d else ""
+            line = lines["found_object"].format(label=label, dir=dir_part)
+        self._robot.submit(self._wrap(lambda l=line: self._robot.say(l)))
+        return f"encontró {label} ✅"
+
+    def _search_hint(self, target: dict) -> Optional[str]:
+        if not self.use_memory:
+            return None
+        scene = self._get_scene()
+        places = (scene or {}).get("known_places") or []
+        kind = target.get("kind")
+        canonical = target.get("canonical")
+        match = None
+        for p in places:
+            if not isinstance(p, dict):
+                continue
+            if kind == "person" and p.get("kind") == "person" and canonical and _same_name(p.get("name"), canonical):
+                match = p
+                break
+            if kind == "object" and p.get("kind") == "object" and canonical and p.get("name") == canonical:
+                match = p
+                break
+        if not match:
+            return None
+        age = time.time() - float(match.get("ts") or 0.0)
+        if age > 6 * 3600:
+            return None
+        lang = "es" if self.lang == "es" else "en"
+        label = target.get("label") or target.get("raw") or "eso"
+        if kind == "person" and lang == "es":
+            label = f"a {label}"
+        d = _DIRECTIONS[lang].get(match.get("direction") or "", "")
+        dir_part = f" {d}" if d else ""
+        return SEARCH_LINES[lang]["hint"].format(label=label, dir=dir_part)
+
+    def _memory_places(self, scene: dict) -> List[dict]:
+        places = []
+        for p in (scene or {}).get("known_places") or []:
+            if not isinstance(p, dict):
+                continue
+            if p.get("kind") not in ("object", "person") or not p.get("name"):
+                continue
+            if time.time() - float(p.get("ts") or 0.0) >= 86400:
+                continue
+            places.append(p)
+        places.sort(key=lambda p: float(p.get("ts") or 0.0), reverse=True)
+        if self._last_memory_key:
+            rotated = [
+                p for p in places
+                if (p.get("kind"), p.get("name")) != self._last_memory_key
+            ]
+            if rotated:
+                places = rotated
+        # Objects are more fun to mention than people; prefer them.
+        places.sort(key=lambda p: 0 if p.get("kind") == "object" else 1)
+        return places
+
+    def _say_memory(self, scene: dict) -> Optional[str]:
+        places = self._memory_places(scene)
+        if not places:
+            return None
+        p = places[0]
+        lang = "es" if self.lang == "es" else "en"
+        lines = SEARCH_LINES[lang]
+        kind = p.get("kind")
+        name = str(p.get("name") or "")
+        if kind == "object":
+            label = OBJECT_NAMES.get(name, {}).get(lang) or name.replace("_", " ")
+        else:
+            label = name
+        if kind == "person" and lang == "es":
+            label = f"a {label}"
+        d = _DIRECTIONS[lang].get(p.get("direction") or "", "")
+        dir_part = f" {d}" if d else ""
+        age = time.time() - float(p.get("ts") or 0.0)
+        if age < 3600:
+            when = lines["when_recent"]
+        elif age < 12 * 3600:
+            when = lines["when_today"]
+        else:
+            when = lines["when_yesterday"]
+        line = lines["memory"].format(label=label, dir=dir_part, when=when)
+        self._last_memory_ts = time.time()
+        self._last_memory_key = (kind, name)
+        self._robot.say(line)
+        return line
 
     def _blocked(self) -> bool:
         """True when moving is unsafe right now (held, cliff edge, falling)."""
@@ -904,7 +1390,7 @@ class PetMode:
             self._safe_look()
         except Exception:  # noqa: BLE001
             pass
-        scene = self._get_scene()
+        scene = self._get_scene() if self.narrate else None
         if scene:
             line = self._narrate_scene(scene, only_new=False, allow_empty=True)
             if line:
@@ -923,7 +1409,7 @@ class PetMode:
 
     def _get_scene(self) -> Optional[dict]:
         """Ask the server for a fresh view snapshot, or None if unavailable."""
-        if not self.narrate or not self._scene_hook:
+        if not self._scene_hook:
             return None
         try:
             scene = self._scene_hook()
@@ -1019,6 +1505,8 @@ class PetMode:
         narrated one, or enough time must have passed, so exploring doesn't
         repeat the same sentence every time. Returns the spoken line or None.
         """
+        if not self.narrate:
+            return None
         now = time.time()
         if scene is None:
             scene = self._get_scene()

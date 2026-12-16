@@ -34,6 +34,22 @@ CREATE TABLE IF NOT EXISTS persons (
     last_seen  REAL,
     created    REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS places (
+    kind       TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    direction  TEXT,
+    x          REAL,
+    y          REAL,
+    angle_deg  REAL,
+    ts         REAL NOT NULL,
+    PRIMARY KEY (kind, name)
+);
+CREATE TABLE IF NOT EXISTS pet_activity (
+    id   INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts   REAL NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'action',
+    text TEXT NOT NULL
+);
 """
 
 # Kinds stored in the table.
@@ -304,6 +320,116 @@ class Memory:
         except sqlite3.Error as e:
             log.warning("Could not delete person: %s", e)
 
+    # ------------------------------------------------------------------
+    # Places memory (where objects / people were last seen)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _place_dict(row) -> dict:
+        return {
+            "kind": row[0],
+            "name": row[1],
+            "direction": row[2],
+            "x": row[3],
+            "y": row[4],
+            "angle_deg": row[5],
+            "ts": row[6],
+        }
+
+    def remember_place(
+        self,
+        kind: str,
+        name: str,
+        direction: Optional[str] = None,
+        x: Optional[float] = None,
+        y: Optional[float] = None,
+        angle_deg: Optional[float] = None,
+    ) -> None:
+        """Store the latest place where an object (or person) was seen."""
+        kind = (kind or "").strip().lower()
+        name = (name or "").strip()
+        if not kind or not name:
+            return
+        try:
+            with self._lock:
+                self._conn.execute(
+                    "INSERT INTO places (kind, name, direction, x, y, angle_deg, ts) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(kind, name) DO UPDATE SET "
+                    "direction = excluded.direction, x = excluded.x, y = excluded.y, "
+                    "angle_deg = excluded.angle_deg, ts = excluded.ts",
+                    (kind, name, direction, x, y, angle_deg, time.time()),
+                )
+                self._conn.commit()
+        except sqlite3.Error as e:
+            log.warning("Could not remember place: %s", e)
+
+    def last_place(self, kind: str, name: str) -> Optional[dict]:
+        try:
+            with self._lock:
+                row = self._conn.execute(
+                    "SELECT kind, name, direction, x, y, angle_deg, ts "
+                    "FROM places WHERE kind = ? AND lower(name) = lower(?)",
+                    (kind, name),
+                ).fetchone()
+        except sqlite3.Error as e:
+            log.warning("Could not read place: %s", e)
+            return None
+        return self._place_dict(row) if row else None
+
+    def places(self, limit: int = 20) -> List[dict]:
+        """Newest-first remembered places."""
+        try:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT kind, name, direction, x, y, angle_deg, ts "
+                    "FROM places ORDER BY ts DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+        except sqlite3.Error as e:
+            log.warning("Could not list places: %s", e)
+            return []
+        return [self._place_dict(r) for r in rows]
+
+    # ------------------------------------------------------------------
+    # Pet activity history (what the autonomous pet saw / did)
+    # ------------------------------------------------------------------
+
+    def add_activity(self, text: str, kind: str = "action") -> None:
+        text = (text or "").strip()[:300]
+        if not text:
+            return
+        try:
+            with self._lock:
+                self._conn.execute(
+                    "INSERT INTO pet_activity (ts, kind, text) VALUES (?, ?, ?)",
+                    (time.time(), kind, text),
+                )
+                self._conn.execute(
+                    "DELETE FROM pet_activity WHERE id NOT IN "
+                    "(SELECT id FROM pet_activity ORDER BY id DESC LIMIT 300)"
+                )
+                self._conn.commit()
+        except sqlite3.Error as e:
+            log.warning("Could not store pet activity: %s", e)
+
+    def activity(self, limit: int = 50) -> List[dict]:
+        """Newest-first pet activity entries."""
+        try:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT ts, kind, text FROM pet_activity ORDER BY id DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+        except sqlite3.Error as e:
+            log.warning("Could not read pet activity: %s", e)
+            return []
+        return [
+            {"ts": r[0], "time": time.strftime("%H:%M:%S", time.localtime(r[0])),
+             "kind": r[1], "text": r[2]}
+            for r in rows
+        ]
+
     def count(self) -> int:
         with self._lock:
             return int(self._conn.execute("SELECT COUNT(*) FROM interactions").fetchone()[0])
@@ -316,6 +442,8 @@ class Memory:
         with self._lock:
             self._conn.execute("DELETE FROM interactions")
             self._conn.execute("DELETE FROM persons")
+            self._conn.execute("DELETE FROM places")
+            self._conn.execute("DELETE FROM pet_activity")
             self._conn.commit()
 
     def close(self) -> None:

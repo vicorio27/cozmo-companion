@@ -46,7 +46,7 @@ const I18N = {
     boredom_label: "Aburrimiento",
     talk: "🎤 Hablar con Cozmo",
     narrate: "Narrar",
-    pet_hint: "🐾 Mascota autónoma: actúa solo cada 10–25 s, explora moviéndose y mirando, te ve llegar, cuenta chistes, rompe la rutina y juega con cubos. (Esto no es el modo de conversación Libre.)",
+    pet_hint: "🐾 Mascota autónoma: actúa solo cada 10–25 s, explora, narra lo que ve, te escucha con «Cozmo…», busca objetos o personas («busca una taza», «busca a Alejo»), recuerda dónde los vio, tiene rutinas por hora/batería y juega con cubos. (Esto no es el modo de conversación Libre.)",
     voice_title: "Voz del PC (TTS)", voice_preset_title: "Tipo de voz",
     voice_test_title: "Probar voz", voice_auto: "Automática (idioma)",
     anim_none: "— sin animaciones —", anim_assets_missing: "Faltan recursos de pycozmo",
@@ -70,6 +70,9 @@ const I18N = {
     cube_game: "⚡ Quick Tap",
     diary_title: "📖 Diario de Cozmo", diary_refresh: "Recargar diario",
     diary_empty: "Todavía sin recuerdos: habla con Cozmo y quedarán aquí.",
+    pet_activity_title: "🐾 Actividad de la mascota", pet_activity_refresh: "Recargar actividad",
+    pet_activity_empty: "Todavía sin actividad: activa 🐾 Mascota y aquí verás lo que ve y hace.",
+    pet_activity_searching: "🕵️ Buscando",
     photos_refresh: "Recargar galería",
     photos_empty: "Sin fotos todavía. Pulsa 📸 y aparecerán aquí.",
   },
@@ -114,7 +117,7 @@ const I18N = {
     boredom_label: "Boredom",
     talk: "🎤 Talk to Cozmo",
     narrate: "Narrate",
-    pet_hint: "🐾 Pet autonomy: acts on his own every 10–25 s, explores moving and looking around, spots you arriving, tells jokes, breaks the routine and plays with cubes. (This is not the Hands-free conversation mode.)",
+    pet_hint: "🐾 Pet autonomy: acts on his own every 10–25 s, explores, narrates what he sees, listens for \"Cozmo…\", searches for objects or people (\"find a cup\", \"find Alejo\"), remembers where he saw them, follows time/battery routines and plays with cubes. (This is not the Hands-free conversation mode.)",
     anim_none: "— no animations —", anim_assets_missing: "pycozmo resources missing",
     anim_play_title: "Play animation", anim_refresh_title: "Reload list",
     anim_group_face: "👁️ Eyes / face", anim_group_all: "All animations",
@@ -136,6 +139,9 @@ const I18N = {
     cube_game: "⚡ Quick Tap",
     diary_title: "📖 Cozmo's diary", diary_refresh: "Reload diary",
     diary_empty: "No memories yet: talk to Cozmo and they'll land here.",
+    pet_activity_title: "🐾 Pet activity", pet_activity_refresh: "Reload activity",
+    pet_activity_empty: "No activity yet: turn on 🐾 Pet and you'll see what he sees and does here.",
+    pet_activity_searching: "🕵️ Searching",
     photos_refresh: "Reload gallery",
     photos_empty: "No photos yet. Press 📸 and they'll appear here.",
   },
@@ -185,7 +191,7 @@ const HELP_TEXTS = {
     dance: "Cozmo baila una animación de fiesta. También baila cuando detecta tu risa o sonrisas.",
     sing: "Cozmo canta una canción corta grosera con humor negro verso a verso (voz rotando por verso). También por voz: «canta una canción». En modo mascota también canta al azar de vez en cuando, sin que nadie se lo pida.",
     look: "Explorar: Cozmo mira alrededor girando la cabeza (y el cuerpo si no está en el cargador).",
-    pet: "Mascota autónoma: Cozmo actúa solo cada 10–25 s (baila, cuenta chistes, canta al azar, te ve llegar, narra lo que ve con YOLO, juega con cubos). En el asistente de configuración eliges si arranca así y qué opciones tiene (narración, chistes/canciones, cubos). Ojo: esto NO es el modo de conversación Libre del micrófono.",
+    pet: "Mascota autónoma: Cozmo actúa solo cada 10–25 s (explora, narra lo que ve con YOLO, te escucha con «Cozmo…», busca objetos o personas, recuerda dónde los vio, tiene rutinas por hora/batería, baila, cuenta chistes y juega con cubos). En el asistente eliges si arranca así y sus opciones. También tiene historial de actividad. Ojo: esto NO es el modo de conversación Libre del micrófono.",
     narrate: "Narración: Cozmo va diciendo en voz alta lo que hace (recoge, se asusta, se duerme…).",
     lights: "Luces traseras: toca un color para encender la mochila de ese color.",
     color_custom: "Elige cualquier color personalizado para la luz trasera.",
@@ -244,7 +250,7 @@ const HELP_TEXTS = {
     dance: "Cozmo dances a party animation. He also dances when he detects your laughter or smiles.",
     sing: "Cozmo sings a short rude dark-humour song line by line (rotating voice per line). Also by voice: 'sing a song'. In pet mode he also sings randomly every now and then, unprompted.",
     look: "Explore: Cozmo looks around turning his head (and body if he is off the charger).",
-    pet: "Autonomous Pet: Cozmo acts on his own every 10–25 s (dances, jokes, sings at random, spots you arriving, narrates what he sees with YOLO, plays with cubes). The setup wizard chooses whether he starts this way and its options (narration, jokes/songs, cubes). Note: this is NOT the Hands-free microphone mode.",
+    pet: "Autonomous Pet: Cozmo acts on his own every 10–25 s (explores, narrates what he sees with YOLO, listens for \"Cozmo…\", searches for objects or people, remembers where he saw them, follows time/battery routines, dances, jokes and plays with cubes). The setup wizard chooses whether he starts this way and its options; he also keeps an activity history. Note: this is NOT the Hands-free microphone mode.",
     narrate: "Narration: Cozmo says out loud what he is doing (picking up, startled, falling asleep…).",
     lights: "Backpack lights: tap a color to light the backpack in that color.",
     color_custom: "Pick any custom color for the backpack light.",
@@ -475,6 +481,7 @@ function handleMessage(msg) {
     case "anim_list": onAnimList(msg); break;
     case "voices": onVoices(msg); break;
     case "models": onModels(msg); break;
+    case "pet_activity": renderPetActivity(msg.entries); break;
     case "pong": break;
   }
 }
@@ -633,6 +640,11 @@ function onStatus(s) {
   if (s.settings) {
     const cubeCard = document.querySelector(".cube-card");
     if (cubeCard) cubeCard.style.display = s.settings.cubes_enabled === false ? "none" : "";
+  }
+  const searchState = $("pet-search-state");
+  if (searchState) {
+    searchState.textContent = s.pet_search
+      ? `${t("pet_activity_searching")}: ${s.pet_search}` : "";
   }
 
   // Recording + faces + wake-word
@@ -1089,6 +1101,43 @@ async function loadDiary() {
 }
 $("btn-diary-refresh").addEventListener("click", loadDiary);
 
+/* ---------------- Pet activity history ---------------- */
+function renderPetActivity(entries) {
+  const box = $("pet-activity-list");
+  if (!box) return;
+  const list = entries || [];
+  box.innerHTML = "";
+  if (!list.length) {
+    const p = document.createElement("p");
+    p.className = "hint";
+    p.textContent = t("pet_activity_empty");
+    box.appendChild(p);
+    return;
+  }
+  for (const e of list) {
+    const div = document.createElement("div");
+    div.className = "diary-item";
+    const when = document.createElement("span");
+    when.className = "diary-when";
+    when.textContent = e.time || new Date((e.ts || 0) * 1000).toLocaleTimeString();
+    const icon = document.createElement("b");
+    icon.textContent = ` ${e.kind === "action" ? "🐾" : "•"} `;
+    const body = document.createElement("span");
+    body.textContent = e.text;
+    div.append(when, icon, body);
+    box.appendChild(div);
+  }
+}
+
+async function loadPetActivity() {
+  try {
+    const resp = await fetch("/api/pet_activity");
+    const data = await resp.json();
+    renderPetActivity(data.entries || []);
+  } catch (e) { /* activity is best-effort */ }
+}
+$("btn-pet-activity-refresh").addEventListener("click", loadPetActivity);
+
 /* ---------------- STT ---------------- */
 function updateTalkHint() {
   const hint = $("talk-hint");
@@ -1418,6 +1467,8 @@ const CMD_GROUPS = [
       { label: { es: "🐾 Modo mascota", en: "🐾 Pet mode" }, cmd: { es: "modo mascota", en: "pet mode" } },
       { label: { es: "🎮 Modo juego", en: "🎮 Game mode" }, cmd: { es: "modo juego", en: "game mode" } },
       { label: { es: "🔍 Modo búsqueda", en: "🔍 Search mode" }, cmd: { es: "modo búsqueda", en: "search mode" } },
+      { label: { es: "🕵️ Busca una taza", en: "🕵️ Find a cup" }, cmd: { es: "busca una taza", en: "find a cup" } },
+      { label: { es: "🛑 Para de buscar", en: "🛑 Stop searching" }, cmd: { es: "para de buscar", en: "stop searching" } },
       { label: { es: "🗣️ Wake «Cozmo»", en: "🗣️ Wake \"Cozmo\"" }, cmd: { es: "modo wake", en: "wake mode" } },
       { label: { es: "🔌 Sal del cargador", en: "🔌 Leave charger" }, cmd: { es: "cozmo sal del cargador", en: "cozmo leave the charger" } },
       { label: { es: "💬 ¿Cómo estás?", en: "💬 How are you?" }, cmd: { es: "cozmo cómo estás", en: "cozmo how are you" } },
@@ -1649,6 +1700,12 @@ const WZ = {
     petPlayfulDesc: "De vez en cuando cuenta un chiste, canta una canción grosera o hace una fiesta de luces.",
     petCubesLabel: "🧱 Jugar con cubos",
     petCubesDesc: "Si ve un cubo reciente, va a buscarlo, empujarlo o jugar con él.",
+    petVoiceLabel: "🗣️ Escucharte mientras es mascota",
+    petVoiceDesc: "Si dices «Cozmo…» durante el modo mascota, te responde sin pulsar Hablar (necesita micrófono/Vosk).",
+    petRoutinesLabel: "🕰️ Rutinas por hora y batería",
+    petRoutinesDesc: "Duerme de noche, juega de día, descansa en el cargador y vuelve a su base si la batería baja.",
+    petMemoryLabel: "🧠 Memoria de lugares",
+    petMemoryDesc: "Recuerda dónde vio cada objeto o persona y lo usa al buscar o comentar.",
     searchLabel: "🔍 Modo búsqueda",
     searchDesc: "Di «modo búsqueda» o «googlea…»: Cozmo se burla, pregunta qué buscar y responde con tu modelo de IA local.",
     cubesModeLabel: "🎮 Modo juego y cubos",
@@ -1738,6 +1795,12 @@ const WZ = {
     petPlayfulDesc: "Every now and then he tells a joke, sings a rude song or throws a light party.",
     petCubesLabel: "🧱 Play with cubes",
     petCubesDesc: "If he saw a cube recently, he goes to find it, push it or play with it.",
+    petVoiceLabel: "🗣️ Listen to you while in pet mode",
+    petVoiceDesc: "If you say \"Cozmo…\" during pet mode, he answers without pressing Talk (needs mic/Vosk).",
+    petRoutinesLabel: "🕰️ Time-of-day & battery routines",
+    petRoutinesDesc: "Sleeps at night, plays by day, rests on the charger and heads home when battery is low.",
+    petMemoryLabel: "🧠 Place memory",
+    petMemoryDesc: "Remembers where it saw each object or person and uses it when searching or chatting.",
     searchLabel: "🔍 Search mode",
     searchDesc: "Say \"search mode\" or \"google…\": Cozmo mocks it, asks what to look up and answers with your local AI model.",
     cubesModeLabel: "🎮 Game & cubes mode",
@@ -1987,6 +2050,9 @@ function renderWizardStep() {
     const petNarrate = pick("pet_narrate", true) !== false;
     const petPlayful = pick("pet_playful", true) !== false;
     const petCubes = pick("pet_cubes", true) !== false;
+    const petVoice = pick("pet_voice", true) !== false;
+    const petRoutines = pick("pet_routines", true) !== false;
+    const petMemory = pick("pet_memory", true) !== false;
     const searchOn = pick("search_enabled", true) !== false;
     const cubesOn = pick("cubes_enabled", true) !== false;
     const card = (id, checked, label, desc) =>
@@ -2009,6 +2075,9 @@ function renderWizardStep() {
       ${card("wz-pet-narrate", petNarrate, W.petNarrateLabel, W.petNarrateDesc)}
       ${card("wz-pet-playful", petPlayful, W.petPlayfulLabel, W.petPlayfulDesc)}
       ${card("wz-pet-cubes", petCubes, W.petCubesLabel, W.petCubesDesc)}
+      ${card("wz-pet-voice", petVoice, W.petVoiceLabel, W.petVoiceDesc)}
+      ${card("wz-pet-routines", petRoutines, W.petRoutinesLabel, W.petRoutinesDesc)}
+      ${card("wz-pet-memory", petMemory, W.petMemoryLabel, W.petMemoryDesc)}
       ${card("wz-mode-search", searchOn, W.searchLabel, W.searchDesc)}
       ${card("wz-mode-cubes", cubesOn, W.cubesModeLabel, W.cubesModeDesc)}
       <div class="wizard-note">${W.modesSavedNote}</div>`;
@@ -2067,6 +2136,9 @@ function renderWizardStep() {
     bindCheck("wz-pet-narrate", (on) => sendSettings("pet_narrate", on));
     bindCheck("wz-pet-playful", (on) => sendSettings("pet_playful", on));
     bindCheck("wz-pet-cubes", (on) => sendSettings("pet_cubes", on));
+    bindCheck("wz-pet-voice", (on) => sendSettings("pet_voice", on));
+    bindCheck("wz-pet-routines", (on) => sendSettings("pet_routines", on));
+    bindCheck("wz-pet-memory", (on) => sendSettings("pet_memory", on));
     bindCheck("wz-mode-search", (on) => sendSettings("search_enabled", on));
     bindCheck("wz-mode-cubes", (on) => sendSettings("cubes_enabled", on));
   } else if (wzStep === 6) {
@@ -2182,6 +2254,8 @@ decorateHelp();
 loadPhotos();
 loadDiary();
 setInterval(loadDiary, 30000);
+loadPetActivity();
+setInterval(loadPetActivity, 30000);
 connectWS();
 const wzParams = new URLSearchParams(location.search);
 if (!wzParams.has("nowizard") && (wzParams.has("setup") || !localStorage.getItem("cozmo_setup_done"))) {

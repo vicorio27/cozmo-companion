@@ -104,9 +104,39 @@ KEYWORDS: Dict[str, Tuple[str, ...]] = {
     "mode_pet_on": ("modo mascota", "activa mascota", "enciende mascota", "pet mode"),
     "mode_pet_off": ("sal de modo mascota", "sal del modo mascota", "apaga mascota", "desactiva mascota", "pet off", "stop pet mode"),
     "mode_game": ("modo juego", "modo de juego", "game mode"),
+    "stop_search": (
+        "para de buscar", "deja de buscar", "cancela la búsqueda",
+        "cancela la busqueda", "detén la búsqueda", "deten la busqueda",
+        "stop searching", "cancel search", "stop search",
+    ),
 }
 
 ACTIVATION_WORDS = ("cozmo", "cosmo", "robot", "ok")
+
+# Pet-mode target search: "busca las llaves", "busca a Alejo", "find the cup".
+_FIND_ES_RE = re.compile(
+    r"^(?:busca|buscame|búscame|encuentra|encontrame|encuéntrame|localiza)\s+(.+)$"
+)
+_FIND_EN_RE = re.compile(r"^(?:find|look for|locate)\s+(.+)$")
+_FIND_SKIP_WORDS = {
+    "cubo", "cubos", "cube", "cubes", "cara", "caras", "gente", "persona",
+    "personas", "face", "faces", "people", "person", "google", "internet",
+    "web", "alrededor", "around",
+}
+
+
+def _parse_find_target(text: str) -> Optional[str]:
+    """Target phrase for pet search mode, or None for other 'busca' commands."""
+    match = _FIND_ES_RE.match(text) or _FIND_EN_RE.match(text)
+    if not match:
+        return None
+    target = match.group(1).strip(" ¿?¡!.,")
+    if not target:
+        return None
+    if any(word in target.split() for word in _FIND_SKIP_WORDS):
+        return None
+    return target
+
 
 # Semantic camera intent: ONLY phrases that actually ask Cozmo to look /
 # turn the camera on may wake the camera by voice (never any random word).
@@ -176,6 +206,8 @@ class Command:
             "mode_pet_on": {"es": "modo mascota", "en": "pet mode"},
             "mode_pet_off": {"es": "salir del modo mascota", "en": "leave pet mode"},
             "mode_game": {"es": "modo juego (cubos)", "en": "game mode (cubes)"},
+            "find_target": {"es": f"buscar «{self.text}» por la habitación", "en": f"search the room for \"{self.text}\""},
+            "stop_search": {"es": "cancelar la búsqueda", "en": "cancel the search"},
             "mode_google": {"es": "modo búsqueda en Google", "en": "Google search mode"},
             "say": {"es": f"decir «{self.text}»", "en": f"say «{self.text}»"},
             "lights": {"es": f"luces {self.color}", "en": f"lights {self.color}"},
@@ -284,6 +316,11 @@ def parse(text: str) -> Optional[Command]:
             query = text.replace(phrase, " ").strip()
             query = re.sub(r"^(por favor|please)\s+", "", query).strip()
             return Command("search", text=query or text, raw=raw)
+
+    # Pet-mode target search ("busca las llaves", "encuentra a Alejo").
+    find_target = _parse_find_target(text)
+    if find_target:
+        return Command("find_target", text=find_target, raw=raw)
 
     # Lights: needs a light keyword + a color word.
     if tokens & {"luz", "luces", "light", "lights", "lámpara", "lampara"}:

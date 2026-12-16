@@ -66,6 +66,7 @@ def make_pet(robot, emotions, scene_hook, lang="es", savage=False, owner_info=No
         savage=savage,
         owner_info=owner_info or (lambda: {"faces": 0, "ts": 0.0}),
         scene_hook=scene_hook,
+        routines=False,
     )
 
 

@@ -26,6 +26,9 @@ DEFAULTS: Dict[str, Any] = {
     "pet_narrate": True,
     "pet_playful": True,
     "pet_cubes": True,
+    "pet_voice": True,
+    "pet_routines": True,
+    "pet_memory": True,
     "narrate": None,
     "personality": None,
     "llm_model": None,
@@ -37,7 +40,7 @@ DEFAULTS: Dict[str, Any] = {
 
 _BOOL_KEYS = (
     "wake_mode", "pet_enabled", "pet_narrate", "pet_playful", "pet_cubes",
-    "search_enabled", "cubes_enabled",
+    "pet_voice", "pet_routines", "pet_memory", "search_enabled", "cubes_enabled",
 )
 _TEXT_KEYS = ("personality", "llm_model", "tts_voice", "tts_preset")
 

@@ -50,7 +50,7 @@ from .faces import FaceRegistry, slugify_face_id
 from .llm import OllamaClient
 from .memory import KIND_COMMAND, KIND_COZMO, KIND_EVENT, KIND_USER, Memory
 from .perception import FaceDetector, ObjectDetector, faces_available, objects_available, turn_angle_for_face
-from .pet_mode import PetMode
+from .pet_mode import OBJECT_NAMES, SEARCH_LINES, PetMode, object_query
 from .recorder import VideoRecorder
 from .robot import AUTO_RETURN_VOLTAGE, HEARTBEAT_TIMEOUT_SECS, Robot, dock_staging_pose, same_pose_origin, should_auto_return
 from .settings import load_settings, save_settings
@@ -555,6 +555,7 @@ class Hub:
         self.memory = Memory(config.data_dir / "companion.db")
         self._pet_scene_cache: dict = {}
         self._pet_scene_lock = threading.Lock()
+        self._pet_voice_active = False
 
         def _pet_interval(key: str, default: float) -> float:
             try:
@@ -566,9 +567,7 @@ class Hub:
             self.robot,
             self.emotions,
             lang=self.lang,
-            on_action=lambda desc: self.broadcast_ts(
-                {"type": "log", "level": "info", "message": f"🐾 {desc}"}
-            ),
+            on_action=self._on_pet_action,
             min_interval=_pet_interval("COZMO_PET_MIN_SECS", 10.0),
             max_interval=max(
                 _pet_interval("COZMO_PET_MIN_SECS", 10.0),
@@ -586,12 +585,20 @@ class Hub:
                 bool(self.settings.get("pet_cubes", True))
                 and bool(self.settings.get("cubes_enabled", True))
             ),
+            routines=bool(self.settings.get("pet_routines", True)),
+            memory=bool(self.settings.get("pet_memory", True)),
+            battery_info=self._pet_battery_info,
+            busy_hook=self._pet_busy,
         )
 
         # Speech recognition follows the panel language when a Vosk model for
         # it is installed (find_vosk_model only guarantees *some* model).
         preferred_stt = find_vosk_model_for(self.lang)
-        if preferred_stt is not None and model_lang_of(config.vosk_model) != self.lang:
+        if (
+            preferred_stt is not None
+            and config.vosk_model is not None
+            and model_lang_of(config.vosk_model) != self.lang
+        ):
             config.vosk_model = preferred_stt
         self.stt_lang = model_lang_of(config.vosk_model) or self.lang
         self._stt_langs = installed_stt_languages()
@@ -970,8 +977,8 @@ class Hub:
     def _update_settings(self, updates: dict) -> None:
         """Apply mode options chosen in the setup wizard and persist them."""
         allowed = {
-            "pet_narrate", "pet_playful", "pet_cubes",
-            "search_enabled", "cubes_enabled",
+            "pet_narrate", "pet_playful", "pet_cubes", "pet_voice",
+            "pet_routines", "pet_memory", "search_enabled", "cubes_enabled",
         }
         clean = {k: updates.get(k) for k in allowed if k in updates}
         if not clean:
@@ -983,8 +990,13 @@ class Hub:
             bool(self.settings.get("pet_cubes", True))
             and bool(self.settings.get("cubes_enabled", True))
         )
+        self.pet.routines = bool(self.settings.get("pet_routines", True))
+        self.pet.use_memory = bool(self.settings.get("pet_memory", True))
         if not self.settings.get("search_enabled", True):
             self._awaiting_google = False
+        if not self.settings.get("pet_voice", True) and self._pet_voice_active:
+            self._toggle_wake(False, persist=False)
+        self._sync_pet_voice()
 
     def _apply_startup_modes(self) -> None:
         """Restore saved mode defaults once the event loop is running."""
@@ -1082,6 +1094,7 @@ class Hub:
             "llm_model": self.llm.model,
             "battery_history": list(self._battery_history),
             "pet_mode": self.pet.running,
+            "pet_search": self.pet.search_target,
             "memory_count": self.memory.count(),
             "recording": self.recorder.recording,
             "faces_available": self._faces_available,
@@ -3172,6 +3185,45 @@ class Hub:
             await self.broadcast(self.status())
             return
 
+        if cmd.action == "stop_search":
+            es = self.lang == "es"
+            had = self.pet.cancel_search()
+            line = (
+                SEARCH_LINES["es" if es else "en"]["cancelled"]
+                if had else
+                ("No estaba buscando nada." if es else "I wasn't searching for anything.")
+            )
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+            self._speak_async(line)
+            await self.broadcast(self.status())
+            return
+
+        if cmd.action == "find_target":
+            if not self._require_robot():
+                return
+            es = self.lang == "es"
+            raw = cmd.text or cmd.raw or ""
+            target = self._resolve_search_target(raw)
+            if not target:
+                line = SEARCH_LINES["es" if es else "en"]["unsupported"].format(raw=raw)
+                await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+                await self.log_to_ui(line, "warn")
+                self._speak_async(line)
+                return
+            if not self.pet.running:
+                self._toggle_pet(True)
+            self.pet.start_search(target)
+            start_label = target["label"]
+            if es and target.get("kind") == "person":
+                start_label = f"a {start_label}"
+            line = SEARCH_LINES["es" if es else "en"]["start"].format(label=start_label)
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+            await self.log_to_ui(f"🕵️ {line}", "ok")
+            self.memory.add(KIND_COZMO, line, lang=self.lang, emotion="curious")
+            self._speak_async(line)
+            await self.broadcast(self.status())
+            return
+
         if not self._require_robot():
             return
 
@@ -3638,6 +3690,8 @@ class Hub:
             self.broadcast_ts({"type": "log", "level": "info",
                                "message": "Modo por botón activado" if self.lang == "es" else "Push-to-talk mode on"})
         self._save_settings(conv_mode=self.conv_mode, conv_pause=self.conv_pause)
+        if self.conv_mode == "button":
+            self._sync_pet_voice()
 
     async def _conv_loop(self) -> None:
         """Hands-free turn-taking: wait for speech end + pause, then listen."""
@@ -3677,7 +3731,7 @@ class Hub:
         finally:
             self._stop_pair("conv")
 
-    def _toggle_wake(self, enabled: bool) -> None:
+    def _toggle_wake(self, enabled: bool, persist: bool = True) -> None:
         if not self._stt_available:
             self.broadcast_ts({"type": "error", "message": self.t("stt_unavailable")})
             return
@@ -3690,17 +3744,35 @@ class Hub:
             if self.stt_wake:
                 self._start_pair("wake")
             self.wake_mode = True
+            if persist:
+                self._pet_voice_active = False
         else:
             self._stop_pair("wake")
             self._cancel_voice_race()
             self.wake_mode = False
-        self._save_settings(wake_mode=self.wake_mode)
+            self._pet_voice_active = False
+        if persist:
+            self._save_settings(wake_mode=self.wake_mode)
         self.broadcast_ts({
             "type": "log",
             "level": "ok" if enabled else "info",
             "message": self.t("wake_on") if enabled else self.t("wake_off"),
         })
         self.broadcast_ts(self.status())
+
+    def _sync_pet_voice(self) -> None:
+        """Auto-listen for the wake word while pet mode runs (pet voice)."""
+        if not self.pet.running:
+            return
+        if not self.settings.get("pet_voice", True):
+            return
+        if not self._stt_available or self.wake_mode:
+            return
+        if self.conv_mode in ("free", "keyword"):
+            return  # continuous conversation owns the mic already
+        self._toggle_wake(True, persist=False)
+        if self.wake_mode:
+            self._pet_voice_active = True
 
     def _forget_marked_pose(self) -> None:
         """Drop the marked pose (new connection = new pose origin frame)."""
@@ -3979,7 +4051,11 @@ class Hub:
             self.pet.start()
             self._wake_pet_watch(15.0)
             self.broadcast_ts({"type": "log", "level": "ok", "message": self.t("pet_on")})
+            self._sync_pet_voice()
         else:
+            if self._pet_voice_active:
+                self._toggle_wake(False, persist=False)
+            self.pet.cancel_search()
             self.pet.stop()
             self.broadcast_ts({"type": "log", "level": "info", "message": self.t("pet_off")})
         self._save_settings(pet_enabled=bool(enabled))
@@ -4129,6 +4205,106 @@ class Hub:
         info["ts"] = max(float(info.get("ts", 0.0) or 0.0), float(rec.get("ts", 0.0) or 0.0))
         return info
 
+    def _on_pet_action(self, desc: str) -> None:
+        """Record a pet action in the activity history and broadcast it."""
+        try:
+            self.memory.add_activity(desc)
+        except Exception:  # noqa: BLE001
+            pass
+        self.broadcast_ts(
+            {"type": "log", "level": "info", "message": f"🐾 {desc}"}
+        )
+        if self.loop and self.loop.is_running():
+            entries = self.memory.activity(50)
+            self._run_coro(self.broadcast({"type": "pet_activity", "entries": entries}))
+
+    def _pet_battery_info(self) -> dict:
+        """Battery snapshot for the pet's low-battery / charger routines."""
+        try:
+            tel = self.robot.telemetry() or {}
+        except Exception:  # noqa: BLE001
+            tel = {}
+        try:
+            voltage = self.robot.battery_voltage()
+            pct = self.robot.battery_percent()
+        except Exception:  # noqa: BLE001
+            voltage = pct = None
+        return {
+            "voltage": voltage,
+            "pct": pct,
+            "on_charger": bool(tel.get("on_charger") or tel.get("charging")),
+            "charging": bool(tel.get("charging")),
+        }
+
+    def _pet_busy(self) -> bool:
+        """True when the pet should stay quiet (user talking, robot speaking)."""
+        if self._social_active or self._cube_active:
+            return True
+        if self._pending_speech > 0 or self.robot.is_speaking:
+            return True
+        now = time.time()
+        if (
+            getattr(self, "_awaiting_google", False)
+            and now - float(getattr(self, "_awaiting_google_ts", 0.0)) < 120.0
+        ):
+            return True
+        if (
+            getattr(self, "_awaiting_name", False)
+            and now - float(getattr(self, "_awaiting_name_ts", 0.0)) < 60.0
+        ):
+            return True
+        if (
+            getattr(self, "_pending_lang_offer", None)
+            and now - float(getattr(self, "_pending_lang_offer_ts", 0.0)) < 60.0
+        ):
+            return True
+        if self.stt is not None and self.stt.listening:
+            return True
+        return False
+
+    def _resolve_search_target(self, text: str) -> Optional[dict]:
+        """Turn a spoken search target into cube / person / object metadata."""
+        raw = (text or "").strip(" ¿?¡!.,")
+        if not raw:
+            return None
+        lang = self.lang
+        es = lang == "es"
+        low = raw.lower()
+        people = []
+        try:
+            people = self.memory.people()
+        except Exception:  # noqa: BLE001
+            people = []
+        for person in people:
+            name = (person.get("name") or "").strip()
+            if name and name.lower() == low:
+                return {"raw": raw, "kind": "person", "canonical": name, "label": name}
+        if low.startswith("a "):
+            name = raw[2:].strip()
+            if name:
+                canon = next(
+                    (p.get("name") for p in people
+                     if (p.get("name") or "").lower() == name.lower()),
+                    name[:1].upper() + name[1:],
+                )
+                return {"raw": raw, "kind": "person", "canonical": canon, "label": canon}
+        canon, cleaned = object_query(raw)
+        if canon == "cube":
+            return {
+                "raw": raw, "kind": "cube", "canonical": "cube",
+                "label": "el cubo" if es else "the cube",
+            }
+        if canon:
+            return {
+                "raw": raw, "kind": "object", "canonical": canon,
+                "label": OBJECT_NAMES.get(canon, {}).get(lang) or cleaned or raw,
+            }
+        for person in people:
+            name = (person.get("name") or "").strip()
+            if name and name.lower() == cleaned.lower():
+                return {"raw": raw, "kind": "person", "canonical": name, "label": name}
+        return None
+
     def _pet_scene_info(self) -> Dict[str, object]:
         """Scene snapshot for pet-mode narration (YOLO objects + faces).
 
@@ -4193,7 +4369,26 @@ class Hub:
                         break
             except Exception as e:  # noqa: BLE001
                 log.warning("Pet scene detection failed: %s", e)
+        if objects and self.settings.get("pet_memory", True):
+            try:
+                tel = self.robot.telemetry() or {}
+            except Exception:  # noqa: BLE001
+                tel = {}
+            pose = tel.get("pose") or {}
+            for obj in objects:
+                self.memory.remember_place(
+                    "object", obj["name"], direction=obj.get("direction"),
+                    x=pose.get("x"), y=pose.get("y"),
+                    angle_deg=pose.get("angle_deg"),
+                )
         faces_info = self._pet_vision_info()
+        try:
+            known_places = (
+                self.memory.places(limit=12)
+                if self.settings.get("pet_memory", True) else []
+            )
+        except Exception:  # noqa: BLE001
+            known_places = []
         scene: Dict[str, object] = {
             "ts": now if jpeg else float(cached.get("ts", 0.0) or 0.0),
             "camera": bool(jpeg),
@@ -4203,6 +4398,7 @@ class Hub:
             "not_human": bool(faces_info.get("not_human")),
             "cube": bool(self.robot.cube_fresh()) if self.robot.connected else False,
             "yolo": bool(self._objects_available),
+            "known_places": known_places,
         }
         with self._pet_scene_lock:
             self._pet_scene_cache = scene
@@ -4289,6 +4485,20 @@ class Hub:
                             "cy": _cy, "ts": time.time(),
                         }
                         self.memory.record_meeting(person["face_id"])
+                        if person.get("name") and self.settings.get("pet_memory", True):
+                            try:
+                                _fx, _fy, _fw, _fh = faces[0]
+                                _cx = (_fx + _fw / 2) / width if width else 0.5
+                                _pdir = "left" if _cx < 0.38 else ("right" if _cx > 0.62 else "center")
+                                _tel = self.robot.telemetry() or {}
+                                _pose = _tel.get("pose") or {}
+                                self.memory.remember_place(
+                                    "person", person["name"], direction=_pdir,
+                                    x=_pose.get("x"), y=_pose.get("y"),
+                                    angle_deg=_pose.get("angle_deg"),
+                                )
+                            except Exception:  # noqa: BLE001
+                                pass
                         self._apply_greeting_face(person)
                     self.memory.add(
                         KIND_COZMO, line, lang=self.lang,
@@ -4495,6 +4705,8 @@ class Hub:
                 self._low_battery_mode = True
                 self.robot.submit(self._safe(self.robot.enter_low_power))
                 if self.pet.running:
+                    if self._pet_voice_active:
+                        self._toggle_wake(False, persist=False)
                     self.pet.stop()
                 await self.log_to_ui(self.t("evt_battery_critical"), "warn")
             return  # skip speech: protect the remaining charge
@@ -4614,6 +4826,11 @@ def create_app(config: Config) -> FastAPI:
     async def diary():
         """Cozmo's life log: recent interactions + known people."""
         return {"entries": hub.memory.diary(), "people": hub.memory.people()}
+
+    @app.get("/api/pet_activity")
+    async def pet_activity():
+        """What the autonomous pet has seen and done recently."""
+        return {"entries": hub.memory.activity(60), "places": hub.memory.places(20)}
 
     @app.websocket("/ws")
     async def websocket_endpoint(ws: WebSocket) -> None:
