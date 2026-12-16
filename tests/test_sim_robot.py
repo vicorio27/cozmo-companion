@@ -114,6 +114,11 @@ class TestSimRobotHardwareModel(unittest.TestCase):
         self.assertTrue(self.robot.set_face("auto"))
         self.assertEqual(self.robot.face_expression, "auto")
         self.assertTrue(self.robot.set_face_text("HOLA"))
+        self.assertEqual(self.robot.face_expression, "custom")
+        self.assertEqual(self.robot.face_text, "HOLA")
+        self.assertFalse(self.robot.set_face_text("   "))
+        self.assertTrue(self.robot.set_face("happy"))
+        self.assertEqual(self.robot.face_text, "")
         self.assertTrue(self.robot.play_anim("anim_pounce_success_01"))
         self.robot.set_lights((10, 20, 30))
         self.robot.lights_off()
@@ -341,10 +346,43 @@ class TestServerSimMode(unittest.TestCase):
                 html = client.get("/").text
                 self.assertIn("btn-dev-page", html)
                 self.assertIn("voz audible por los altavoces del PC", html)
+                self.assertIn('id="sim-face-img"', html)
+                self.assertIn('id="sim-face-gallery"', html)
+                self.assertIn('id="sim-avatar-svg"', html)
+                self.assertIn('id="sim-avatar-arms"', html)
+                self.assertIn('id="sim-avatar-head"', html)
                 js = client.get("/static/app.js").text
                 self.assertIn("sim_audio_on", js)
                 self.assertIn("sim_audio_off", js)
                 self.assertIn("s.sim_audio", js)
+                self.assertIn("function renderSimFace", js)
+                self.assertIn("function renderSimAvatar", js)
+            finally:
+                hub.memory.close()
+                hub.pet.stop()
+                hub.robot.shutdown()
+
+    def test_face_png_endpoint_and_oled_state(self):
+        from fastapi.testclient import TestClient
+        with tempfile.TemporaryDirectory() as tmp:
+            app = create_app(self._config(Path(tmp)))
+            hub = app.state.hub
+            try:
+                client = TestClient(app)
+                face_png = client.get("/api/face/happy.png")
+                self.assertEqual(face_png.status_code, 200)
+                self.assertEqual(face_png.headers.get("content-type"), "image/png")
+                self.assertTrue(face_png.content.startswith(b"\x89PNG"))
+                self.assertEqual(client.get("/api/face/nope.png").status_code, 404)
+                hub.robot.set_face("love")
+                self.assertEqual(hub.status()["face_shown"], "love")
+                hub.robot.set_face_text("ALEJO")
+                self.assertEqual(hub.status()["face_shown"], "custom")
+                self.assertEqual(hub.status()["face_text"], "ALEJO")
+                custom_png = client.get("/api/face/custom.png")
+                self.assertEqual(custom_png.status_code, 200)
+                self.assertEqual(custom_png.headers.get("cache-control"), "no-store")
+                self.assertNotEqual(custom_png.content, face_png.content)
             finally:
                 hub.memory.close()
                 hub.pet.stop()

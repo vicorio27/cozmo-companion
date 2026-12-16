@@ -149,6 +149,7 @@ class SimRobot:
         self._orientation = "ON_THREADS"
         self._lights = (0, 255, 0)
         self._face_expression = "auto"
+        self._face_text = ""
         self._say_face_idx = 0
 
         # Cube.
@@ -335,6 +336,16 @@ class SimRobot:
     def face_expression(self) -> str:
         with self._lock:
             return self._face_expression
+
+    @property
+    def face_text(self) -> str:
+        with self._lock:
+            return self._face_text
+
+    @property
+    def lights_rgb(self) -> Tuple[int, int, int]:
+        with self._lock:
+            return tuple(self._lights)
 
     # ------------------------------------------------------------------
     # Internal tick: heartbeat, battery, camera frames
@@ -942,17 +953,23 @@ class SimRobot:
         if expression == "auto":
             with self._lock:
                 self._face_expression = "auto"
+                self._face_text = ""
             return True
         if expression not in EXPRESSIONS:
             return False
         with self._lock:
             self._face_expression = expression
+            self._face_text = ""
             self._frame_id += 1
         return True
 
     def set_face_text(self, text: str) -> bool:
+        clean = "".join(ch for ch in (text or "").upper() if ch.isprintable()).strip()[:14]
+        if not clean:
+            return False
         with self._lock:
-            self._face_expression = "auto"
+            self._face_expression = "custom"
+            self._face_text = clean
             self._frame_id += 1
         return True
 
@@ -1211,6 +1228,7 @@ class SimRobot:
                 self._orientation = "ON_THREADS"
                 self._lights = (0, 255, 0)
                 self._face_expression = "auto"
+                self._face_text = ""
                 self._cube_present = False
                 self._cube_seen_ts = 0.0
                 self._frame_id += 1

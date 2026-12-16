@@ -29,8 +29,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Dict, List, Optional, Set
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
@@ -49,7 +49,8 @@ from .emotions import (
     profanity_severity,
 )
 from .embeddings import Embedder
-from .face import expression_list
+from .face import EXPRESSIONS as FACE_EXPRESSIONS
+from .face import expression_list, render_png, render_text_png
 from .faces import FaceRegistry, slugify_face_id
 from .llm import OllamaClient
 from .memory import (
@@ -1121,6 +1122,15 @@ class Hub:
             self._llm_ok = self.llm.is_reachable()
         return self._llm_ok
 
+    def _effective_face(self) -> str:
+        """Expression actually shown on the OLED (resolves 'auto' via mood)."""
+        expr = getattr(self.robot, "face_expression", "auto")
+        if expr == "custom":
+            return "custom"
+        if expr in FACE_EXPRESSIONS and expr != "auto":
+            return expr
+        return EMOTION_FACE.get(self.emotions.get(), "neutral")
+
     def status(self) -> dict:
         return {
             "type": "status",
@@ -1198,8 +1208,15 @@ class Hub:
             "tts_presets": preset_list(self.lang),
             "sim_audio": bool(getattr(self.robot, "sim_audio", False)),
             "sim_audio_backend": getattr(self.robot, "sim_audio_backend", ""),
+            "sim_lights": (
+                list(self.robot.lights_rgb)
+                if getattr(self.robot, "lights_rgb", None) is not None
+                else None
+            ),
             "narrate": self._narrate,
             "face": self.robot.face_expression,
+            "face_shown": self._effective_face(),
+            "face_text": getattr(self.robot, "face_text", ""),
             "face_expressions": expression_list(self.lang),
             "lang": self.lang,
             "version": __version__,
@@ -4524,7 +4541,13 @@ class Hub:
             await loop.run_in_executor(None, _preview)
         elif action == "face":
             if self._require_robot():
-                r.submit(self._safe(r.set_face, str(msg.get("expression", "auto"))))
+                expr = str(msg.get("expression", "auto"))
+                if hasattr(r, "sim_command"):
+                    # Twin accepts face changes instantly from the event loop.
+                    r.set_face(expr)
+                    await self.broadcast(self.status())
+                else:
+                    r.submit(self._safe(r.set_face, expr))
         elif action == "memory_clear":
             self.memory.clear()
             self._blackjack_reload()
@@ -6302,6 +6325,31 @@ def create_app(config: Config) -> FastAPI:
     @app.get("/api/health")
     async def health():
         return {"status": "ok", "version": __version__}
+
+    @app.get("/api/face/{expression}.png")
+    async def face_image(expression: str):
+        """Render Cozmo's 128x32 blue OLED face (same bitmap as the robot)."""
+        if expression not in FACE_EXPRESSIONS and expression != "custom":
+            raise HTTPException(status_code=404, detail="unknown face expression")
+        shown = hub._effective_face() if expression == "auto" else expression
+        if shown == "custom":
+            data = render_text_png(str(getattr(hub.robot, "face_text", "") or ""))
+            if data is None:
+                data = render_png(EMOTION_FACE.get(hub.emotions.get(), "neutral"))
+        else:
+            data = render_png(shown)
+        if not data:
+            raise HTTPException(status_code=404, detail="face not renderable")
+        cache = (
+            "no-store"
+            if expression in ("auto", "custom")
+            else "public, max-age=86400"
+        )
+        return Response(
+            content=data,
+            media_type="image/png",
+            headers={"Cache-Control": cache},
+        )
 
     @app.get("/api/recordings")
     async def recordings():

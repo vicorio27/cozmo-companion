@@ -146,6 +146,72 @@
       <span class="battery-state" id="sim-state-badge">SIM</span>
     </div>
     <p class="hint" data-i18n="sim_hint">Copia software del hardware de Cozmo: prueba aquí los cambios antes de bajarlos al robot físico. Movimiento, cámara, voz audible por los altavoces del PC, micrófono, mascota y modos funcionan igual que con el Cozmo real.</p>
+    <div class="sim-avatar-row">
+      <div class="sim-avatar-stage" id="sim-avatar-stage">
+        <svg id="sim-avatar-svg" class="sim-avatar-svg" viewBox="0 0 320 230" role="img" aria-label="Cozmo, gemelo lógico">
+          <defs>
+            <radialGradient id="simStageGlow" cx="50%" cy="42%" r="68%">
+              <stop offset="0" stop-color="#1d3a5c"/>
+              <stop offset="1" stop-color="#08101d"/>
+            </radialGradient>
+            <linearGradient id="simHeadGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#f5f9ff"/>
+              <stop offset="1" stop-color="#b5c5dd"/>
+            </linearGradient>
+            <linearGradient id="simBodyGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#dbe5f5"/>
+              <stop offset="1" stop-color="#8fa2bf"/>
+            </linearGradient>
+          </defs>
+          <rect x="0" y="0" width="320" height="230" rx="18" fill="url(#simStageGlow)"/>
+          <ellipse cx="160" cy="212" rx="86" ry="12" fill="rgba(0,0,0,0.45)"/>
+          <g id="sim-avatar-robot">
+            <rect class="sim-avatar-light" x="82" y="126" width="14" height="9" rx="4.5" fill="#2ecc71"/>
+            <rect class="sim-avatar-light" x="224" y="126" width="14" height="9" rx="4.5" fill="#2ecc71"/>
+            <g>
+              <rect x="72" y="168" width="48" height="38" rx="19" fill="#1b2433" stroke="#46546b" stroke-width="2"/>
+              <circle cx="85" cy="187" r="10" fill="#334155" stroke="#64748b" stroke-width="2"/>
+              <circle cx="107" cy="187" r="10" fill="#334155" stroke="#64748b" stroke-width="2"/>
+              <rect x="200" y="168" width="48" height="38" rx="19" fill="#1b2433" stroke="#46546b" stroke-width="2"/>
+              <circle cx="213" cy="187" r="10" fill="#334155" stroke="#64748b" stroke-width="2"/>
+              <circle cx="235" cy="187" r="10" fill="#334155" stroke="#64748b" stroke-width="2"/>
+            </g>
+            <rect x="82" y="124" width="156" height="68" rx="24" fill="url(#simBodyGrad)" stroke="#eaf2ff" stroke-width="2"/>
+            <rect x="122" y="154" width="76" height="20" rx="8" fill="#243247" opacity="0.88"/>
+            <rect x="134" y="161" width="22" height="4" rx="2" fill="#64748b"/>
+            <rect x="164" y="161" width="22" height="4" rx="2" fill="#64748b"/>
+            <g id="sim-avatar-arms">
+              <rect x="101" y="164" width="15" height="46" rx="7.5" fill="#cbd5e1" stroke="#64748b" stroke-width="2"/>
+              <rect x="90" y="199" width="36" height="11" rx="5" fill="#3f4d66" stroke="#94a3b8" stroke-width="1.5"/>
+              <rect x="204" y="164" width="15" height="46" rx="7.5" fill="#cbd5e1" stroke="#64748b" stroke-width="2"/>
+              <rect x="194" y="199" width="36" height="11" rx="5" fill="#3f4d66" stroke="#94a3b8" stroke-width="1.5"/>
+              <g id="sim-avatar-cube" opacity="0">
+                <rect x="137" y="180" width="46" height="34" rx="5" fill="#e2e8f0" stroke="#94a3b8" stroke-width="2"/>
+                <rect x="146" y="189" width="11" height="11" rx="2" fill="#4da3ff"/>
+                <rect x="163" y="189" width="11" height="11" rx="2" fill="#ff9f43"/>
+              </g>
+            </g>
+            <g id="sim-avatar-head">
+              <rect x="146" y="112" width="28" height="22" rx="7" fill="#303b4d"/>
+              <circle cx="74" cy="86" r="11" fill="#8ea0ba" stroke="#eef3ff" stroke-width="2"/>
+              <circle cx="246" cy="86" r="11" fill="#8ea0ba" stroke="#eef3ff" stroke-width="2"/>
+              <rect x="64" y="34" width="192" height="94" rx="38" fill="url(#simHeadGrad)" stroke="#eef3ff" stroke-width="2"/>
+              <rect x="86" y="42" width="148" height="9" rx="4.5" fill="rgba(255,255,255,0.55)"/>
+              <rect x="86" y="60" width="148" height="44" rx="13" fill="#02060b" stroke="#2b3a52" stroke-width="2"/>
+              <rect x="86" y="60" width="148" height="44" rx="13" fill="none" stroke="#3fd0ff" stroke-opacity="0.28"/>
+              <image id="sim-face-img" x="90" y="65" width="140" height="35" preserveAspectRatio="xMidYMid meet" href="/api/face/neutral.png"/>
+            </g>
+          </g>
+        </svg>
+      </div>
+      <div class="sim-face-meta">
+        <div class="sim-face-title" data-i18n="sim_face_title">Cara OLED en vivo</div>
+        <div class="sim-face-name" id="sim-face-name">—</div>
+        <div class="sim-avatar-pose" id="sim-avatar-pose"></div>
+        <div class="hint sim-face-hint" data-i18n="sim_face_hint">Avatar 2D del gemelo: la cara es el mismo dibujo OLED del Cozmo real y el cuerpo sigue cabeza, brazo, luces y cubo. Pulsa una expresión para probarla.</div>
+      </div>
+    </div>
+    <div class="sim-face-gallery" id="sim-face-gallery" role="group" data-i18n-aria="sim_face_gallery_aria" aria-label="Expresiones faciales de Cozmo"></div>
     <div class="row wrap">
       <button class="btn btn-small" id="sim-on-charger" data-i18n="sim_on_charger">🔌 En cargador</button>
       <button class="btn btn-small" id="sim-off-charger" data-i18n="sim_off_charger">🧲 Fuera del cargador</button>

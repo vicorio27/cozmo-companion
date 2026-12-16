@@ -7,12 +7,17 @@ the *shape* of the eyes, not their color.
 """
 from __future__ import annotations
 
+import io
+from functools import lru_cache
 from typing import Dict, Optional
 
 from PIL import Image, ImageDraw, ImageFont
 
 WIDTH = 128
 HEIGHT = 32
+# Cozmo's OLED is a fixed blue; these colors are only for UI previews.
+OLED_ON_RGB = (63, 208, 255)
+OLED_OFF_RGB = (3, 8, 14)
 
 LEFT_EYE = (22, 5, 54, 27)
 RIGHT_EYE = (74, 5, 106, 27)
@@ -161,3 +166,38 @@ def render(expression: str) -> Optional[Image.Image]:
     else:
         return None
     return im
+
+
+def _colorize_oled(mono: Image.Image) -> Image.Image:
+    """Turn a 1-bit face bitmap into a blue-on-black OLED preview."""
+    rgb = Image.new("RGB", mono.size, OLED_OFF_RGB)
+    src = mono.load()
+    dst = rgb.load()
+    w, h = mono.size
+    for y in range(h):
+        for x in range(w):
+            if src[x, y]:
+                dst[x, y] = OLED_ON_RGB
+    return rgb
+
+
+@lru_cache(maxsize=32)
+def render_png(expression: str) -> Optional[bytes]:
+    """PNG bytes of a 128x32 blue OLED expression for the twin/preview UI."""
+    image = render(expression)
+    if image is None:
+        return None
+    buf = io.BytesIO()
+    _colorize_oled(image).save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
+
+
+@lru_cache(maxsize=32)
+def render_text_png(text: str) -> Optional[bytes]:
+    """PNG bytes of short OLED text (e.g. a learned face name)."""
+    image = render_text(text)
+    if image is None:
+        return None
+    buf = io.BytesIO()
+    _colorize_oled(image).save(buf, format="PNG", optimize=True)
+    return buf.getvalue()

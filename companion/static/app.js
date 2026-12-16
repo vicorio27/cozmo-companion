@@ -135,6 +135,8 @@ const I18N = {
     sim_cube: "Cubo presente", sim_reset: "♻️ Reiniciar twin",
     sim_charger: "en cargador", sim_floor: "en el suelo", sim_cube_yes: "cubo", sim_cube_no: "sin cubo",
     sim_audio_on: "voz audible por los altavoces del PC", sim_audio_off: "voz en modo silencioso",
+    sim_face_title: "Cara OLED en vivo", sim_face_hint: "Avatar 2D del gemelo: la cara es el mismo dibujo OLED del Cozmo real y el cuerpo sigue cabeza, brazo, luces y cubo. Pulsa una expresión para probarla.",
+    sim_face_gallery_aria: "Expresiones faciales de Cozmo", sim_face_alt: "Cara OLED de Cozmo", sim_avatar_alt: "Cozmo, gemelo lógico",
     dev_tab: "Desarrollo",
     photos_refresh: "Recargar galería",
     photos_empty: "Sin fotos todavía. Pulsa 📸 y aparecerán aquí.",
@@ -267,6 +269,8 @@ const I18N = {
     sim_cube: "Cube present", sim_reset: "♻️ Reset twin",
     sim_charger: "on charger", sim_floor: "on floor", sim_cube_yes: "cube", sim_cube_no: "no cube",
     sim_audio_on: "voice audible on PC speakers", sim_audio_off: "voice in silent mode",
+    sim_face_title: "Live OLED face", sim_face_hint: "2D twin avatar: the face is the same OLED drawing as the real Cozmo and the body follows head, lift, lights and cube. Tap an expression to try it.",
+    sim_face_gallery_aria: "Cozmo facial expressions", sim_face_alt: "Cozmo OLED face", sim_avatar_alt: "Cozmo, logical twin",
     dev_tab: "Developer",
     photos_refresh: "Reload gallery",
     photos_empty: "No photos yet. Press 📸 and they'll appear here.",
@@ -754,6 +758,7 @@ function onStatus(s) {
       fsel.dataset.lang = lang;
     }
     fsel.value = s.face || "auto";
+    renderSimFace(s);
   }
 
   // Telemetry + animation picker
@@ -2151,6 +2156,105 @@ $("color-picker").addEventListener("change", (e) =>
   send({ action: "lights", color: e.target.value }));
 
 /* Emotions (labeled buttons, rebuilt on language change) */
+/* Twin 2D avatar + OLED face preview: exact 128x32 bitmaps from /api/face/<expr>.png */
+function renderSimAvatar(s) {
+  const tel = s.telemetry || {};
+  const clamp01 = (v) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0.5));
+  const lift = clamp01(tel.lift === undefined ? 0.5 : Number(tel.lift));
+  const headDeg = tel.head_deg === undefined ? 9.75 : Number(tel.head_deg);
+  const headNorm = clamp01((headDeg + 25) / 69.5);
+  const arms = $("sim-avatar-arms");
+  if (arms) arms.setAttribute("transform", `translate(0 ${((0.5 - lift) * 34).toFixed(1)})`);
+  const head = $("sim-avatar-head");
+  if (head) {
+    head.setAttribute(
+      "transform",
+      `rotate(${((headNorm - 0.5) * 12).toFixed(1)} 160 122) translate(0 ${((0.5 - headNorm) * 5).toFixed(1)})`,
+    );
+  }
+  const cube = $("sim-avatar-cube");
+  if (cube) cube.style.opacity = s.cube && s.cube.seen ? "1" : "0";
+  const rgb = Array.isArray(s.sim_lights)
+    ? s.sim_lights
+    : (Array.isArray(s.emotion && s.emotion.color) ? s.emotion.color : [46, 204, 113]);
+  const color = `rgb(${rgb.slice(0, 3).map((v) => Math.round(Number(v) || 0)).join(",")})`;
+  document.querySelectorAll(".sim-avatar-light").forEach((el) => {
+    el.style.fill = color;
+    el.style.filter = `drop-shadow(0 0 5px ${color})`;
+  });
+  const stage = $("sim-avatar-stage");
+  if (stage) {
+    stage.classList.toggle("picked-up", !!tel.picked_up);
+    stage.classList.toggle("cliff", !!tel.cliff);
+    stage.classList.toggle("speaking", !!s.speaking);
+  }
+  const poseEl = $("sim-avatar-pose");
+  if (poseEl) {
+    const pose = tel.pose || {};
+    poseEl.textContent = pose.x !== undefined
+      ? `📍 ${Math.round(pose.x)}, ${Math.round(pose.y)} · ${Math.round(pose.angle_deg)}°`
+      : "";
+  }
+}
+
+function renderSimFace(s) {
+  const img = $("sim-face-img");
+  if (!img || !s.face_expressions) return;
+  const exprs = s.face_expressions;
+  const raw = s.face || "auto";
+  const shown = s.face_shown || (raw !== "auto" && raw !== "custom" ? raw : "neutral");
+  const customLabel = s.face_text || (lang === "es" ? "Texto" : "Text");
+  const label = shown === "custom" ? customLabel : (exprs[shown] || shown);
+  const nameEl = $("sim-face-name");
+  if (nameEl) nameEl.textContent = label;
+  const base = `/api/face/${encodeURIComponent(shown)}.png`;
+  const url = shown === "custom" ? `${base}?v=${encodeURIComponent(customLabel)}` : base;
+  if (img.dataset.src !== url) {
+    img.dataset.src = url;
+    const isSvgImage = img.namespaceURI === "http://www.w3.org/2000/svg" || img.tagName.toLowerCase() === "image";
+    if (isSvgImage) {
+      img.setAttribute("href", url);
+      img.setAttributeNS("http://www.w3.org/1999/xlink", "xlink:href", url);
+    } else {
+      img.src = url;
+    }
+  }
+  const svg = $("sim-avatar-svg");
+  if (svg) svg.setAttribute("aria-label", `${t("sim_avatar_alt")}: ${label}`);
+  renderSimAvatar(s);
+  const gallery = $("sim-face-gallery");
+  if (!gallery) return;
+  if (gallery.dataset.lang !== lang) {
+    gallery.innerHTML = "";
+    for (const [key, faceLabel] of Object.entries(exprs)) {
+      if (key === "auto") continue;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "sim-face-btn";
+      btn.dataset.face = key;
+      btn.title = faceLabel;
+      const thumb = document.createElement("img");
+      thumb.className = "sim-face-thumb";
+      thumb.src = `/api/face/${encodeURIComponent(key)}.png`;
+      thumb.alt = "";
+      thumb.width = 64;
+      thumb.height = 16;
+      const text = document.createElement("span");
+      text.textContent = faceLabel;
+      btn.appendChild(thumb);
+      btn.appendChild(text);
+      btn.addEventListener("click", () => send({ action: "face", expression: key }));
+      gallery.appendChild(btn);
+    }
+    gallery.dataset.lang = lang;
+  }
+  gallery.querySelectorAll(".sim-face-btn").forEach((b) => {
+    const on = b.dataset.face === shown;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+}
+
 function renderEmotionButtons() {
   const emoBox = $("emotion-buttons");
   emoBox.innerHTML = "";
