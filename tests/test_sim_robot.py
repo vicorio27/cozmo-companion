@@ -293,8 +293,142 @@ class TestServerSimMode(unittest.TestCase):
                     self.assertEqual(client.get("/api/health").status_code, 200)
                     self.assertIsInstance(hub.robot, SimRobot)
                     self.assertTrue(hub.robot.connected)
+                    self.assertTrue(hub.status()["twin_session"])
+                    self.assertTrue(hub._twin_session_active)
+                # Unaccepted twin session is discarded on shutdown.
+                self.assertFalse(hub._twin_db_path.exists())
             finally:
                 hub.memory.close()
+                hub.pet.stop()
+                hub.robot.shutdown()
+
+
+class TestTwinSessionTransactions(unittest.TestCase):
+    def _config(self, tmp: Path) -> Config:
+        (tmp / "photos").mkdir(exist_ok=True)
+        (tmp / "recordings").mkdir(exist_ok=True)
+        config = Config()
+        config.photos_dir = tmp / "photos"
+        config.recordings_dir = tmp / "recordings"
+        config.data_dir = tmp / "data"
+        config.vosk_model = None
+        config.ollama_url = ""
+        return config
+
+    def test_start_isolated_and_discard_leaves_robot_untouched(self):
+        from companion import settings as settings_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            hub = create_app(self._config(root)).state.hub
+            try:
+                hub.memory.add("user", "recuerdo canonico")
+                hub.memory.add_fact("dato canonico")
+                main_mem = hub.memory
+
+                async def run(cmd):
+                    hub.loop = asyncio.get_running_loop()
+                    await hub.dispatch({"action": "twin_session", "cmd": cmd}, None)
+
+                asyncio.run(run("start"))
+                self.assertIsInstance(hub.robot, SimRobot)
+                self.assertTrue(hub._twin_session_active)
+                self.assertIs(hub.memory, hub._twin_memory)
+                self.assertTrue(hub._twin_db_path.exists())
+                hub.memory.add("user", "secreto solo del twin")
+                hub.memory.add_fact("dato solo del twin")
+                hub._update_settings({"pet_narrate": False})
+                self.assertFalse(hub.pet.narrate)
+                # Canonical memory and settings file untouched.
+                self.assertFalse(any("secreto solo del twin" in e["text"] for e in main_mem.recent(50)))
+                self.assertTrue(settings_mod.load_settings(root / "data")["pet_narrate"])
+
+                asyncio.run(run("discard"))
+                self.assertIsInstance(hub.robot, Robot)
+                self.assertFalse(hub._twin_session_active)
+                self.assertIs(hub.memory, hub._main_memory)
+                self.assertFalse(hub._twin_db_path.exists())
+                self.assertTrue(hub.pet.narrate)
+                self.assertTrue(settings_mod.load_settings(root / "data")["pet_narrate"])
+                self.assertFalse(any("secreto solo del twin" in e["text"] for e in hub.memory.recent(80)))
+                facts = [f["text"] for f in hub.memory.facts()]
+                self.assertIn("dato canonico", facts)
+                self.assertNotIn("dato solo del twin", facts)
+            finally:
+                hub._close_memories()
+                hub.pet.stop()
+                hub.robot.shutdown()
+
+    def test_accept_merges_into_rag_settings_and_notifies_hardware(self):
+        from companion import settings as settings_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            hub = create_app(self._config(root)).state.hub
+            try:
+                hub.memory.add("user", "recuerdo canonico")
+                hub.memory.add_fact("dato canonico")
+
+                async def run(cmd):
+                    hub.loop = asyncio.get_running_loop()
+                    await hub.dispatch({"action": "twin_session", "cmd": cmd}, None)
+
+                asyncio.run(run("start"))
+                hub.memory.add("user", "secreto aceptado del twin")
+                hub.memory.add_fact("dato aceptado del twin")
+                hub._update_settings({"pet_narrate": False})
+
+                asyncio.run(run("accept"))
+                self.assertTrue(hub._twin_accepted)
+                self.assertFalse(hub._twin_session_active)
+                self.assertIs(hub.memory, hub._main_memory)
+                self.assertFalse(hub._twin_db_path.exists())
+                texts = [e["text"] for e in hub.memory.recent(80)]
+                self.assertIn("recuerdo canonico", texts)
+                self.assertIn("secreto aceptado del twin", texts)
+                facts = [f["text"] for f in hub.memory.facts()]
+                self.assertIn("dato aceptado del twin", facts)
+                self.assertFalse(settings_mod.load_settings(root / "data")["pet_narrate"])
+                self.assertGreaterEqual(hub.memory.rag_counts()["fact"], 2)
+                self.assertTrue(hub._twin_notice_flag.exists())
+
+                # Switching to hardware keeps accepted data and pending notice.
+                hub._switch_robot_mode  # bound method exists
+                asyncio.run(hub._switch_robot_mode("hardware"))
+                self.assertIsInstance(hub.robot, Robot)
+                self.assertFalse(hub._twin_session_active)
+                self.assertTrue(hub._twin_notice_flag.exists())
+
+                async def notice():
+                    hub.loop = asyncio.get_running_loop()
+                    return await hub._maybe_twin_soul_notice()
+
+                self.assertTrue(asyncio.run(notice()))
+                self.assertFalse(hub._twin_notice_flag.exists())
+                self.assertFalse(asyncio.run(notice()))
+                cozmo_msgs = hub.memory.recent(20, kinds=("cozmo",))
+                self.assertTrue(cozmo_msgs)
+            finally:
+                hub._close_memories()
+                hub.pet.stop()
+                hub.robot.shutdown()
+
+    def test_dev_html_has_session_controls_and_auto_start(self):
+        from fastapi.testclient import TestClient
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "photos").mkdir()
+            (root / "recordings").mkdir()
+            config = self._config(root)
+            app = create_app(config)
+            hub = app.state.hub
+            try:
+                client = TestClient(app)
+                html = client.get("/dev").text
+                self.assertIn("dev-accept-session", html)
+                self.assertIn("dev-discard-session", html)
+                js = client.get("/static/dev.js").text
+                self.assertIn('action: "twin_session", cmd: "start"', js)
+            finally:
+                hub._close_memories()
                 hub.pet.stop()
                 hub.robot.shutdown()
 

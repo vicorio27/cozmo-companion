@@ -137,6 +137,21 @@ class Memory:
     def path(self) -> Path:
         return self._path
 
+    def backup_to(self, dest_path) -> None:
+        """Copy the whole SQLite database to ``dest_path`` (safe while open)."""
+        dest = Path(dest_path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dst = sqlite3.connect(str(dest))
+        try:
+            with self._lock:
+                self._conn.backup(dst)
+        finally:
+            dst.close()
+
+    def refresh_after_external_replace(self) -> None:
+        """No-op hook kept for symmetry (use a new Memory instance)."""
+        pass
+
     @property
     def embedder_info(self) -> dict:
         info = dict(self._embedder.info())
@@ -1054,3 +1069,17 @@ class Memory:
                 self._conn.close()
         except sqlite3.Error:
             pass
+
+
+def backup_database(src_path, dest_path) -> None:
+    """Copy one SQLite database file over another using SQLite's backup API."""
+    src = Path(src_path)
+    dest = Path(dest_path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    src_conn = sqlite3.connect(str(src))
+    dst_conn = sqlite3.connect(str(dest))
+    try:
+        src_conn.backup(dst_conn)
+    finally:
+        src_conn.close()
+        dst_conn.close()

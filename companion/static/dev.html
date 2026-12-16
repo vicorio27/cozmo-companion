@@ -57,13 +57,25 @@
       <h2 data-i18n="mode_title">Modo de robot / banco de pruebas</h2>
       <span class="battery-state" id="dev-mode-name">—</span>
     </div>
-    <p class="hint" data-i18n="mode_hint">Prueba primero en el gemelo lógico: mueve, mira la cámara, habla con Cozmo y dispara eventos. Cuando estés de acuerdo, cambia a Cozmo hardware y conecta el robot físico. Los cambios de modos/ajustes son los mismos en ambos.</p>
+    <p class="hint" data-i18n="mode_hint">Prueba primero en el gemelo lógico: mueve, mira la cámara, habla con Cozmo y dispara eventos. Cuando estés de acuerdo, acepta la simulación para guardar los cambios en el RAG/robot; si no, descártala y no dejará rastro en el Cozmo físico.</p>
     <div class="dev-header-row">
       <button class="btn btn-primary" id="dev-use-sim">🧪 <span data-i18n="use_twin">Probar en gemelo lógico</span></button>
       <button class="btn" id="dev-use-hw">🔌 <span data-i18n="use_hardware">Usar Cozmo hardware</span></button>
       <button class="btn" id="dev-apply-profile">🚀 <span data-i18n="apply_profile">Aplicar perfil recomendado</span></button>
     </div>
     <div class="dev-statusline" id="dev-telemetry">—</div>
+  </section>
+
+  <section class="card wide" id="dev-session-card">
+    <div class="card-header">
+      <h2 data-i18n="session_title">📦 Sesión twin (prueba aislada)</h2>
+      <span class="battery-state" id="dev-session-state">—</span>
+    </div>
+    <p class="hint" id="dev-session-text">—</p>
+    <div class="dev-header-row">
+      <button class="btn btn-primary" id="dev-accept-session">✅ <span data-i18n="accept_session">Aceptar simulación</span></button>
+      <button class="btn" id="dev-discard-session">🗑️ <span data-i18n="discard_session">Descartar prueba</span></button>
+    </div>
   </section>
 
   <section class="card">

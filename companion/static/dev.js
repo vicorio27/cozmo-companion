@@ -9,6 +9,16 @@ const L = {
     mode_title: "Modo de robot / banco de pruebas",
     mode_hint: "Prueba primero en el gemelo lógico: mueve, mira la cámara, habla con Cozmo y dispara eventos. Cuando estés de acuerdo, cambia a Cozmo hardware y conecta el robot físico. Los cambios de modos/ajustes son los mismos en ambos.",
     use_twin: "Probar en gemelo lógico", use_hardware: "Usar Cozmo hardware", apply_profile: "Aplicar perfil recomendado",
+    session_title: "📦 Sesión twin (prueba aislada)",
+    accept_session: "Aceptar simulación", discard_session: "Descartar prueba",
+    session_state_active: "🟡 PRUEBA AISLADA", session_state_accepted: "✅ ACEPTADA", session_state_none: "🧪 SIN SESIÓN", session_state_hw: "🔌 HARDWARE",
+    session_text_active: "Sesión twin activa: tus conversaciones, RAG, ajustes y eventos son una prueba aislada. Pulsa «Aceptar simulación» para guardarlos como válidos en el RAG y en el robot (los verá cuando conectes el hardware), o «Descartar prueba» para volver al hardware sin ningún efecto.",
+    session_text_accepted: "Simulación aceptada: las conversaciones, el RAG y los ajustes ya están guardados en Cozmo. Cuando conectes el hardware, Cozmo los verá (y probablemente se pondrá gruñón).",
+    session_text_none: "No hay una sesión twin pendiente. Pulsa «Probar en gemelo lógico» para abrir una nueva prueba aislada.",
+    session_text_hw: "Estás en Cozmo hardware: no hay cambios de prueba pendientes. Entra en «Probar en gemelo lógico» para simular antes.",
+    confirm_discard: "¿Descartar la prueba twin y volver a Cozmo hardware? No se guardará nada.",
+    confirm_hw: "Hay una simulación sin aceptar. ¿Descartarla y volver a Cozmo hardware?",
+    auto_start: "Iniciando gemelo lógico…",
     remote_title: "🕹️ Control remoto", remote_hint: "Mantén pulsado o usa WASD / flechas. Suelta para parar.",
     lift: "Brazo", head: "Cabeza", action_dance: "Bailar", action_look: "Explorar", action_sing: "Cantar",
     action_pet: "Mascota on/off", action_lights: "Luces",
@@ -32,6 +42,16 @@ const L = {
     mode_title: "Robot mode / test bench",
     mode_hint: "Test in the logical twin first: move, watch the camera, talk to Cozmo and trigger events. When you agree, switch to Cozmo hardware and connect the physical robot. Modes/settings are shared by both.",
     use_twin: "Try logical twin", use_hardware: "Use Cozmo hardware", apply_profile: "Apply recommended profile",
+    session_title: "📦 Twin session (isolated test)",
+    accept_session: "Accept simulation", discard_session: "Discard test",
+    session_state_active: "🟡 ISOLATED TEST", session_state_accepted: "✅ ACCEPTED", session_state_none: "🧪 NO SESSION", session_state_hw: "🔌 HARDWARE",
+    session_text_active: "Twin session active: your chats, RAG, settings and events are an isolated test. Press «Accept simulation» to save them as valid in the RAG and robot (it will see them when you connect the hardware), or «Discard test» to go back to hardware with no effect.",
+    session_text_accepted: "Simulation accepted: chats, RAG and settings are saved for Cozmo. When you connect the hardware, Cozmo will see them (and will probably get grumpy).",
+    session_text_none: "No pending twin session. Press «Try logical twin» to open a new isolated test.",
+    session_text_hw: "You are on Cozmo hardware: no pending test changes. Press «Try logical twin» to simulate first.",
+    confirm_discard: "Discard the twin test and return to Cozmo hardware? Nothing will be saved.",
+    confirm_hw: "There is an unaccepted simulation. Discard it and return to Cozmo hardware?",
+    auto_start: "Starting logical twin…",
     remote_title: "🕹️ Remote control", remote_hint: "Hold or use WASD / arrows. Release to stop.",
     lift: "Lift", head: "Head", action_dance: "Dance", action_look: "Explore", action_sing: "Sing",
     action_pet: "Pet on/off", action_lights: "Lights",
@@ -57,6 +77,7 @@ let state = {};
 let ws = null;
 let driveInterval = null;
 let sliderDrag = { lift: false, head: false };
+let autoTwinStarted = false;
 
 function t(key) {
   return (L[lang] && L[lang][key]) || L.en[key] || key;
@@ -101,6 +122,11 @@ function connectWS() {
   ws.onopen = () => {
     logLine("WebSocket connected", "ok");
     send({ action: "get_status" });
+    if (!autoTwinStarted) {
+      autoTwinStarted = true;
+      logLine(t("auto_start"), "ok");
+      send({ action: "twin_session", cmd: "start" });
+    }
   };
   ws.onclose = () => {
     logLine("WebSocket closed, reconnecting…", "warn");
@@ -192,6 +218,33 @@ function onStatus(s) {
     const img = $("dev-cam");
     if (img) { img.style.display = "none"; img.removeAttribute("src"); }
     $("dev-cam-placeholder").style.display = "";
+  }
+
+  // Twin session (isolated test vs accepted into canonical memory/settings).
+  const sessState = $("dev-session-state");
+  const sessText = $("dev-session-text");
+  const acceptBtn = $("dev-accept-session");
+  const discardBtn = $("dev-discard-session");
+  if (s.twin_session) {
+    sessState.textContent = t("session_state_active");
+    sessText.textContent = t("session_text_active");
+    acceptBtn.disabled = false;
+    discardBtn.disabled = false;
+  } else if (sim && s.twin_accepted) {
+    sessState.textContent = t("session_state_accepted");
+    sessText.textContent = t("session_text_accepted");
+    acceptBtn.disabled = true;
+    discardBtn.disabled = true;
+  } else if (sim) {
+    sessState.textContent = t("session_state_none");
+    sessText.textContent = t("session_text_none");
+    acceptBtn.disabled = true;
+    discardBtn.disabled = true;
+  } else {
+    sessState.textContent = t("session_state_hw");
+    sessText.textContent = t("session_text_hw");
+    acceptBtn.disabled = true;
+    discardBtn.disabled = true;
   }
 
   // Twin-only controls card.
@@ -296,12 +349,22 @@ $("dev-photo").addEventListener("click", () => send({ action: "photo" }));
 $("dev-mic").addEventListener("click", () => send({ action: "stt", enabled: !state.stt_listening }));
 
 $("dev-use-sim").addEventListener("click", () => {
-  send({ action: "dev_mode", mode: "sim" });
-  logLine("→ logical twin", "ok");
+  send({ action: "twin_session", cmd: "start" });
+  logLine("→ logical twin (new isolated test session)", "ok");
 });
 $("dev-use-hw").addEventListener("click", () => {
+  if (state.twin_session && !confirm(t("confirm_hw"))) return;
   send({ action: "dev_mode", mode: "hardware" });
   logLine("→ Cozmo hardware", "ok");
+});
+$("dev-accept-session").addEventListener("click", () => {
+  send({ action: "twin_session", cmd: "accept" });
+  logLine("→ accept simulation", "ok");
+});
+$("dev-discard-session").addEventListener("click", () => {
+  if (!confirm(t("confirm_discard"))) return;
+  send({ action: "twin_session", cmd: "discard" });
+  logLine("→ discard twin test", "ok");
 });
 $("dev-apply-profile").addEventListener("click", () => {
   send({ action: "apply_profile", name: "default" });

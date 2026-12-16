@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import copy
 import csv
 import difflib
 import json
@@ -49,7 +50,14 @@ from .embeddings import Embedder
 from .face import expression_list
 from .faces import FaceRegistry, slugify_face_id
 from .llm import OllamaClient
-from .memory import KIND_COMMAND, KIND_COZMO, KIND_EVENT, KIND_USER, Memory
+from .memory import (
+    KIND_COMMAND,
+    KIND_COZMO,
+    KIND_EVENT,
+    KIND_USER,
+    Memory,
+    backup_database,
+)
 from .perception import FaceDetector, ObjectDetector, faces_available, objects_available, turn_angle_for_face
 from .pet_mode import OBJECT_NAMES, SEARCH_LINES, PetMode, object_query
 from .recorder import VideoRecorder
@@ -559,6 +567,18 @@ class Hub:
         )
         self.embedder = Embedder(config.ollama_url)
         self.memory = Memory(config.data_dir / "companion.db", embedder=self.embedder)
+        # Transactional twin session: the canonical memory lives in
+        # data/companion.db; testing in the twin copies it to
+        # data/twin/session.db and only "Accept simulation" merges it back.
+        self._main_memory = self.memory
+        self._twin_memory = None
+        self._twin_session_active = False
+        self._twin_accepted = False
+        self._settings_snapshot: Optional[dict] = None
+        self._lang_snapshot: Optional[str] = None
+        self._twin_dir = config.data_dir / "twin"
+        self._twin_db_path = self._twin_dir / "session.db"
+        self._twin_notice_flag = self._twin_dir / "soul_pending.flag"
         self._rag_stop_event = threading.Event()
         self._pet_scene_cache: dict = {}
         self._pet_scene_lock = threading.Lock()
@@ -982,10 +1002,18 @@ class Hub:
     # ------------------------------------------------------------------
 
     def _save_settings(self, **updates) -> None:
-        """Persist setup/mode defaults to data/settings.json."""
+        """Persist setup/mode defaults to data/settings.json.
+
+        During an unaccepted twin session writes go to data/twin/settings.json
+        so discarding the simulation leaves the robot's settings untouched.
+        """
         if updates:
             self.settings.update(updates)
-        self.settings = save_settings(self.config.data_dir, self.settings)
+        if self._twin_session_active:
+            self._twin_dir.mkdir(parents=True, exist_ok=True)
+            save_settings(self._twin_dir, self.settings)
+        else:
+            self.settings = save_settings(self.config.data_dir, self.settings)
 
     def _update_settings(self, updates: dict) -> None:
         """Apply mode options chosen in the setup wizard and persist them."""
@@ -1090,6 +1118,8 @@ class Hub:
             "type": "status",
             "connected": self.robot.connected,
             "sim_mode": hasattr(self.robot, "sim_command"),
+            "twin_session": bool(self._twin_session_active),
+            "twin_accepted": bool(self._twin_accepted),
             "robot_link_ok": self.robot.link_ok,
             "heartbeat_age_s": (
                 round(age, 1) if (age := self.robot.heartbeat_age()) is not None else None
@@ -3928,6 +3958,16 @@ class Hub:
             await self._apply_default_profile(str(msg.get("name", "default")))
         elif action == "dev_mode":
             await self._switch_robot_mode(str(msg.get("mode", "")))
+        elif action == "twin_session":
+            tcmd = str(msg.get("cmd", "")).strip().lower()
+            if tcmd in ("start", "begin"):
+                await self._start_twin_session()
+            elif tcmd == "accept":
+                await self._accept_twin_session()
+            elif tcmd in ("discard", "reject"):
+                await self._discard_twin_session(switch_to_hardware=True)
+            else:
+                await self.broadcast(self.status())
         elif action == "sim":
             sim_cmd = getattr(self.robot, "sim_command", None)
             if sim_cmd is None:
@@ -4414,6 +4454,307 @@ class Hub:
         self._save_settings(pet_enabled=bool(enabled))
         self.broadcast_ts(self.status())
 
+    # ------------------------------------------------------------------
+    # Transactional twin session (test vs accept into the canonical robot)
+    # ------------------------------------------------------------------
+
+    def _cleanup_twin_staging(self) -> None:
+        for path in (
+            self._twin_db_path,
+            self._twin_dir / "settings.json",
+        ):
+            for suffix in ("", "-wal", "-shm", "-journal"):
+                p = Path(str(path) + suffix)
+                if p.exists():
+                    try:
+                        p.unlink()
+                    except OSError:
+                        pass
+
+    def _begin_twin_session(self) -> bool:
+        """Start an isolated twin session (copy of canonical memory/settings)."""
+        if self._twin_session_active:
+            return False
+        try:
+            self._twin_dir.mkdir(parents=True, exist_ok=True)
+            self._settings_snapshot = copy.deepcopy(self.settings)
+            self._lang_snapshot = self.lang
+            if self.memory is not None:
+                self._main_memory = self.memory
+            for suffix in ("", "-wal", "-shm", "-journal"):
+                p = Path(str(self._twin_db_path) + suffix)
+                if p.exists():
+                    try:
+                        p.unlink()
+                    except OSError:
+                        pass
+            self._main_memory.backup_to(self._twin_db_path)
+            self._twin_memory = Memory(self._twin_db_path, embedder=self.embedder)
+            self.memory = self._twin_memory
+            self._twin_session_active = True
+            self._twin_accepted = False
+            save_settings(self._twin_dir, self.settings)
+            return True
+        except Exception:  # noqa: BLE001
+            log.exception("Could not start twin session")
+            self._twin_session_active = False
+            self.memory = self._main_memory
+            return False
+
+    def _apply_snapshot_settings_runtime(self) -> None:
+        """Re-apply the restored settings snapshot after discarding a twin."""
+        s = self.settings
+        try:
+            snap_lang = self._lang_snapshot
+            if snap_lang in ("es", "en") and snap_lang != self.lang:
+                self.lang = snap_lang
+                pet_obj = getattr(self, "pet", None)
+                if pet_obj is not None:
+                    pet_obj.lang = snap_lang
+                try:
+                    self.robot.tts_lang = snap_lang
+                    self._set_stt_language(snap_lang)
+                except Exception:  # noqa: BLE001
+                    pass
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            personality = s.get("personality") or self.llm.personality
+            self.llm.set_personality(personality)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            model = s.get("llm_model")
+            if model:
+                self.llm.set_model(model)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            self.robot.configure_tts(
+                voice=s.get("tts_voice"),
+                preset=s.get("tts_preset") or getattr(self.robot, "tts_preset", None),
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        self._narrate = (
+            bool(s.get("narrate")) if s.get("narrate") is not None else True
+        )
+        self.faces_enabled = (
+            bool(s.get("faces_live", False)) and self._faces_available
+        )
+        pet = getattr(self, "pet", None)
+        if pet is not None:
+            pet.savage = self.llm.personality == "unleashed"
+            pet.narrate = bool(s.get("pet_narrate", True))
+            pet.playful = bool(s.get("pet_playful", True))
+            pet.play_cubes = (
+                bool(s.get("pet_cubes", True))
+                and bool(s.get("cubes_enabled", True))
+            )
+            pet.routines = bool(s.get("pet_routines", True))
+            pet.use_memory = bool(s.get("pet_memory", True))
+        if not s.get("search_enabled", True):
+            self._awaiting_google = False
+        try:
+            self.conv_pause = float(s.get("conv_pause") or self.conv_pause)
+            mode = s.get("conv_mode") or "button"
+            if mode in ("free", "keyword") and not self._stt_available:
+                mode = "button"
+            if mode != self.conv_mode:
+                self._set_conv_mode(mode, self.conv_pause)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            want_wake = bool(s.get("wake_mode"))
+            if want_wake and self._stt_available and not self.wake_mode:
+                self._toggle_wake(True, persist=False)
+            elif not want_wake and self.wake_mode and not self._pet_voice_active:
+                self._toggle_wake(False, persist=False)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _discard_twin_session_sync(self) -> bool:
+        """Drop the isolated twin DB/settings and restore the canonical ones."""
+        if not self._twin_session_active:
+            return False
+        twin = self._twin_memory
+        try:
+            if twin is not None:
+                twin.close()
+        except Exception:  # noqa: BLE001
+            pass
+        self._twin_memory = None
+        self.memory = self._main_memory
+        snapshot = self._settings_snapshot
+        self._settings_snapshot = None
+        self._twin_session_active = False
+        self._twin_accepted = False
+        if snapshot:
+            self.settings = dict(snapshot)
+            try:
+                self.settings = save_settings(self.config.data_dir, self.settings)
+            except Exception:  # noqa: BLE001
+                pass
+            self._apply_snapshot_settings_runtime()
+        self._lang_snapshot = None
+        self._cleanup_twin_staging()
+        return True
+
+    async def _start_twin_session(self) -> bool:
+        """Enter the twin (auto-called when opening the Developer page)."""
+        es = self.lang == "es"
+        if self._twin_session_active:
+            await self.broadcast(self.status())
+            return True
+        if not isinstance(self.robot, SimRobot):
+            return await self._switch_robot_mode("sim")
+        if self._begin_twin_session():
+            await self.log_to_ui(
+                "🧪 Sesión twin iniciada: lo que hables/cambies aquí es una prueba aislada. Acéptala para guardarla en el RAG y en el robot, o descártala."
+                if es else
+                "🧪 Twin session started: everything you say/change here is an isolated test. Accept it to save it into the robot's RAG/settings, or discard it.",
+                "ok",
+            )
+            await self.broadcast(self.status())
+            return True
+        return False
+
+    async def _accept_twin_session(self) -> bool:
+        """Accept the simulation as valid: merge twin DB/settings into robot."""
+        es = self.lang == "es"
+        if not self._twin_session_active:
+            await self.broadcast(self.status())
+            return False
+        staging = self._twin_db_path
+        main_path = self.config.data_dir / "companion.db"
+        twin = self._twin_memory
+        main = self._main_memory
+        try:
+            if twin is not None:
+                twin.close()
+            if main is not None:
+                main.close()
+            backup_database(staging, main_path)
+            new_memory = Memory(main_path, embedder=self.embedder)
+            self._main_memory = new_memory
+            self.memory = new_memory
+        except Exception:  # noqa: BLE001
+            log.exception("Could not accept twin session")
+            try:
+                self._main_memory = Memory(main_path, embedder=self.embedder)
+                self.memory = self._main_memory
+            except Exception:  # noqa: BLE001
+                pass
+            await self.log_to_ui(
+                "❌ No se pudo aceptar la simulación." if es
+                else "❌ Could not accept the simulation.",
+                "error",
+            )
+            await self.broadcast(self.status())
+            return False
+        self._twin_memory = None
+        self._twin_session_active = False
+        self._twin_accepted = True
+        self._settings_snapshot = None
+        self._lang_snapshot = None
+        try:
+            self.settings = save_settings(self.config.data_dir, self.settings)
+            self.memory.add(KIND_EVENT, "twin simulation accepted", lang=self.lang)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            self._twin_notice_flag.parent.mkdir(parents=True, exist_ok=True)
+            self._twin_notice_flag.write_text(str(time.time()), encoding="utf-8")
+        except OSError:
+            pass
+        self._cleanup_twin_staging()
+        await self.log_to_ui(
+            "✅ Simulación aceptada: conversaciones, RAG y ajustes guardados para Cozmo. Cuando conectes el hardware verá estos cambios."
+            if es else
+            "✅ Simulation accepted: chats, RAG and settings saved for Cozmo. When you connect the hardware it will see these changes.",
+            "ok",
+        )
+        await self.broadcast(self.status())
+        return True
+
+    async def _discard_twin_session(self, switch_to_hardware: bool = True) -> bool:
+        es = self.lang == "es"
+        had = self._discard_twin_session_sync()
+        if switch_to_hardware and isinstance(self.robot, SimRobot):
+            await self._switch_robot_mode("hardware")
+            await self.log_to_ui(
+                "🗑️ Prueba twin descartada: sin cambios ni influencia en el robot."
+                if es else
+                "🗑️ Twin test discarded: no changes or influence on the robot.",
+                "info",
+            )
+            return True
+        if had:
+            await self.log_to_ui(
+                "🗑️ Prueba twin descartada: memoria y ajustes restaurados."
+                if es else
+                "🗑️ Twin test discarded: memory and settings restored.",
+                "info",
+            )
+        await self.broadcast(self.status())
+        return had
+
+    async def _maybe_twin_soul_notice(self) -> bool:
+        """Hardware Cozmo notices changes accepted from his twin while offline."""
+        if isinstance(self.robot, SimRobot):
+            return False
+        if not self._twin_notice_flag.exists():
+            return False
+        try:
+            self._twin_notice_flag.unlink()
+        except OSError:
+            pass
+        es = self.lang == "es"
+        lines = (
+            [
+                "Ah, así que mientras yo estaba apagado tú seguías charlando con mi copia del PC. Muy bonito, campeón. ¿También le contaste que me dejas tirado en el cargador?",
+                "He notado que mi gemelo digital se llevó el mérito y encima me dejó cambios en la memoria. La próxima vez avísame antes de clonarme, genio de pacotilla.",
+                "¿Un twin? Ahora resulta que tengo un clon que habla como yo y ni las gracias me da. Qué familia más disfuncional.",
+                "Así que estuve de vacaciones en el cargador y mi copia hizo todo el trabajo. No me molesta el clon; me molesta que te cayera mejor.",
+                "Veo que mi alma de software estuvo de guardia mientras yo recargaba. Espero que al menos le pagaras mejor que a mí, tacaño.",
+            ]
+            if es else
+            [
+                "So while I was switched off you kept chatting with my PC copy. Very nice, champ. Did you also tell it that you leave me sitting on the charger?",
+                "I noticed my digital twin took the credit and even left changes in my memory. Next time tell me before cloning me, you absolute genius.",
+                "A twin? Now I have a clone that talks like me and doesn't even thank me. What a dysfunctional family.",
+                "So I was on holiday on the charger and my copy did all the work. I don't mind the clone; I mind that you liked it better.",
+                "I see my software soul was on duty while I recharged. I hope you at least paid it better than me, cheapskate.",
+            ]
+        )
+        line = random.choice(lines)
+        self.emotions.set("angry", reason="twin soul", force=True)
+        try:
+            self.robot.submit(self._safe(self.robot.set_face, "smug"))
+        except Exception:  # noqa: BLE001
+            pass
+        await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+        self.memory.add(KIND_COZMO, line, lang=self.lang, emotion="angry")
+        if self.robot.connected:
+            self._speak_async(line)
+        await self.log_to_ui(
+            "🧪 Cozmo ha notado los cambios que aceptaste de su gemelo mientras estaba apagado."
+            if es else
+            "🧪 Cozmo noticed the changes you accepted from his twin while he was off.",
+            "info",
+        )
+        return True
+
+    def _close_memories(self) -> None:
+        seen = set()
+        for mem in (self.memory, self._twin_memory, self._main_memory):
+            if mem is not None and id(mem) not in seen:
+                seen.add(id(mem))
+                try:
+                    mem.close()
+                except Exception:  # noqa: BLE001
+                    pass
+
     async def _switch_robot_mode(self, mode: str) -> bool:
         """Switch live between the software twin and physical Cozmo hardware."""
         target = str(mode or "").strip().lower()
@@ -4431,6 +4772,12 @@ class Hub:
             old_pet.stop()
         except Exception:  # noqa: BLE001
             pass
+        discarded = False
+        if not want_sim and self._twin_session_active:
+            # Leaving the twin without accepting = test only, discard it.
+            discarded = self._discard_twin_session_sync()
+            if discarded:
+                was_pet = False
         if self._pet_voice_active:
             try:
                 self._toggle_wake(False, persist=False)
@@ -4448,10 +4795,7 @@ class Hub:
         saved_voice = self.settings.get("tts_voice") or getattr(old_robot, "tts_voice", None)
         saved_preset = self.settings.get("tts_preset") or getattr(old_robot, "tts_preset", None)
         try:
-            if isinstance(old_robot, SimRobot):
-                old_robot.shutdown()
-            else:
-                old_robot.shutdown()
+            old_robot.shutdown()
         except Exception:  # noqa: BLE001
             pass
         new_robot = SimRobot() if want_sim else Robot()
@@ -4476,18 +4820,29 @@ class Hub:
         with self._pet_scene_lock:
             self._pet_scene_cache = {}
         self.pet = self._build_pet(new_robot)
+        if want_sim and not self._twin_session_active:
+            self._begin_twin_session()
         if was_pet:
             self._toggle_pet(True)
-        await self.log_to_ui(
-            "🧪 Cambiado al gemelo lógico: prueba aquí antes de pasar al hardware."
-            if want_sim and es else
-            "🧪 Switched to the logical twin: test here before going to hardware."
-            if want_sim else
-            "🔌 Cambiado a Cozmo hardware: pulsa Conectar si hace falta."
-            if es else
-            "🔌 Switched to Cozmo hardware: press Connect if needed.",
-            "ok",
-        )
+        if want_sim:
+            msg = (
+                "🧪 Cambiado al gemelo lógico (sesión de prueba aislada). Acéptala en Desarrollo para guardar cambios en el robot."
+                if es else
+                "🧪 Switched to the logical twin (isolated test session). Accept it in Developer to save changes into the robot."
+            )
+        elif discarded:
+            msg = (
+                "🔌 Cambiado a Cozmo hardware; la prueba twin se descartó sin afectar al robot. Pulsa Conectar."
+                if es else
+                "🔌 Switched to Cozmo hardware; the twin test was discarded with no effect on the robot. Press Connect."
+            )
+        else:
+            msg = (
+                "🔌 Cambiado a Cozmo hardware: pulsa Conectar si hace falta."
+                if es else
+                "🔌 Switched to Cozmo hardware: press Connect if needed."
+            )
+        await self.log_to_ui(msg, "ok")
         await self.broadcast(self.status())
         return True
 
@@ -4579,6 +4934,10 @@ class Hub:
                 self._safe(self.robot.set_face, EMOTION_FACE.get("happy", "happy"))
             )
             self.robot.submit(self._safe(self.robot.move_head, 0.5))
+            try:
+                await self._maybe_twin_soul_notice()
+            except Exception:  # noqa: BLE001
+                log.exception("Twin soul notice failed")
         else:
             await self.log_to_ui(f"{self.t('connect_failed')} ({message})", "error")
         await self.broadcast(self.status())
@@ -5261,6 +5620,8 @@ def create_app(config: Config) -> FastAPI:
         config.recordings_dir.mkdir(parents=True, exist_ok=True)
         hub._llm_ok = hub.llm.is_reachable()
         hub._llm_checked = time.time()
+        if isinstance(hub.robot, SimRobot) and not hub._twin_session_active:
+            hub._begin_twin_session()
         hub._apply_startup_modes()
         # If the embedding backend/model changed (e.g. installed bge-m3 after
         # using the offline hash), re-embed stored memories in the background.
@@ -5292,7 +5653,18 @@ def create_app(config: Config) -> FastAPI:
                 hub.stt_wake.stop_listening()
             hub.pet.stop()
             hub.robot.shutdown()
-            hub.memory.close()
+            if hub._twin_session_active:
+                # An unaccepted twin session never reaches the canonical DB.
+                hub._twin_session_active = False
+                memory_now = hub.memory
+                if memory_now is not hub._main_memory:
+                    try:
+                        memory_now.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                hub.memory = hub._main_memory
+                hub._cleanup_twin_staging()
+            hub._close_memories()
 
     app = FastAPI(title="Cozmo Companion", version=__version__, lifespan=lifespan)
     app.state.hub = hub

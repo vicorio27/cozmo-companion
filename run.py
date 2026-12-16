@@ -129,9 +129,9 @@ def main(argv=None) -> int:
     if args.fps:
         config.camera_fps = args.fps
     if args.sim:
+        # Starts in an isolated twin session; accepting it merges into the
+        # canonical data/companion.db + data/settings.json for the real robot.
         config.sim_mode = True
-        # Keep the twin's settings/memory separate from the real robot's.
-        config.data_dir = config.data_dir / "twin"
 
     # If the configured port is taken (Docker/WSL often owns 8000), fall back
     # to the next free one instead of dying with a bind error or a foreign 404.
