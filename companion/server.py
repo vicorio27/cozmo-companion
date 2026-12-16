@@ -34,6 +34,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
+from .blackjack import BlackjackGame
+from .card_vision import read_cards_from_jpeg
 from .commands import COLORS, Command, is_camera_request, parse
 from .config import Config, find_vosk_model_for, installed_stt_languages, model_lang_of
 from .emotions import (
@@ -569,6 +571,7 @@ class Hub:
         )
         self.embedder = Embedder(config.ollama_url)
         self.memory = Memory(config.data_dir / "companion.db", embedder=self.embedder)
+        self.blackjack = BlackjackGame(stats=self.memory.get_game_state("blackjack"))
         # Transactional twin session: the canonical memory lives in
         # data/companion.db; testing in the twin copies it to
         # data/twin/session.db and only "Accept simulation" merges it back.
@@ -1127,6 +1130,7 @@ class Hub:
             "twin_accepted": bool(self._twin_accepted),
             "grudge_active": bool(self._grudge_active),
             "friendship": self._friendship_stats(),
+            "blackjack": self.blackjack.public_state(),
             "robot_link_ok": self.robot.link_ok,
             "heartbeat_age_s": (
                 round(age, 1) if (age := self.robot.heartbeat_age()) is not None else None
@@ -1469,6 +1473,183 @@ class Hub:
         self.memory.add(KIND_COZMO, line, lang=self.lang, emotion="happy")
         if self.robot.connected:
             self._speak_async(line)
+
+    # ------------------------------------------------------------------
+    # Blackjack table (virtual cards + real cards read from the floor)
+    # ------------------------------------------------------------------
+
+    def _blackjack_save(self) -> None:
+        try:
+            self.memory.save_game_state("blackjack", self.blackjack.to_save())
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _blackjack_reload(self) -> None:
+        try:
+            self.blackjack.load_stats(self.memory.get_game_state("blackjack"))
+        except Exception:  # noqa: BLE001
+            pass
+        self.blackjack.phase = "idle"
+        self.blackjack.player = []
+        self.blackjack.dealer = []
+        self.blackjack.result = ""
+        self.blackjack.message = ""
+        self.blackjack.dealer_hidden = True
+        self.blackjack.last_choice = None
+        self.blackjack.new_challenges = []
+
+    async def _blackjack_say(self, line: str) -> None:
+        if not (line or "").strip():
+            return
+        await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+        self.memory.add(KIND_COZMO, line, lang=self.lang, emotion=self.emotions.get())
+        if self.robot.connected:
+            self._speak_async(line)
+
+    async def _blackjack_scan(self) -> None:
+        es = self.lang == "es"
+        if not self.robot.connected:
+            await self.broadcast({
+                "type": "blackjack_scan", "cards": [], "image": "", "error": "no_robot",
+            })
+            await self.log_to_ui(
+                "🃏 Conecta a Cozmo para mirar las cartas del suelo." if es
+                else "🃏 Connect Cozmo to look at the cards on the floor.",
+                "warn",
+            )
+            return
+        await self.log_to_ui(
+            "🃏 Mirando las cartas del suelo..." if es
+            else "🃏 Looking at the cards on the floor...",
+            "info",
+        )
+        was_camera = self.robot.camera_enabled
+
+        def _capture():
+            try:
+                if not self.robot.camera_enabled:
+                    self.robot.set_camera(True)
+                    time.sleep(0.9)
+                try:
+                    self.robot.move_head(0.25)  # look down toward the floor
+                except Exception:  # noqa: BLE001
+                    pass
+                time.sleep(0.35)
+                mark = self.robot.latest_frame_ts()
+                return self.robot.latest_jpeg_since(mark, timeout=4.0, quality=80)
+            finally:
+                if not was_camera:
+                    try:
+                        self.robot.set_camera(False)
+                    except Exception:  # noqa: BLE001
+                        pass
+
+        loop = asyncio.get_running_loop()
+        jpeg = await loop.run_in_executor(None, _capture)
+        if not jpeg:
+            await self.broadcast({
+                "type": "blackjack_scan", "cards": [], "image": "", "error": "no_frame",
+            })
+            await self.log_to_ui(
+                "🃏 No he podido capturar la cámara." if es
+                else "🃏 Could not capture the camera.",
+                "warn",
+            )
+            return
+        timeout = float(getattr(self.config, "vision_timeout", 40.0) or 40.0)
+        model = getattr(self.config, "vision_model", "qwen3.5:0.8B") or "qwen3.5:0.8B"
+        ollama_url = self.config.ollama_url or "http://localhost:11434"
+        try:
+            result = await loop.run_in_executor(
+                None,
+                lambda: read_cards_from_jpeg(
+                    jpeg, ollama_url=ollama_url, model=model,
+                    timeout=timeout, max_cards=6,
+                ),
+            )
+        except Exception:  # noqa: BLE001
+            log.exception("Blackjack card scan failed")
+            result = {"cards": [], "annotated_jpeg": b"", "error": "vision_failed"}
+        cards = result.get("cards") or []
+        image_b64 = ""
+        ann = result.get("annotated_jpeg") or b""
+        if ann:
+            try:
+                image_b64 = "data:image/jpeg;base64," + base64.b64encode(ann).decode("ascii")
+            except Exception:  # noqa: BLE001
+                image_b64 = ""
+        await self.broadcast({
+            "type": "blackjack_scan",
+            "cards": cards,
+            "image": image_b64,
+            "error": result.get("error"),
+        })
+        await self.log_to_ui(
+            f"🃏 Cartas detectadas: {len(cards)}" if es
+            else f"🃏 Cards detected: {len(cards)}",
+            "ok" if cards else "warn",
+        )
+
+    async def _handle_blackjack(self, msg: dict) -> None:
+        cmd = str(msg.get("cmd") or "").strip().lower()
+        es = self.lang == "es"
+        lang = self.lang
+        if cmd in ("open", "state"):
+            await self.broadcast(self.status())
+            return
+        if cmd == "scan":
+            await self._blackjack_scan()
+            return
+        if cmd == "reset":
+            self.blackjack.load_stats({})
+            self.blackjack.phase = "idle"
+            self.blackjack.player = []
+            self.blackjack.dealer = []
+            self.blackjack.result = ""
+            self.blackjack.dealer_hidden = True
+            self.blackjack.last_choice = None
+            self.blackjack.message = (
+                "Estadísticas de blackjack reiniciadas." if es
+                else "Blackjack stats reset."
+            )
+            self._blackjack_save()
+            await self.broadcast(self.status())
+            await self._blackjack_say(self.blackjack.message)
+            return
+        if cmd in ("new", "start", "deal"):
+            self.blackjack.new_round(lang=lang)
+            await self.broadcast({"type": "blackjack", "event": "open"})
+        elif cmd == "hit":
+            self.blackjack.hit(lang=lang)
+        elif cmd == "stand":
+            self.blackjack.stand(lang=lang)
+        elif cmd in ("use_cards", "use_real_cards"):
+            self.blackjack.use_player_cards(msg.get("cards") or [], lang=lang)
+        elif cmd in ("choose_best", "best"):
+            self.blackjack.choose_best(msg.get("cards") or [], lang=lang)
+        else:
+            return
+        self._blackjack_save()
+        state = self.blackjack.public_state()
+        face = None
+        if state.get("result") in ("win", "blackjack"):
+            face = "happy"
+        elif state.get("result") == "lose":
+            face = "sad"
+        elif state.get("result") == "push":
+            face = "smug"
+        elif cmd in ("hit", "use_cards", "use_real_cards", "choose_best", "best"):
+            face = "curious"
+        if face and self.robot.connected:
+            self.robot.submit(self._safe(self.robot.set_face, face))
+        await self.broadcast(self.status())
+        if state.get("message"):
+            await self._blackjack_say(str(state["message"]))
+        for cid in state.get("new_challenges") or []:
+            await self.log_to_ui(
+                f"🏆 Reto completado: {cid}" if es else f"🏆 Challenge completed: {cid}",
+                "ok",
+            )
 
     async def _check_due_reminders(self) -> None:
         """Fire best-friend reminders whose time has come."""
@@ -1931,6 +2112,7 @@ class Hub:
         if _special is not None and _special.action in (
             "know_me", "remember_fact", "forget_fact",
             "remind_me", "list_reminders", "it_news",
+            "blackjack_new", "blackjack_hit", "blackjack_stand", "blackjack_scan",
         ):
             await self.execute_command(_special)
             return
@@ -3613,6 +3795,16 @@ class Hub:
                 self._speak_async(line)
             return
 
+        if cmd.action in ("blackjack_new", "blackjack_hit", "blackjack_stand", "blackjack_scan"):
+            mapping = {
+                "blackjack_new": "new",
+                "blackjack_hit": "hit",
+                "blackjack_stand": "stand",
+                "blackjack_scan": "scan",
+            }
+            await self._handle_blackjack({"cmd": mapping[cmd.action]})
+            return
+
         if cmd.action == "it_news":
             es = self.lang == "es"
             acid = getattr(self.llm, "personality", "") == "unleashed"
@@ -4175,6 +4367,8 @@ class Hub:
             await self.broadcast(self.status())
         elif action == "friend_checkin":
             await self._maybe_friend_checkin()
+        elif action == "blackjack":
+            await self._handle_blackjack(msg)
         elif action == "chat":
             text = str(msg.get("text", ""))
             await self.broadcast({"type": "chat", "role": "user", "text": text})
@@ -4333,6 +4527,7 @@ class Hub:
                 r.submit(self._safe(r.set_face, str(msg.get("expression", "auto"))))
         elif action == "memory_clear":
             self.memory.clear()
+            self._blackjack_reload()
             if self.face_registry:
                 loop = asyncio.get_running_loop()
                 await loop.run_in_executor(None, self.face_registry.forget_all)
@@ -4905,6 +5100,7 @@ class Hub:
             self._main_memory.backup_to(self._twin_db_path)
             self._twin_memory = Memory(self._twin_db_path, embedder=self.embedder)
             self.memory = self._twin_memory
+            self._blackjack_reload()
             self._twin_session_active = True
             self._twin_accepted = False
             save_settings(self._twin_dir, self.settings)
@@ -5000,6 +5196,7 @@ class Hub:
             pass
         self._twin_memory = None
         self.memory = self._main_memory
+        self._blackjack_reload()
         snapshot = self._settings_snapshot
         self._settings_snapshot = None
         self._twin_session_active = False
@@ -5054,11 +5251,13 @@ class Hub:
             new_memory = Memory(main_path, embedder=self.embedder)
             self._main_memory = new_memory
             self.memory = new_memory
+            self._blackjack_reload()
         except Exception:  # noqa: BLE001
             log.exception("Could not accept twin session")
             try:
                 self._main_memory = Memory(main_path, embedder=self.embedder)
                 self.memory = self._main_memory
+                self._blackjack_reload()
             except Exception:  # noqa: BLE001
                 pass
             await self.log_to_ui(

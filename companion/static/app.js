@@ -28,6 +28,34 @@ const I18N = {
     voice_state_thinking: "Pensando…",
     voice_state_wake: "Di «Cozmo…» y habla",
     voice_state_error: "No se pudo activar el micrófono",
+    skip_to_content: "Saltar al contenido",
+    bj_open_btn: "🃏 Blackjack",
+    bj_title: "Blackjack con Cozmo", bj_sub: "Cartas virtuales o reales en el suelo",
+    bj_close: "✕ Cerrar", bj_chips: "fichas", bj_wins: "ganadas", bj_losses: "perdidas", bj_streak: "racha",
+    bj_dealer: "Cozmo (dealer)", bj_player: "Tú",
+    bj_new: "🃏 Nueva mano", bj_hit: "➕ Pedir carta", bj_stand: "✋ Me planto", bj_reset: "↺ Reiniciar récords",
+    bj_real_title: "📷 Cartas reales en el suelo",
+    bj_real_hint: "Pon tus cartas boca arriba cerca de Cozmo y pulsa Escanear. Puedes corregir el rango antes de usarlas.",
+    bj_scan: "📷 Escanear cartas",
+    bj_scanning: "Mirando las cartas del suelo… (puede tardar unos segundos)",
+    bj_scan_done: "Cartas detectadas. Corrige el rango si hace falta y elige qué hacer.",
+    bj_scan_no_cards: "No he detectado cartas. Colócalas boca arriba y cerca de Cozmo, o añádelas a mano.",
+    bj_scan_no_robot: "Conecta a Cozmo o usa el twin para escanear cartas.",
+    bj_scan_no_frame: "No pude capturar la cámara; prueba otra vez.",
+    bj_scan_error: "No se pudo leer la cámara.",
+    bj_add_card: "➕ Añadir carta a mano", bj_use_cards: "🖐️ Usar como mi mano",
+    bj_choose_best: "🧠 Que Cozmo elija la mejor",
+    bj_challenges: "🏆 Retos",
+    bj_no_cards: "Aún no hay cartas detectadas; escanea el suelo o añádelas a mano.",
+    bj_idle_msg: "Pulsa «Nueva mano» para jugar. También puedes poner cartas reales en el suelo y escanearlas.",
+    bj_need_cards: "Añade al menos una carta para continuar.",
+    bj_hidden: "?",
+    bj_ch_first_hand: "Primera mano — juega tu primera mano",
+    bj_ch_blackjack: "Blackjack natural — 21 con dos cartas",
+    bj_ch_streak3: "En racha — gana 3 manos seguidas",
+    bj_ch_real_cards: "Cartas de verdad — juega con cartas escaneadas",
+    bj_ch_smart_choice: "Cerebro de blackjack — deja que Cozmo elija la mejor",
+    bj_ch_floor_master: "Mano de dealer — gana tras elegir Cozmo",
     voice_label: "🔊 Voz del PC (así suena Cozmo)", personality_label: "🎭 Personalidad de Cozmo",
     talk_hint_idle: "🎤 Modo Por botón: pulsa 🎤 Hablar, espera la campanita 🔔 y habla. Una pulsación por turno.",
     talk_hint_listening: "🔴 Escuchando… habla ahora y haz una pausa al terminar la frase.",
@@ -131,6 +159,34 @@ const I18N = {
     voice_state_thinking: "Thinking…",
     voice_state_wake: "Say \"Cozmo…\" and speak",
     voice_state_error: "Couldn't enable the microphone",
+    skip_to_content: "Skip to content",
+    bj_open_btn: "🃏 Blackjack",
+    bj_title: "Blackjack with Cozmo", bj_sub: "Virtual cards or real ones on the floor",
+    bj_close: "✕ Close", bj_chips: "chips", bj_wins: "wins", bj_losses: "losses", bj_streak: "streak",
+    bj_dealer: "Cozmo (dealer)", bj_player: "You",
+    bj_new: "🃏 New hand", bj_hit: "➕ Hit", bj_stand: "✋ Stand", bj_reset: "↺ Reset records",
+    bj_real_title: "📷 Real cards on the floor",
+    bj_real_hint: "Place your cards face up near Cozmo and press Scan. You can correct the rank before using them.",
+    bj_scan: "📷 Scan cards",
+    bj_scanning: "Looking at the cards on the floor… (may take a few seconds)",
+    bj_scan_done: "Cards detected. Correct the rank if needed and choose what to do.",
+    bj_scan_no_cards: "No cards detected. Place them face up near Cozmo, or add them manually.",
+    bj_scan_no_robot: "Connect Cozmo or use the twin to scan cards.",
+    bj_scan_no_frame: "Couldn't capture the camera; try again.",
+    bj_scan_error: "Couldn't read the camera.",
+    bj_add_card: "➕ Add card manually", bj_use_cards: "🖐️ Use as my hand",
+    bj_choose_best: "🧠 Let Cozmo pick the best",
+    bj_challenges: "🏆 Challenges",
+    bj_no_cards: "No cards detected yet; scan the floor or add them manually.",
+    bj_idle_msg: "Press \"New hand\" to play. You can also put real cards on the floor and scan them.",
+    bj_need_cards: "Add at least one card to continue.",
+    bj_hidden: "?",
+    bj_ch_first_hand: "First hand — play your first hand",
+    bj_ch_blackjack: "Natural blackjack — 21 with two cards",
+    bj_ch_streak3: "On a streak — win 3 hands in a row",
+    bj_ch_real_cards: "Real cards — play with scanned cards",
+    bj_ch_smart_choice: "Blackjack brain — let Cozmo pick the best card",
+    bj_ch_floor_master: "Dealer's touch — win after Cozmo picks for you",
     voice_label: "🔊 PC voice (how Cozmo sounds)", personality_label: "🎭 Cozmo's personality",
     talk_hint_idle: "🎤 Push-to-talk: press 🎤 Talk, wait for the chime 🔔 and speak. One press per turn.",
     talk_hint_listening: "🔴 Listening… speak now, then pause when your sentence ends.",
@@ -235,6 +291,11 @@ function applyI18n() {
   updateTalkHint();
   applySimpleMode();
   updateVoiceOverlay();
+  document.documentElement.lang = lang === "es" ? "es" : "en";
+  if ($("blackjack-overlay")) {
+    renderBlackjack(state.blackjack || null);
+    renderBjDetected();
+  }
   $("btn-lang").textContent = lang === "es" ? "EN" : "ES";
   document.documentElement.lang = lang;
   renderEmotionButtons();
@@ -278,6 +339,7 @@ const HELP_TEXTS = {
     talk: "El botón grande de voz. En Por botón: pulsa, espera la campanita y habla una frase; al hacer pausa, Cozmo responde. En Libre: pulsa para saltarte la pausa y escuchar ahora. Mientras Cozmo habla, el micrófono se ignora (excepto tu risa). Si le hablás/escribís en el otro idioma, te ofrece cambiar en ese idioma: respondé «sí» y cambia todo.",
     stop_speaking: "Calla a Cozmo al instante y cancela lo que quedaba por decir (útil con las noticias largas o si se enrolla).",
     voice_mode: "Abre el modo conversación envolvente a pantalla completa (como una llamada): orbe animado, ondas de sonido cuando Cozmo habla, subtítulos en vivo y un botón grande de micrófono. Se abre solo al pulsar Hablar o el micrófono del móvil.",
+    blackjack: "Blackjack 21 con Cozmo: juega con cartas virtuales o pon tus cartas reales boca arriba en el suelo cerca de Cozmo y pulsa «Escanear cartas». Cozmo las mira con su cámara, las reconoce y tú puedes corregir el rango antes de usarlas. «Usar como mi mano» juega con ellas; «Que Cozmo elija la mejor» hace que mire las opciones y elija la que más te acerca a 21 sin pasarte. Los retos y fichas se guardan en tu memoria local.",
     simple_mode: "Modo simple: deja el panel limpio con lo esencial (cámara, movimiento, conversación, emociones, Cozmo y tú, batería, fotos y diario) y oculta tarjetas técnicas (RAG, actividad, cubos, log) y chips avanzados. Púlsalo otra vez para ver todo.",
     wake: "Wake-word: escucha continua esperando que digas «Cozmo…». Mientras está activo, el botón Hablar está desactivado. Púlsalo otra vez para apagarlo.",
     chat_send: "Envía lo escrito en «Escribirle» como mensaje de chat normal: Cozmo lo responde por voz y con su personalidad. Sabe lo que tiene guardado de ti (nombre reconocido, tono, último tema, lugares que vio y lo que le pidas con «recuerda que ...»); pregúntale «¿qué sabes de mí?». También vale la tecla Enter.",
@@ -340,6 +402,7 @@ const HELP_TEXTS = {
     talk: "The big voice button. Push-to-talk: press, wait for the chime, speak one sentence; when you pause, Cozmo answers. Hands-free: press to skip the pause and listen now. While Cozmo speaks the mic is ignored (except your laughter). If you speak/write in the other language, he offers to switch in that language: say 'yes' and everything switches.",
     stop_speaking: "Silences Cozmo immediately and cancels anything still queued to be said (handy with long news briefings or when he rambles on).",
     voice_mode: "Opens the immersive full-screen conversation mode (like a call): animated orb, sound waves when Cozmo speaks, live captions and a big mic button. It opens automatically when you press Talk or the phone microphone.",
+    blackjack: "Blackjack 21 with Cozmo: play with virtual cards or place your real cards face up on the floor near Cozmo and press \"Scan cards\". Cozmo looks at them with his camera, recognizes them, and you can correct ranks before using them. \"Use as my hand\" plays with them; \"Let Cozmo pick the best\" makes him look at the options and choose the card that brings you closest to 21 without busting. Chips and challenges are stored in your local memory.",
     simple_mode: "Simple mode: keeps the panel clean with the essentials (camera, movement, conversation, emotions, Cozmo & you, battery, photos and diary) and hides technical cards (RAG, activity, cubes, log) and advanced chips. Tap again to show everything.",
     wake: "Wake-word: continuous listening that waits for you to say «Cozmo…». While on, the Talk button is disabled. Click again to turn it off.",
     chat_send: "Sends the «Type to Cozmo» text as a normal chat message: Cozmo answers by voice in his personality. He knows what he has saved about you (recognized name, tone, last topic, places he saw and anything you ask him to keep with «remember that ...»); ask him «what do you know about me?». Enter also works.",
@@ -372,8 +435,8 @@ const HELP_TEXTS = {
   },
 };
 const HELP_TITLES = {
-  es: { dpad: "Cruceta de conducción", emotions: "Emociones", lights: "Luces traseras", cmd_chips: "Chips de comandos", conv_mode: "Modo de conversación", known_faces: "Caras conocidas", insult_dict: "Palabras que Cozmo reconoce", pose_goto: "Ir a una pose (📍/➡/🏠)", simple_mode: "Modo simple", stop_speaking: "Callar a Cozmo" },
-  en: { dpad: "Drive D-pad", emotions: "Emotions", lights: "Backpack lights", cmd_chips: "Command chips", conv_mode: "Conversation mode", known_faces: "Known faces", insult_dict: "Words Cozmo recognizes", pose_goto: "Go to pose (📍/➡/🏠)", simple_mode: "Simple mode", stop_speaking: "Shush Cozmo" },
+  es: { dpad: "Cruceta de conducción", emotions: "Emociones", lights: "Luces traseras", cmd_chips: "Chips de comandos", conv_mode: "Modo de conversación", known_faces: "Caras conocidas", insult_dict: "Palabras que Cozmo reconoce", pose_goto: "Ir a una pose (📍/➡/🏠)", simple_mode: "Modo simple", stop_speaking: "Callar a Cozmo", blackjack: "Blackjack con Cozmo" },
+  en: { dpad: "Drive D-pad", emotions: "Emotions", lights: "Backpack lights", cmd_chips: "Command chips", conv_mode: "Conversation mode", known_faces: "Known faces", insult_dict: "Words Cozmo recognizes", pose_goto: "Go to pose (📍/➡/🏠)", simple_mode: "Simple mode", stop_speaking: "Shush Cozmo", blackjack: "Blackjack with Cozmo" },
 };
 let helpOpenBtn = null;
 let helpOpenEl = null;
@@ -513,6 +576,13 @@ let voiceWaveRaf = null;
 let voiceWaveMode = "idle";
 let voiceMicErrorUntil = 0;
 let voiceLocalSpeakingUntil = 0;
+let voiceFocusReturn = null;
+let bjOpen = false;
+let bjScanned = [];
+let bjScanBusy = false;
+let bjFocusReturn = null;
+let bjCurrentState = null;
+let wizardFocusReturn = null;
 
 const EMOTION_EMOJIS = {
   happy: "😊", sad: "😢", curious: "🤔", excited: "🤩",
@@ -565,6 +635,8 @@ function handleMessage(msg) {
     case "log": log(msg.message, msg.level); break;
     case "error": log(msg.message, "error"); break;
     case "chat": addChat(msg.role, msg.text, msg.via); appendWizardChat(msg); break;
+    case "blackjack": if (msg.event === "open") openBlackjack(); break;
+    case "blackjack_scan": handleBlackjackScan(msg); break;
     case "stt": onSTT(msg); break;
     case "photo": onPhoto(msg); break;
     case "recording_saved": log(`🎬 ${msg.file} → ${msg.url}`, "ok"); break;
@@ -609,6 +681,7 @@ function onStatus(s) {
     setRobotState("off", `${Math.round(s.heartbeat_age_s)}s`);
   renderBattery(s);
   renderFriendship(s);
+  if (s.blackjack) renderBlackjack(s.blackjack);
   updateWizardConn();
 
   // AI model (Ollama)
@@ -1609,6 +1682,10 @@ function drawVoiceWave(ts) {
 
 function startVoiceWave() {
   if (voiceWaveRaf) return;
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    drawVoiceWave(performance.now());
+    return;
+  }
   const step = (ts) => {
     if (!voiceOverlayOpen) { voiceWaveRaf = null; return; }
     drawVoiceWave(ts);
@@ -1628,6 +1705,7 @@ function enterVoiceOverlay() {
   if (voiceOverlayOpen) { updateVoiceOverlay(); return; }
   voiceOverlayOpen = true;
   voiceMicErrorUntil = 0;
+  voiceFocusReturn = document.activeElement;
   closeHelp();
   ov.classList.add("active");
   ov.setAttribute("aria-hidden", "false");
@@ -1636,6 +1714,8 @@ function enterVoiceOverlay() {
   updateVoiceOverlay();
   startVoiceWave();
   drawVoiceWave(performance.now());
+  const mic = $("voice-mic");
+  if (mic) mic.focus();
 }
 
 function exitVoiceOverlay() {
@@ -1655,6 +1735,214 @@ function exitVoiceOverlay() {
   ov.setAttribute("aria-hidden", "true");
   document.body.classList.remove("voice-mode-open");
   stopVoiceWave();
+  if (voiceFocusReturn && typeof voiceFocusReturn.focus === "function") {
+    try { voiceFocusReturn.focus(); } catch (e) { /* ignore */ }
+  }
+  voiceFocusReturn = null;
+}
+
+/* ---------------- Blackjack table ---------------- */
+const BJ_CHALLENGES = ["first_hand", "blackjack", "streak3", "real_cards", "smart_choice", "floor_master"];
+const BJ_RANKS = ["", "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
+const BJ_SUITS = [["", "—"], ["S", "♠"], ["H", "♥"], ["D", "♦"], ["C", "♣"]];
+
+function bjCardEl(card, mini = false) {
+  const el = document.createElement("div");
+  const hidden = !card || card.hidden || !card.rank;
+  el.className = "bj-card" + (mini ? " mini" : "") + (hidden ? " back" : "");
+  if (hidden) {
+    el.textContent = "🂠";
+    return el;
+  }
+  const suit = String(card.suit || "").toUpperCase();
+  const sym = { S: "♠", H: "♥", D: "♦", C: "♣" }[suit] || "";
+  if (suit === "H" || suit === "D") el.classList.add("red");
+  const r = document.createElement("span");
+  r.className = "bj-rank";
+  r.textContent = card.rank;
+  const s = document.createElement("span");
+  s.className = "bj-suit";
+  s.textContent = sym || "·";
+  el.append(r, s);
+  return el;
+}
+
+function renderBlackjack(bj) {
+  if (bj) bjCurrentState = bj;
+  const st = bjCurrentState;
+  if (!st) return;
+  const set = (id, val) => { const el = $(id); if (el) el.textContent = val; };
+  const stats = st.stats || {};
+  set("bj-chips", st.chips ?? stats.chips ?? 100);
+  set("bj-wins", stats.wins ?? 0);
+  set("bj-losses", stats.losses ?? 0);
+  set("bj-streak", stats.streak ?? 0);
+  const dealerHand = $("bj-dealer-hand");
+  const playerHand = $("bj-player-hand");
+  if (dealerHand) {
+    dealerHand.innerHTML = "";
+    for (const c of st.dealer || []) dealerHand.appendChild(bjCardEl(c));
+  }
+  if (playerHand) {
+    playerHand.innerHTML = "";
+    for (const c of st.player || []) playerHand.appendChild(bjCardEl(c));
+  }
+  const dt = $("bj-dealer-total");
+  if (dt) dt.textContent = st.dealer_hidden ? "?" : String(st.dealer_total ?? "—");
+  const pt = $("bj-player-total");
+  if (pt) pt.textContent = String(st.player_total ?? "—");
+  const msg = $("bj-message");
+  if (msg) msg.textContent = st.message || t("bj_idle_msg");
+  const active = st.phase === "player";
+  const hitBtn = $("bj-hit"), standBtn = $("bj-stand");
+  if (hitBtn) hitBtn.disabled = !active;
+  if (standBtn) standBtn.disabled = !active;
+  const chBox = $("bj-challenges");
+  if (chBox) {
+    chBox.innerHTML = "";
+    for (const cid of BJ_CHALLENGES) {
+      const div = document.createElement("div");
+      const done = !!(st.challenges && st.challenges[cid]);
+      div.className = "bj-challenge" + (done ? " done" : "");
+      div.textContent = (done ? "✅ " : "⬜ ") + t("bj_ch_" + cid);
+      chBox.appendChild(div);
+    }
+  }
+  const nou = st.new_challenges || [];
+  if (nou.length) {
+    const live = $("sr-live");
+    if (live) live.textContent = nou.map(cid => t("bj_ch_" + cid)).join(". ");
+  }
+}
+
+function updateBjButtons() {
+  const valid = bjScanned.filter(c => c.rank).map(c => ({ rank: c.rank, suit: c.suit || "" }));
+  const useBtn = $("bj-use-cards"), bestBtn = $("bj-choose-best");
+  if (useBtn) useBtn.disabled = valid.length < 2;
+  if (bestBtn) bestBtn.disabled = valid.length < 1;
+}
+
+function renderBjDetected() {
+  const box = $("bj-detected");
+  if (!box) return;
+  box.innerHTML = "";
+  if (!bjScanned.length) {
+    const empty = document.createElement("div");
+    empty.className = "bj-detected-empty";
+    empty.textContent = t("bj_no_cards");
+    box.appendChild(empty);
+    updateBjButtons();
+    return;
+  }
+  bjScanned.forEach((card, idx) => {
+    const row = document.createElement("div");
+    row.className = "bj-detected-row";
+    const preview = document.createElement("span");
+    preview.appendChild(bjCardEl({ rank: card.rank || null, suit: card.suit || "", hidden: !card.rank }, true));
+    row.appendChild(preview);
+    const rankSel = document.createElement("select");
+    rankSel.className = "select";
+    rankSel.setAttribute("aria-label", lang === "es" ? "Rango de la carta" : "Card rank");
+    for (const r of BJ_RANKS) {
+      const opt = document.createElement("option");
+      opt.value = r;
+      opt.textContent = r || "?";
+      rankSel.appendChild(opt);
+    }
+    rankSel.value = card.rank || "";
+    rankSel.addEventListener("change", () => {
+      card.rank = rankSel.value;
+      preview.innerHTML = "";
+      preview.appendChild(bjCardEl({ rank: card.rank || null, suit: card.suit || "", hidden: !card.rank }, true));
+      updateBjButtons();
+    });
+    const suitSel = document.createElement("select");
+    suitSel.className = "select";
+    suitSel.setAttribute("aria-label", lang === "es" ? "Palo de la carta" : "Card suit");
+    for (const [val, sym] of BJ_SUITS) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = sym;
+      suitSel.appendChild(opt);
+    }
+    suitSel.value = card.suit || "";
+    suitSel.addEventListener("change", () => {
+      card.suit = suitSel.value;
+      preview.innerHTML = "";
+      preview.appendChild(bjCardEl({ rank: card.rank || null, suit: card.suit || "", hidden: !card.rank }, true));
+    });
+    const rm = document.createElement("button");
+    rm.className = "btn btn-small btn-ghost bj-remove";
+    rm.type = "button";
+    rm.title = lang === "es" ? "Quitar carta" : "Remove card";
+    rm.textContent = "✕";
+    rm.addEventListener("click", () => {
+      bjScanned.splice(idx, 1);
+      renderBjDetected();
+    });
+    row.append(rankSel, suitSel, rm);
+    box.appendChild(row);
+  });
+  updateBjButtons();
+}
+
+function openBlackjack() {
+  const ov = $("blackjack-overlay");
+  if (!ov || bjOpen) return;
+  bjOpen = true;
+  bjFocusReturn = document.activeElement;
+  closeHelp();
+  ov.classList.add("active");
+  ov.setAttribute("aria-hidden", "false");
+  document.body.classList.add("bj-open");
+  renderBlackjack(state.blackjack || null);
+  renderBjDetected();
+  const first = $("bj-new") || $("bj-close");
+  if (first) first.focus();
+}
+
+function closeBlackjack() {
+  const ov = $("blackjack-overlay");
+  if (!ov || !bjOpen) return;
+  bjOpen = false;
+  ov.classList.remove("active");
+  ov.setAttribute("aria-hidden", "true");
+  document.body.classList.remove("bj-open");
+  if (bjFocusReturn && typeof bjFocusReturn.focus === "function") {
+    try { bjFocusReturn.focus(); } catch (e) { /* ignore */ }
+  }
+  bjFocusReturn = null;
+}
+
+function sendBlackjack(cmd, extra = {}) {
+  send({ action: "blackjack", cmd, ...extra });
+}
+
+function handleBlackjackScan(msg) {
+  bjScanBusy = false;
+  const scanBtn = $("bj-scan");
+  if (scanBtn) scanBtn.disabled = false;
+  const status = $("bj-scan-status");
+  const img = $("bj-scan-image");
+  if (img) {
+    if (msg.image) { img.src = msg.image; img.style.display = "block"; }
+    else { img.style.display = "none"; }
+  }
+  const cards = Array.isArray(msg.cards) ? msg.cards : [];
+  if (cards.length) {
+    bjScanned = cards.map(c => ({ rank: c.rank || "", suit: c.suit || "" }));
+    renderBjDetected();
+    if (status) status.textContent = t("bj_scan_done");
+  } else {
+    if (status) {
+      const err = msg.error || "no_cards";
+      status.textContent = err === "no_robot" ? t("bj_scan_no_robot")
+        : err === "no_frame" ? t("bj_scan_no_frame")
+        : err === "vision_failed" ? t("bj_scan_error")
+        : t("bj_scan_no_cards");
+    }
+    renderBjDetected();
+  }
 }
 
 /* ---------------- Log ---------------- */
@@ -2024,6 +2312,7 @@ const CMD_GROUPS = [
       { label: { es: "📰 Noticias IT", en: "📰 IT news" }, cmd: { es: "léeme las noticias de tecnología", en: "read me the tech news" } },
       { label: { es: "⏰ Recuérdame algo", en: "⏰ Remind me" }, cmd: { es: "recuérdame llamar a mamá en 10 minutos", en: "remind me to call mom in 10 minutes" } },
       { label: { es: "📋 Mis recordatorios", en: "📋 My reminders" }, cmd: { es: "¿qué recordatorios tengo?", en: "what reminders do I have?" } },
+      { label: { es: "🃏 Blackjack", en: "🃏 Blackjack" }, cmd: { es: "jugar al blackjack", en: "play blackjack" } },
     ],
   },
 ];
@@ -2111,10 +2400,79 @@ $("voice-stop-speaking").addEventListener("click", () => {
   voiceLocalSpeakingUntil = 0;
   send({ action: "stop_speaking" });
 });
+$("btn-blackjack").addEventListener("click", openBlackjack);
+$("bj-close").addEventListener("click", closeBlackjack);
+$("bj-new").addEventListener("click", () => sendBlackjack("new"));
+$("bj-hit").addEventListener("click", () => sendBlackjack("hit"));
+$("bj-stand").addEventListener("click", () => sendBlackjack("stand"));
+$("bj-reset").addEventListener("click", () => {
+  if (confirm(lang === "es" ? "¿Reiniciar fichas y retos de blackjack?" : "Reset blackjack chips and challenges?")) {
+    sendBlackjack("reset");
+  }
+});
+$("bj-scan").addEventListener("click", () => {
+  if (bjScanBusy) return;
+  bjScanBusy = true;
+  const btn = $("bj-scan");
+  if (btn) btn.disabled = true;
+  const status = $("bj-scan-status");
+  if (status) status.textContent = t("bj_scanning");
+  sendBlackjack("scan");
+});
+$("bj-add-card").addEventListener("click", () => {
+  bjScanned.push({ rank: "A", suit: "S" });
+  renderBjDetected();
+});
+$("bj-use-cards").addEventListener("click", () => {
+  const cards = bjScanned.filter(c => c.rank).map(c => ({ rank: c.rank, suit: c.suit || "" }));
+  if (cards.length < 2) {
+    const status = $("bj-scan-status");
+    if (status) status.textContent = t("bj_need_cards");
+    return;
+  }
+  sendBlackjack("use_cards", { cards });
+});
+$("bj-choose-best").addEventListener("click", () => {
+  const cards = bjScanned.filter(c => c.rank).map(c => ({ rank: c.rank, suit: c.suit || "" }));
+  if (!cards.length) {
+    const status = $("bj-scan-status");
+    if (status) status.textContent = t("bj_need_cards");
+    return;
+  }
+  sendBlackjack("choose_best", { cards });
+});
+function trapModalFocus(ev) {
+  if (ev.key !== "Tab") return;
+  const bj = $("blackjack-overlay");
+  const voice = $("voice-overlay");
+  const wiz = $("wizard");
+  let active = null;
+  if (bj && bj.classList.contains("active")) active = bj;
+  else if (voice && voice.classList.contains("active")) active = voice;
+  else if (wiz && wiz.style.display !== "none") active = wiz;
+  if (!active) return;
+  const focusables = [...active.querySelectorAll(
+    'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  )].filter(el => el.offsetParent !== null);
+  if (!focusables.length) return;
+  const first = focusables[0], last = focusables[focusables.length - 1];
+  const current = document.activeElement;
+  if (ev.shiftKey && (current === first || !active.contains(current))) {
+    ev.preventDefault(); last.focus();
+  } else if (!ev.shiftKey && (current === last || !active.contains(current))) {
+    ev.preventDefault(); first.focus();
+  }
+}
+document.addEventListener("keydown", trapModalFocus);
 document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape" && voiceOverlayOpen) {
-    ev.preventDefault();
-    exitVoiceOverlay();
+  if (ev.key === "Escape") {
+    if (voiceOverlayOpen) {
+      ev.preventDefault();
+      exitVoiceOverlay();
+    } else if (bjOpen) {
+      ev.preventDefault();
+      closeBlackjack();
+    }
   }
 });
 $("btn-stop-speaking").addEventListener("click", () => {
@@ -2353,7 +2711,7 @@ const WZ = {
       ["🕹️ Movimiento", "Cruceta o WASD/flechas para conducir (mantén pulsado), sliders de brazo y cabeza (posición real), 993 animaciones, ojos, luces traseras, bailar/explorar y 🐾 Mascota autónoma (distinto del modo de conversación Libre)."],
       ["💬 Conversación", "Bloques separados, una cosa cada uno: 🎤 Hablar (arriba eliges ¿Cómo te escucha? — Por botón, Libre sin tocar nada o Por palabra con «cambio» — y el botón grande hace lo que dice; al hablar se abre el modo conversación inmersivo a pantalla completa con ondas de sonido), ✍️ Escribirle, ⌨️ Órdenes con sus chips (incluye modo mascota, juego y búsqueda), y ⚙️ voz/IA/personalidad plegado. Mientras Cozmo habla el micrófono se ignora — excepto tu risa, que responde al terminar riéndose y bailando."],
       ["😊 Emociones", "El ánimo actual de Cozmo (define luces, ojos y tono). La barra es su aburrimiento si nadie le hace caso. Toca una cara para obligarlo a ponerse así… 😠 incluido."],
-      ["🤝 Cozmo y tú", "Vuestra amistad en cifras: días juntos, charlas, cosas que recuerda, lugares, último tema y recordatorios pendientes. Con los botones 📰 Noticias IT y ⏰ Recordatorios lo tienes a un clic; para crear uno dile «recuérdame ...» o usa el chip ⏰. Si estás triste o agobiado, Cozmo deja las burlas y te apoya."],
+      ["🤝 Cozmo y tú", "Vuestra amistad en cifras: días juntos, charlas, cosas que recuerda, lugares, último tema y recordatorios pendientes. Con los botones 📰 Noticias IT, ⏰ Recordatorios y 🃏 Blackjack lo tienes a un clic; para crear un recordatorio dile «recuérdame ...» o usa el chip ⏰. Si estás triste o agobiado, Cozmo deja las burlas y te apoya."],
       ["🔋 Batería", "Voltaje y porcentaje en vivo más gráfica cada 30 s: verás que la cámara gasta como el doble que estar quieto. El LLM no gasta su batería: corre en tu PC."],
       ["🧱 Cubos", "Buscar, acercarse, empujar, levantar, rutinas y Quick Tap con el cubo. La etiqueta dice si lo vio hace poco o lo lleva en pinzas."],
       ["🐾 Actividad de la mascota", "Historial en vivo de lo que Cozmo ve y hace solo: narraciones, búsquedas, rutinas, paseos… y el indicador 🕵️ si está buscando un objeto o persona."],
@@ -2467,7 +2825,7 @@ const WZ = {
       ["🕹️ Movement", "D-pad or WASD/arrows to drive (hold), real lift/head sliders, 993 animations, eyes, backpack lights, dance/look and 🐾 autonomous Pet (different from the Hands-free conversation mode)."],
       ["💬 Conversation", "Separate blocks, one job each: 🎤 Talk (pick How does he listen? up top — Push-to-talk, Hands-free no-touch or Keyword with 'over' — and the big button says what it will do; talking automatically opens the immersive full-screen conversation mode with sound waves), ✍️ Type, ⌨️ Commands with their chips (including pet, game and search modes), and ⚙️ voice/AI/personality folded away. While Cozmo speaks the mic is ignored — except your laughter, which he answers by laughing and dancing right after."],
       ["😊 Emotions", "Cozmo's current mood (drives lights, eyes and tone). The bar is his boredom when nobody pays attention. Tap a face to force that mood… 😠 included."],
-      ["🤝 Cozmo & you", "Your friendship in numbers: days together, chats, things he remembers, places, last topic and pending reminders. The 📰 IT news and ⏰ Reminders buttons put both one click away; to create a reminder say \"remind me ...\" or use the ⏰ chip. If you're sad or stressed, Cozmo drops the teasing and supports you."],
+      ["🤝 Cozmo & you", "Your friendship in numbers: days together, chats, things he remembers, places, last topic and pending reminders. The 📰 IT news, ⏰ Reminders and 🃏 Blackjack buttons put them one click away; to create a reminder say \"remind me ...\" or use the ⏰ chip. If you're sad or stressed, Cozmo drops the teasing and supports you."],
       ["🔋 Battery", "Live voltage and percentage plus a chart every 30 s: you'll see the camera drain about twice the idle. The LLM doesn't drain his battery: it runs on your PC."],
       ["🧱 Cubes", "Find, approach, push, pick up, routines and Quick Tap with the cube. The label tells if he saw it recently or is carrying it."],
       ["🐾 Pet activity", "Live history of what Cozmo sees and does on his own: narrations, searches, routines, walks… and the 🕵️ badge when he's searching for an object or person."],
@@ -2501,13 +2859,23 @@ function closeWizard(markDone = true) {
   $("wizard-panel").classList.remove("tour-mode");
   if (markDone) localStorage.setItem("cozmo_setup_done", "1");
   applySimpleMode();
+  if (wizardFocusReturn && typeof wizardFocusReturn.focus === "function") {
+    try { wizardFocusReturn.focus(); } catch (e) { /* ignore */ }
+  }
+  wizardFocusReturn = null;
 }
 
 function openWizard(step = 0) {
   wzStep = step;
+  wizardFocusReturn = document.activeElement;
   document.body.classList.remove("simple-mode");
   $("wizard").style.display = "flex";
   renderWizardStep();
+  const panel = $("wizard-panel");
+  if (panel) {
+    panel.setAttribute("tabindex", "-1");
+    try { panel.focus(); } catch (e) { /* ignore */ }
+  }
 }
 
 function useRecommendedProfileAndClose() {

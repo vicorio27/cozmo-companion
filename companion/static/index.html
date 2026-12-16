@@ -9,6 +9,9 @@
 </head>
 <body>
 
+<a class="skip-link" href="#main-content" data-i18n="skip_to_content">Saltar al contenido</a>
+<div id="sr-live" class="sr-only" aria-live="polite"></div>
+
 <header class="topbar">
   <div class="brand">
     <span class="logo">🤖</span>
@@ -48,7 +51,7 @@
   <span class="mode-chip" id="mode-chip-cubes">🎮 <span data-i18n="mode_game_short">Juego/cubos</span>: <b id="mode-chip-cubes-val">—</b></span>
 </div>
 
-<main class="grid">
+<main class="grid" id="main-content">
 
   <!-- CÁMARA -->
   <section class="card camera-card">
@@ -284,6 +287,7 @@
     <div class="row wrap friend-actions">
       <button class="btn btn-small" id="btn-friend-news" data-i18n="friend_news_btn">📰 Noticias IT</button>
       <button class="btn btn-small" id="btn-friend-reminders" data-i18n="friend_reminders_btn">⏰ Recordatorios</button>
+      <button class="btn btn-small" id="btn-blackjack" data-i18n="bj_open_btn" data-help="blackjack">🃏 Blackjack</button>
     </div>
     <p class="hint" data-i18n="friend_hint">Pídele «recuérdame ...» y Cozmo te lo recordará; dile «recuerda que ...» y lo guardará para siempre.</p>
   </section>
@@ -383,7 +387,7 @@
 
 </main>
 
-<div class="wizard-overlay" id="wizard" style="display:none">
+<div class="wizard-overlay" id="wizard" role="dialog" aria-modal="true" aria-labelledby="wizard-kicker" style="display:none">
   <div class="wizard-panel" id="wizard-panel">
     <button class="wizard-skip" id="wizard-skip">Saltar wizard ✕</button>
     <div class="wizard-head">
@@ -411,7 +415,7 @@
 </div>
 
 <!-- MODO CONVERSACIÓN INMERSIVO -->
-<div class="voice-overlay" id="voice-overlay" aria-hidden="true" role="dialog" aria-label="Modo conversación con Cozmo">
+<div class="voice-overlay" id="voice-overlay" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Modo conversación con Cozmo">
   <div class="voice-top">
     <div class="voice-brand">
       <span class="voice-brand-logo">🤖</span>
@@ -447,6 +451,73 @@
       <span id="voice-mic-icon">🎤</span>
     </button>
     <div class="voice-hint" data-i18n="voice_hint">Modo conversación envolvente · Esc para salir</div>
+  </div>
+</div>
+<!-- BLACKJACK -->
+<div class="bj-overlay" id="blackjack-overlay" role="dialog" aria-modal="true" aria-labelledby="bj-title" aria-hidden="true">
+  <div class="bj-panel">
+    <div class="bj-top">
+      <div class="bj-brand">
+        <span class="bj-logo">🃏</span>
+        <div>
+          <div class="bj-title" id="bj-title" data-i18n="bj_title">Blackjack con Cozmo</div>
+          <div class="bj-sub" data-i18n="bj_sub">Cartas virtuales o reales en el suelo</div>
+        </div>
+      </div>
+      <button class="btn btn-ghost bj-close" id="bj-close" data-i18n="bj_close">✕ Cerrar</button>
+    </div>
+    <div class="bj-stats">
+      <span class="bj-stat">🪙 <b id="bj-chips">100</b> <span data-i18n="bj_chips">fichas</span></span>
+      <span class="bj-stat">🏆 <b id="bj-wins">0</b> <span data-i18n="bj_wins">ganadas</span></span>
+      <span class="bj-stat">💀 <b id="bj-losses">0</b> <span data-i18n="bj_losses">perdidas</span></span>
+      <span class="bj-stat">🔥 <b id="bj-streak">0</b> <span data-i18n="bj_streak">racha</span></span>
+    </div>
+    <div class="bj-table">
+      <div class="bj-side">
+        <div class="bj-side-head">
+          <span data-i18n="bj_dealer">Cozmo (dealer)</span>
+          <span class="bj-total" id="bj-dealer-total">—</span>
+        </div>
+        <div class="bj-hand" id="bj-dealer-hand"></div>
+      </div>
+      <div class="bj-side">
+        <div class="bj-side-head">
+          <span data-i18n="bj_player">Tú</span>
+          <span class="bj-total" id="bj-player-total">—</span>
+        </div>
+        <div class="bj-hand" id="bj-player-hand"></div>
+      </div>
+    </div>
+    <div class="bj-message" id="bj-message" role="status" aria-live="polite">—</div>
+    <div class="bj-actions">
+      <button class="btn btn-primary" id="bj-new" data-i18n="bj_new">🃏 Nueva mano</button>
+      <button class="btn" id="bj-hit" data-i18n="bj_hit">➕ Pedir carta</button>
+      <button class="btn" id="bj-stand" data-i18n="bj_stand">✋ Me planto</button>
+      <button class="btn btn-ghost" id="bj-reset" data-i18n="bj_reset">↺ Reiniciar récords</button>
+    </div>
+    <div class="bj-real">
+      <div class="bj-real-head">
+        <div>
+          <b data-i18n="bj_real_title">📷 Cartas reales en el suelo</b>
+          <div class="hint" data-i18n="bj_real_hint">Pon tus cartas boca arriba cerca de Cozmo y pulsa Escanear. Puedes corregir el rango antes de usarlas.</div>
+        </div>
+        <button class="btn btn-primary" id="bj-scan" data-i18n="bj_scan">📷 Escanear cartas</button>
+      </div>
+      <div class="bj-scan-status" id="bj-scan-status" role="status" aria-live="polite"></div>
+      <div class="bj-scan-result" id="bj-scan-result">
+        <img id="bj-scan-image" alt="Cartas detectadas por Cozmo" style="display:none">
+        <div class="bj-detected" id="bj-detected"></div>
+        <div class="row wrap">
+          <button class="btn btn-small" id="bj-add-card" data-i18n="bj_add_card">➕ Añadir carta a mano</button>
+          <button class="btn btn-primary btn-small" id="bj-use-cards" data-i18n="bj_use_cards">🖐️ Usar como mi mano</button>
+          <button class="btn btn-small" id="bj-choose-best" data-i18n="bj_choose_best">🧠 Que Cozmo elija la mejor</button>
+        </div>
+      </div>
+    </div>
+    <div class="bj-challenges">
+      <div class="bj-challenges-title" data-i18n="bj_challenges">🏆 Retos</div>
+      <div class="bj-challenge-list" id="bj-challenges"></div>
+    </div>
   </div>
 </div>
 <script src="/static/app.js"></script>

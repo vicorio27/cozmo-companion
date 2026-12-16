@@ -6,6 +6,7 @@ recent exchanges are injected into the LLM system prompt as context.
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import sqlite3
@@ -83,6 +84,11 @@ CREATE TABLE IF NOT EXISTS reminders (
     fired   INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_reminders_due ON reminders(fired, due_ts);
+CREATE TABLE IF NOT EXISTS game_stats (
+    game    TEXT PRIMARY KEY,
+    data    TEXT NOT NULL,
+    updated REAL NOT NULL
+);
 """
 
 # Kinds stored in the table.
@@ -1242,6 +1248,37 @@ class Memory:
         ]
 
     # ------------------------------------------------------------------
+    # Game stats (blackjack, challenges) — isolated in twin sessions too
+    # ------------------------------------------------------------------
+
+    def get_game_state(self, game: str) -> dict:
+        try:
+            with self._lock:
+                row = self._conn.execute(
+                    "SELECT data FROM game_stats WHERE game = ?", (str(game),)
+                ).fetchone()
+            if not row:
+                return {}
+            data = json.loads(row[0] or "{}")
+            return data if isinstance(data, dict) else {}
+        except (sqlite3.Error, ValueError, TypeError) as e:
+            log.warning("Could not load game state %s: %s", game, e)
+            return {}
+
+    def save_game_state(self, game: str, data: dict) -> None:
+        try:
+            payload = json.dumps(data or {}, ensure_ascii=False)
+            with self._lock:
+                self._conn.execute(
+                    "INSERT INTO game_stats (game, data, updated) VALUES (?, ?, ?) "
+                    "ON CONFLICT(game) DO UPDATE SET data = excluded.data, updated = excluded.updated",
+                    (str(game), payload, time.time()),
+                )
+                self._conn.commit()
+        except (sqlite3.Error, TypeError, ValueError) as e:
+            log.warning("Could not save game state %s: %s", game, e)
+
+    # ------------------------------------------------------------------
     # Maintenance
     # ------------------------------------------------------------------
 
@@ -1254,6 +1291,7 @@ class Memory:
             self._conn.execute("DELETE FROM facts")
             self._conn.execute("DELETE FROM reminders")
             self._conn.execute("DELETE FROM rag_memories")
+            self._conn.execute("DELETE FROM game_stats")
             self._conn.commit()
 
     def close(self) -> None:

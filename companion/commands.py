@@ -224,6 +224,10 @@ class Command:
             "remind_me": {"es": f"recordarme «{self.text}»", "en": f"remind you to \"{self.text}\""},
             "list_reminders": {"es": "listar recordatorios pendientes", "en": "list pending reminders"},
             "it_news": {"es": "leer las noticias más importantes de IT", "en": "read the top IT news"},
+            "blackjack_new": {"es": "jugar una mano de blackjack", "en": "play a blackjack hand"},
+            "blackjack_hit": {"es": "pedir carta en el blackjack", "en": "hit in blackjack"},
+            "blackjack_stand": {"es": "plantarse en el blackjack", "en": "stand in blackjack"},
+            "blackjack_scan": {"es": "leer las cartas del suelo", "en": "read the floor cards"},
             "mode_google": {"es": "modo búsqueda en Google", "en": "Google search mode"},
             "say": {"es": f"decir «{self.text}»", "en": f"say «{self.text}»"},
             "lights": {"es": f"luces {self.color}", "en": f"lights {self.color}"},
@@ -392,6 +396,30 @@ def parse(text: str) -> Optional[Command]:
         "my reminders", "what do you have to remind me",
     )):
         return Command("list_reminders", raw=raw)
+
+    # Blackjack game commands (also available from the table UI).
+    if any(phrase in f" {text} " for phrase in (
+        " jugar al blackjack ", " juega al blackjack ", " jugar blackjack ",
+        " juega blackjack ", " modo blackjack ", " blackjack ", " veintiuno ",
+        " play blackjack ", " let s play blackjack ", " deal blackjack ",
+    )):
+        return Command("blackjack_new", raw=raw)
+    if any(phrase in f" {text} " for phrase in (
+        " pido carta ", " dame carta ", " otra carta ", " pedir carta ",
+        " quiero carta ", " hit me ", " hit ",
+    )):
+        return Command("blackjack_hit", raw=raw)
+    if any(phrase in f" {text} " for phrase in (
+        " me planto ", " plantarme ", " planto ", " me quedo ", " stand ",
+    )):
+        return Command("blackjack_stand", raw=raw)
+    if any(phrase in f" {text} " for phrase in (
+        " escanear cartas ", " escanea las cartas ", " escanea cartas ",
+        " lee las cartas ", " leer las cartas ", " mira las cartas ",
+        " que ves en el suelo ", " scan cards ", " read the cards ",
+        " read cards ",
+    )):
+        return Command("blackjack_scan", raw=raw)
 
     # Forget a specific remembered fact: "olvida que ...", "forget that ...".
     for trigger in (

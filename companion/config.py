@@ -111,6 +111,13 @@ class Config:
     news_feeds: str = field(
         default_factory=lambda: os.environ.get("COZMO_NEWS_FEEDS", "")
     )
+    # Local Ollama vision model used by Blackjack's real-card scanner.
+    vision_model: str = field(
+        default_factory=lambda: os.environ.get("COZMO_VISION_MODEL", "qwen3.5:0.8B")
+    )
+    vision_timeout: float = field(
+        default_factory=lambda: float(os.environ.get("COZMO_VISION_TIMEOUT", "40") or 40)
+    )
 
     vosk_model: Optional[Path] = field(default_factory=find_vosk_model)
     yolo_model: Optional[Path] = field(default_factory=find_yolo_model)
