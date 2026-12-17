@@ -1005,6 +1005,26 @@ class Robot:
         if not self.animations_loaded:
             log.debug("Animation %s skipped: assets not loaded", name)
             return False
+        # Mirror the twin behaviour on the physical robot: emit the same
+        # enriched clip (motion + original SFX events) so the web panel plays
+        # animation audio on the PC speakers in sync with the hardware.
+        clip_payload = None
+        try:
+            from .sim_animations import get_clip, public_clip
+
+            clip = get_clip(name)
+            if clip is not None:
+                clip_payload = public_clip(clip)
+                try:
+                    from .sim_audio import enrich_clip
+
+                    rich = enrich_clip(clip_payload)
+                    if rich.get("audio_events"):
+                        clip_payload = rich
+                except Exception as e:  # noqa: BLE001
+                    log.debug("Hardware animation audio skipped for %s: %s", name, e)
+        except Exception as e:  # noqa: BLE001
+            log.debug("Hardware animation clip lookup skipped for %s: %s", name, e)
         try:
             self._wake_animations(client)
             client.play_anim(name)
@@ -1015,6 +1035,8 @@ class Robot:
             log.warning("Animation %s failed: %s", name, e)
             time.sleep(0.3)
             return False
+        if clip_payload is not None:
+            self._emit("sim_anim", {"name": name, "clip": clip_payload})
         try:
             client.wait_for(pycozmo.event.EvtAnimationCompleted, timeout=ANIM_TIMEOUT)
         except Exception:  # noqa: BLE001 - timeout on very long clips
@@ -1035,6 +1057,8 @@ class Robot:
                 client.anim_controller._clear_last_image_pkt()
             except Exception:  # noqa: BLE001
                 pass
+        if clip_payload is not None:
+            self._emit("sim_anim_end", {"name": name})
         return True
 
     def set_lights(self, rgb: Tuple[int, int, int]) -> None:

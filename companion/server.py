@@ -526,6 +526,7 @@ class Hub:
         # survives twin Discard/Accept, just like the growing teen soul.
         self.user_profile = user_profile_mod.load_profile(config.data_dir)
         legacy_profile = self.settings.get("user_personality")
+        legacy_migrated = False
         if legacy_profile is not None:
             if (
                 isinstance(legacy_profile, dict) and legacy_profile
@@ -533,6 +534,7 @@ class Hub:
             ):
                 self.user_profile = user_profile_mod.sanitize_profile(legacy_profile)
                 user_profile_mod.save_profile(config.data_dir, self.user_profile)
+                legacy_migrated = True
             # The canonical file is the source of truth now; drop the old
             # twin-isolated copy from settings.json.
             self.settings["user_personality"] = None
@@ -551,6 +553,10 @@ class Hub:
         # data/twin_soul.json and wakes up with the physical Cozmo.
         self.soul = Soul(load_soul(config.data_dir))
         self.house.set_tier(self.soul.stage_id())
+        if legacy_migrated:
+            self.soul.state["pending_hardware"] = True
+            self.soul.state["updated_at"] = round(time.time(), 2)
+            self._save_soul()
         saved_lang = self.settings.get("lang")
         if saved_lang in LOG_STRINGS:
             self.lang = saved_lang
@@ -1056,6 +1062,7 @@ class Hub:
             self.user_profile = clean
             user_profile_mod.save_profile(self.config.data_dir, clean)
             self._sync_house_personality()
+            self._mark_hardware_sync_pending()
             updates["user_personality"] = None
         if updates:
             self.settings.update(updates)
@@ -1083,7 +1090,32 @@ class Hub:
         self.settings["user_personality"] = None
         self._save_settings(user_personality=None)
         self._sync_house_personality()
+        self._mark_hardware_sync_pending()
         return clean
+
+    def _on_live_hardware(self) -> bool:
+        """True when the physical Cozmo is connected right now."""
+        try:
+            return (not isinstance(self.robot, SimRobot)) and bool(self.robot.connected)
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _mark_hardware_sync_pending(self) -> None:
+        """Flag the canonical soul so hardware announces the forged profile."""
+        try:
+            soul = getattr(self, "soul", None)
+            if self._on_live_hardware():
+                # Physical Cozmo is on: changes apply live, no pending sync.
+                if soul is not None and soul.state.get("pending_hardware"):
+                    self._save_soul()
+                return
+            if soul is None:
+                return
+            soul.state["pending_hardware"] = True
+            soul.state["updated_at"] = round(time.time(), 2)
+            self._save_soul()
+        except Exception:  # noqa: BLE001
+            log.exception("Could not flag soul for hardware sync")
 
     def _sync_house_personality(self) -> None:
         """Keep the house build order/tier aligned with profile + soul."""
@@ -2592,9 +2624,16 @@ class Hub:
                 pass
         if self.robot.connected:
             self.robot.submit(self._safe(self.robot.set_face, face))
+            target = res.get("target") if isinstance(res, dict) else None
             if built:
                 self.robot.submit(
                     self._safe(self.robot.play_anim, "anim_celebrate_01")
+                )
+            elif res.get("ok") and target:
+                # Same feedback as the twin 3D house objects: every successful
+                # interaction makes Cozmo physically wiggle and react.
+                self.robot.submit(
+                    self._safe(self.robot.play_anim, "anim_pounce_success_01")
                 )
         if speak and self.robot.connected:
             self._speak_async(line, lang=reply_lang)
@@ -2647,24 +2686,57 @@ class Hub:
             )
             return
         if cmd == "go_home":
-            sim_cmd = getattr(self.robot, "sim_command", None)
-            if sim_cmd is None:
-                await self.log_to_ui(
-                    "🏠 La casa virtual solo existe en el gemelo lógico." if es
-                    else "🏠 The virtual house only exists in the logical twin.",
-                    "warn",
-                )
-                return
             if not self.robot.connected:
                 await self.log_to_ui(
-                    "🔌 Conecta el gemelo para volver a casa." if es
-                    else "🔌 Connect the twin to come back home.",
+                    "🔌 Conecta a Cozmo para llamarle a casa." if es
+                    else "🔌 Connect Cozmo to call him home.",
                     "warn",
                 )
                 return
             self.emotions.interact()
-            sim_cmd({"cmd": "place_on_charger"})
-            await self.broadcast(self.status())
+            if isinstance(self.robot, SimRobot):
+                sim_cmd = getattr(self.robot, "sim_command", None)
+                if sim_cmd is not None:
+                    sim_cmd({"cmd": "place_on_charger"})
+                await self.broadcast(self.status())
+                line = (
+                    "🏠 ¡Vuelvo a casa! Aquí se está de lujo."
+                    if es else
+                    "🏠 Back home! Nothing like my own place."
+                )
+                await self._house_publish(
+                    {"ok": True, "built": None}, line, self.lang,
+                    speak=True, face="happy", changed=False,
+                )
+                return
+            # Physical Cozmo: same "come home" intent, real navigation. Use
+            # the marked home pose (staging + blind reverse onto the charger)
+            # when available; never teleport the physical robot.
+            telemetry = self.robot.telemetry() or {}
+            if telemetry.get("on_charger"):
+                line = (
+                    "🏠 Ya estoy en casa, en mi cargador. Aquí se está de lujo."
+                    if es else
+                    "🏠 I'm already home on my charger. Nothing like my own place."
+                )
+                await self._house_publish(
+                    {"ok": True, "built": None}, line, self.lang,
+                    speak=True, face="happy", changed=False,
+                )
+                return
+            marked = self._marked_pose
+            current = telemetry.get("pose") or {}
+            if not marked or not same_pose_origin(marked, current):
+                line = (
+                    "🏠 Aún no sé dónde está mi casa: marca la pose con 📍 y vuelve a llamarme."
+                    if es else
+                    "🏠 I don't know where home is yet: mark the pose with 📍 and call me again."
+                )
+                await self._house_publish(
+                    {"ok": False, "built": None}, line, self.lang,
+                    speak=True, face="curious", changed=False,
+                )
+                return
             line = (
                 "🏠 ¡Vuelvo a casa! Aquí se está de lujo."
                 if es else
@@ -2672,8 +2744,10 @@ class Hub:
             )
             await self._house_publish(
                 {"ok": True, "built": None}, line, self.lang,
-                speak=True, face="happy", changed=False,
+                speak=False, face="happy", changed=False,
             )
+            await self._go_home(call_line=line)
+            await self.broadcast(self.status())
             return
         if cmd == "reset":
             self.house.reset()
@@ -2682,6 +2756,7 @@ class Hub:
                 "type": "house",
                 "house": self.house.public(self.lang),
                 "soul": self.soul.public(self.lang),
+                "profile": self._profile_public(),
             })
             await self.log_to_ui(
                 "🏗️ Casa de Cozmo reiniciada." if es else "🏗️ Cozmo's house reset.",
@@ -5204,7 +5279,7 @@ class Hub:
         await self.log_to_ui(line, "ok")
         await self.broadcast(self.status())
 
-    async def _go_home(self) -> None:
+    async def _go_home(self, call_line: Optional[str] = None) -> None:
         if not self._marked_pose:
             await self.log_to_ui(
                 "🏠 Sin pose marcada: pulsa 📍 primero para fijar la casa."
@@ -5223,11 +5298,14 @@ class Hub:
             )
             return
         if marked.get("on_charger"):
-            await self._return_to_base(marked)
+            await self._return_to_base(marked, call_line=call_line)
         else:
+            if call_line:
+                await self.log_to_ui(call_line, "info")
+                self._speak_async(call_line)
             await self._go_to_pose(marked.get("x"), marked.get("y"), marked.get("angle_deg"))
 
-    async def _return_to_base(self, marked: dict) -> bool:
+    async def _return_to_base(self, marked: dict, call_line: Optional[str] = None) -> bool:
         """Return to a marked docked pose: staging point, then blind reverse.
 
         Goes to a staging point in front of the charger (same heading as
@@ -5236,8 +5314,10 @@ class Hub:
         """
         es = self.lang == "es"
         staging = dock_staging_pose(marked)
-        line = "🔋 Batería baja: vuelvo a mi base…" if es else "🔋 Low battery: heading back to my base…"
-        await self.log_to_ui(line, "warn")
+        line = call_line or (
+            "🔋 Batería baja: vuelvo a mi base…" if es else "🔋 Low battery: heading back to my base…"
+        )
+        await self.log_to_ui(line, "info" if call_line else "warn")
         self._speak_async(line)
         await self._go_to_pose(staging["x"], staging["y"], staging["angle_deg"])
         # Wait for the firmware path to finish (pose near staging, not moving).
@@ -5723,6 +5803,10 @@ class Hub:
 
     def _save_soul(self) -> None:
         try:
+            # On live physical hardware the soul is already "on" Cozmo:
+            # changes apply immediately and there is nothing pending to sync.
+            if self._on_live_hardware():
+                self.soul.state["pending_hardware"] = False
             self.soul.state = save_soul(self.config.data_dir, self.soul.to_dict())
         except Exception:  # noqa: BLE001
             log.exception("Could not save twin soul")
@@ -5779,6 +5863,28 @@ class Hub:
         es = self.lang == "es"
         if announce:
             line = fresh.connect_line(self.lang)
+            try:
+                summary = user_profile_mod.profile_summary(self._profile(), self.lang)
+                house_pub = self.house.public(self.lang)
+            except Exception:  # noqa: BLE001
+                summary, house_pub = "", {}
+            if summary:
+                if es:
+                    line += f" Y ya llevo forjado tu perfil: {summary}."
+                    if house_pub and int(house_pub.get("level", 0)) > 0:
+                        house_name = (house_pub.get("current") or {}).get("name", "")
+                        line += (
+                            f" Mi casa forjada va por «{house_name}» "
+                            f"({int(house_pub.get('level', 0))}/8)."
+                        )
+                else:
+                    line += f" And I've already forged your profile: {summary}."
+                    if house_pub and int(house_pub.get("level", 0)) > 0:
+                        house_name = (house_pub.get("current") or {}).get("name", "")
+                        line += (
+                            f" My forged house is at \"{house_name}\" "
+                            f"({int(house_pub.get('level', 0))}/8)."
+                        )
             await self.broadcast({"type": "soul", "soul": fresh.public(self.lang)})
             await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
             self.memory.add(KIND_COZMO, line, lang=self.lang, emotion="smug")

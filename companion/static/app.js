@@ -139,7 +139,7 @@ const I18N = {
     sim_3d_hint: "🖱️ Arrastra para girar · rueda o pellizco para zoom · doble clic para reiniciar",
     sim_face_gallery_aria: "Expresiones faciales de Cozmo", sim_face_alt: "Cara OLED de Cozmo", sim_avatar_alt: "Cozmo 3D, gemelo lógico",
     house_title: "🏠 La casa de Cozmo",
-    house_hint: "Cozmo construye su casa él solo mientras habláis: empieza vacía, igual que su personalidad, y crece con lo que compartís. El orden de construcción y el aspecto de la casa cambian según cómo se forja su personalidad contigo y su alma adolescente. Aquí puedes verla en 3D, darle ideas o jugar con sus cosas.",
+    house_hint: "Cozmo construye su casa virtual él solo mientras habláis: empieza vacía, igual que su personalidad, y crece con lo que compartís tanto en el gemelo como con el Cozmo físico. El orden de construcción y el aspecto cambian según cómo se forja su personalidad y su alma adolescente. Aquí puedes verla en 3D, darle ideas o jugar con sus cosas: Cozmo reacciona con cara, voz y animación.",
     house_now_title: "Ahora mismo",
     house_advice_title: "Dale ideas para su casa",
     house_play_title: "Juega con sus cosas",
@@ -157,7 +157,7 @@ const I18N = {
     house_advice_ph: "Dale una idea para su casa…", house_advice_aria: "Idea para la casa de Cozmo",
     house_advice_btn: "💡 Consejo",
     house_talk_btn: "💬 Hablar de su casa", house_home_btn: "🏠 Llamarle a casa",
-    house_tip: "También cuenta en el chat: «pon una puerta…», «añade una lámpara…». Cada 2 ideas buenas construye la siguiente mejora en el orden forjado con tu personalidad; su alma adolescente cambia el aspecto de la casa y se sincroniza con el hardware al encenderlo.",
+    house_tip: "También cuenta en el chat: «pon una puerta…», «añade una lámpara…». Cada 2 ideas buenas construye la siguiente mejora en el orden forjado con tu personalidad; su alma adolescente cambia el aspecto de la casa y viaja con Cozmo al hardware: en el gemelo y en hardware, cada mejora o interacción le hace reaccionar.",
     house_ideas_title: "Ideas que le has dado", house_ideas_none: "Aún no le has dado ideas. ¡Cuéntale cómo mejorar su casa!",
     house_progress: "{p}/{n} ideas para «{name}»", house_maxed: "¡Mi casa está completa! Sigue dándome ideas para redecorar.",
     house_built_badge: "Hecho", house_stage_next: "Siguiente", house_stage_pending: "Pendiente",
@@ -337,7 +337,7 @@ const I18N = {
     sim_3d_hint: "🖱️ Drag to orbit · wheel or pinch to zoom · double-click to reset",
     sim_face_gallery_aria: "Cozmo facial expressions", sim_face_alt: "Cozmo OLED face", sim_avatar_alt: "Cozmo 3D, logical twin",
     house_title: "🏠 Cozmo's house",
-    house_hint: "Cozmo builds his house on his own while you talk: it starts empty, just like his personality, and grows from what you share. The build order and look of the house change with how his personality is forged with you and with his teen soul. Here you can view it in 3D, give him ideas or play with his things.",
+    house_hint: "Cozmo builds his virtual house on his own while you talk: it starts empty, just like his personality, and grows from what you share both in the twin and with the physical Cozmo. The build order and look change with how his personality is forged and with his teen soul. Here you can view it in 3D, give him ideas or play with his things: Cozmo reacts with face, voice and animation.",
     house_now_title: "Right now",
     house_advice_title: "Give him ideas for his house",
     house_play_title: "Play with his things",
@@ -355,7 +355,7 @@ const I18N = {
     house_advice_ph: "Give him an idea for his house…", house_advice_aria: "Idea for Cozmo's house",
     house_advice_btn: "💡 Advice",
     house_talk_btn: "💬 Talk about his house", house_home_btn: "🏠 Call him home",
-    house_tip: "It also works in chat: \"put a door…\", \"add a lamp…\". Every 2 good ideas he builds the next upgrade in the order forged from your personality; his teen soul changes the look of the house and syncs to the hardware when it powers on.",
+    house_tip: "It also works in chat: \"put a door…\", \"add a lamp…\". Every 2 good ideas he builds the next upgrade in the order forged from your personality; his teen soul changes the look of the house and travels with Cozmo to the hardware: in the twin and on hardware, every upgrade or interaction makes him react.",
     house_ideas_title: "Ideas you've given him", house_ideas_none: "No ideas yet. Tell him how to improve his house!",
     house_progress: "{p}/{n} ideas for \"{name}\"", house_maxed: "My house is complete! Keep the redecorating ideas coming.",
     house_built_badge: "Done", house_stage_next: "Next", house_stage_pending: "Pending",
@@ -977,7 +977,7 @@ function renderHouse(h) {
   state.house = h;
   window.__cozmoHouse = h;
   const card = $("card-house");
-  if (card && state.sim_mode) card.style.display = "";
+  if (card) card.style.display = "";
   const twin = window.CozmoTwin3D;
   if (twin && typeof twin.setHouse === "function") twin.setHouse(h);
   const hp = window.CozmoHouse3D;
@@ -1327,9 +1327,9 @@ function onStatus(s) {
     renderSimFace(s);
   }
 
-  // Cozmo's virtual house card (twin): visibility + live state.
+  // Cozmo's virtual house card: visible in both the twin and physical hardware.
   const houseCard = $("card-house");
-  if (houseCard) houseCard.style.display = s.sim_mode ? "" : "none";
+  if (houseCard) houseCard.style.display = "";
   if (s.house) renderHouse(s.house);
   if (s.soul) renderSoul(s.soul);
   if (s.user_personality !== undefined) state.user_personality = s.user_personality;
