@@ -28,40 +28,43 @@ class TestHouseUnit(unittest.TestCase):
         h = House(None)
         pub = h.public("es")
         self.assertEqual(pub["level"], 0)
-        self.assertEqual(pub["next"]["id"], "walls")
+        self.assertEqual(pub["next"]["id"], "door")
         self.assertEqual(len(pub["stages"]), MAX_LEVEL)
         self.assertEqual([s["id"] for s in pub["stages"]],
-                         ["walls", "door", "window", "reading", "garden"])
+                         ["door", "window", "lamp", "reading", "plant", "garden"])
+        self.assertEqual(pub["current"]["id"], "lot")
+        self.assertIn("vac\u00eda", pub["current"]["desc"].lower())
 
-        r1 = h.add_advice("Pon una ventana para ver las estrellas")
+        r1 = h.add_advice("Pon una puerta de madera con felpudo")
         self.assertTrue(r1["counted"])
         self.assertIsNone(r1["built"])
         self.assertIn("1/2", h.advice_reply(r1, "es"))
-        self.assertIn("Pon una ventana", h.advice_reply(r1, "es"))
+        self.assertIn("Pon una puerta", h.advice_reply(r1, "es"))
 
-        dup = h.add_advice("pon una ventana para ver las estrellas!!")
+        dup = h.add_advice("pon una puerta de madera con felpudo!!")
         self.assertTrue(dup["duplicate"])
         self.assertFalse(dup["counted"])
-        self.assertIn("ya la tenía", h.advice_reply(dup, "es"))
+        self.assertIn("ya la ten\u00eda", h.advice_reply(dup, "es"))
         self.assertEqual(h.state["progress"], 1)
 
-        r2 = h.add_advice("Añade una lámpara de luz cálida")
-        self.assertEqual(r2["built"]["id"], "walls")
+        r2 = h.add_advice("Un felpudo rojo en la entrada")
+        self.assertEqual(r2["built"]["id"], "door")
         self.assertEqual(h.state["level"], 1)
-        self.assertIn("paredes", h.advice_reply(r2, "es").lower())
+        self.assertIn("Puerta instalada", h.advice_reply(r2, "es"))
 
         ideas = [
-            "Una puerta de madera", "Pintura color crema",
-            "Ventana con cortinas", "Una lámpara cálida",
-            "Estantería con libros", "Un cojín mullido",
-            "Una planta verde", "Luces de hadas",
+            "Una ventana con cortinas", "Pintura color crema",
+            "Una l\u00e1mpara c\u00e1lida", "Una l\u00e1mpara junto al coj\u00f3n",
+            "Una alfombra con estanter\u00eda y libros", "Un coj\u00edn mullido",
+            "Una planta verde en su maceta", "Una regadera peque\u00f1a",
+            "Luces de hadas que titilen", "Un cuadro con nosotros dos",
         ]
         built_ids = []
         for idea in ideas:
             r = h.add_advice(idea)
             if r["built"]:
                 built_ids.append(r["built"]["id"])
-        self.assertEqual(built_ids, ["door", "window", "reading", "garden"])
+        self.assertEqual(built_ids, ["window", "lamp", "reading", "plant", "garden"])
         self.assertEqual(h.state["level"], MAX_LEVEL)
         pub_en = h.public("en")
         self.assertTrue(pub_en["complete"])
@@ -71,16 +74,21 @@ class TestHouseUnit(unittest.TestCase):
         r_extra = h.add_advice("Un cuadro bonito")
         self.assertTrue(r_extra["counted"])
         self.assertIsNone(r_extra["built"])
-        self.assertIn("mi casa ya está completa", h.advice_reply(r_extra, "es").lower())
+        self.assertIn("mi casa ya est\u00e1 completa", h.advice_reply(r_extra, "es").lower())
         self.assertIn("redecorar", h.advice_reply(r_extra, "es"))
 
     def test_interact_requires_unlock_and_toggles(self):
-        locked_house = House({"level": 1})
+        locked_house = House({"level": 0})
         r = locked_house.interact("door")
         self.assertFalse(r["ok"])
         self.assertEqual(r["reason"], "locked")
-        self.assertIn("Puerta con pomo dorado", locked_house.interact_reply(r, "es"))
+        self.assertIn("Puerta y felpudo", locked_house.interact_reply(r, "es"))
         self.assertIn("don't have a door", locked_house.interact_reply(r, "en"))
+        one = House({"level": 1})
+        r = one.interact("window")
+        self.assertEqual(r["reason"], "locked")
+        self.assertIn("Ventana con vistas", one.interact_reply(r, "es"))
+        self.assertTrue(one.interact("door")["ok"])
 
         h = House({"level": MAX_LEVEL})
         r = h.interact("door")
@@ -149,10 +157,12 @@ class TestHouseUnit(unittest.TestCase):
         self.assertEqual(en["next"]["id"], "reading")
         self.assertEqual(es["next"]["progress"], 1)
         self.assertEqual(es["next"]["needed"], 1)
-        self.assertEqual(es["requirements"]["door"], 2)
+        self.assertEqual(es["requirements"]["door"], 1)
+        self.assertEqual(es["requirements"]["lamp"], 3)
         self.assertEqual(es["requirements"]["plant"], 5)
-        self.assertIn("Ventana", es["current"]["name"])
-        self.assertIn("Window", en["current"]["name"])
+        self.assertEqual(es["requirements"]["fairy"], 6)
+        self.assertIn("L\u00e1mpara", es["current"]["name"])
+        self.assertIn("Warm lamp", en["current"]["name"])
         self.assertTrue(es["flags"]["lamp"])
         self.assertEqual(es["counters"]["water"], 2)
         self.assertEqual(es["ideas_count"], 1)
@@ -224,45 +234,48 @@ class TestHouseServer(unittest.TestCase):
                     self.assertEqual(first.get("type"), "status")
                     self.assertIn("house", first)
                     self.assertEqual(first["house"]["level"], 0)
+                    self.assertEqual(first["house"]["max_level"], 6)
 
                     ws.send_json({"action": "house", "cmd": "state"})
                     state_msg = self._recv_until(ws, "house")
                     self.assertEqual(state_msg["house"]["level"], 0)
-                    self.assertEqual(state_msg["house"]["stages"][0]["id"], "walls")
+                    self.assertEqual(state_msg["house"]["stages"][0]["id"], "door")
+                    self.assertEqual(len(state_msg["house"]["stages"]), 6)
 
                     # Advice #1 via card/WS: progress, user bubble + Cozmo line.
                     ws.send_json({"action": "house", "cmd": "advice",
-                                  "text": "Pon una ventana para ver las estrellas"})
+                                  "text": "Pon una puerta de madera con felpudo"})
                     user_msg = self._recv_until(ws, "chat", lambda m: m.get("role") == "user")
-                    self.assertIn("ventana", user_msg["text"])
+                    self.assertIn("puerta", user_msg["text"])
                     house_msg = self._recv_until(ws, "house")
                     self.assertEqual(house_msg["house"]["next"]["progress"], 1)
                     reply = self._recv_until(ws, "chat", lambda m: m.get("role") == "cozmo")
                     self.assertIn("Buena idea", reply["text"])
 
-                    # Advice #2 builds the walls (level 1).
+                    # Advice #2 builds the door (level 1).
                     ws.send_json({"action": "house", "cmd": "advice",
-                                  "text": "Añade una lámpara de luz cálida"})
+                                  "text": "Un felpudo rojo en la entrada"})
                     house_msg = self._recv_until(ws, "house", lambda m: m["house"]["level"] == 1)
-                    self.assertEqual(house_msg["house"]["current"]["id"], "walls")
-                    self.assertEqual(house_msg["house"]["next"]["id"], "door")
-                    reply = self._recv_until(ws, "chat", lambda m: m.get("role") == "cozmo")
-                    self.assertIn("paredes", reply["text"].lower())
-
-                    # Locked interaction (door needs level 2): no house change, hint line.
-                    ws.send_json({"action": "house", "cmd": "interact", "target": "door"})
-                    locked_reply = self._recv_until(ws, "chat", lambda m: m.get("role") == "cozmo")
-                    self.assertIn("Aún no tengo una puerta", locked_reply["text"])
-
-                    # Two more ideas build the door (level 2).
-                    ws.send_json({"action": "house", "cmd": "advice", "text": "Una puerta de madera con pomo dorado"})
-                    self._recv_until(ws, "house")
-                    self._recv_until(ws, "chat", lambda m: m.get("role") == "cozmo")
-                    ws.send_json({"action": "house", "cmd": "advice", "text": "Un felpudo rojo en la entrada"})
-                    house_msg = self._recv_until(ws, "house", lambda m: m["house"]["level"] == 2)
                     self.assertEqual(house_msg["house"]["current"]["id"], "door")
+                    self.assertEqual(house_msg["house"]["next"]["id"], "window")
                     reply = self._recv_until(ws, "chat", lambda m: m.get("role") == "cozmo")
                     self.assertIn("Puerta", reply["text"])
+
+                    # Locked interaction (window needs level 2): no house change, hint line.
+                    ws.send_json({"action": "house", "cmd": "interact", "target": "window"})
+                    locked_reply = self._recv_until(ws, "chat", lambda m: m.get("role") == "cozmo")
+                    self.assertIn("A\u00fan no tengo una ventana", locked_reply["text"])
+                    self.assertIn("Ventana con vistas", locked_reply["text"])
+
+                    # Two more ideas build the window (level 2).
+                    ws.send_json({"action": "house", "cmd": "advice", "text": "Una ventana con cortinas"})
+                    self._recv_until(ws, "house")
+                    self._recv_until(ws, "chat", lambda m: m.get("role") == "cozmo")
+                    ws.send_json({"action": "house", "cmd": "advice", "text": "Una ventana con vistas al cielo"})
+                    house_msg = self._recv_until(ws, "house", lambda m: m["house"]["level"] == 2)
+                    self.assertEqual(house_msg["house"]["current"]["id"], "window")
+                    reply = self._recv_until(ws, "chat", lambda m: m.get("role") == "cozmo")
+                    self.assertIn("Ventana", reply["text"])
 
                     # Interact with the built door: open, then close.
                     ws.send_json({"action": "house", "cmd": "interact", "target": "door"})
@@ -276,14 +289,14 @@ class TestHouseServer(unittest.TestCase):
                     self._recv_until(ws, "chat", lambda m: m.get("role") == "cozmo")
 
                     # Talking about the house in chat (offline LLM) answers with status.
-                    ws.send_json({"action": "chat", "text": "¿Cómo va tu casa, Cozmo?"})
+                    ws.send_json({"action": "chat", "text": "\u00bfC\u00f3mo va tu casa, Cozmo?"})
                     self._recv_until(ws, "chat", lambda m: m.get("role") == "user")
                     topic_reply = self._recv_until(ws, "chat", lambda m: m.get("role") == "cozmo")
                     self.assertIn("casa", topic_reply["text"].lower())
-                    self.assertIn("nivel 2/5", topic_reply["text"])
+                    self.assertIn("nivel 2/6", topic_reply["text"])
 
                     # Advice typed in normal chat also counts as an idea.
-                    ws.send_json({"action": "chat", "text": "Pon una ventana con cortinas en tu casa"})
+                    ws.send_json({"action": "chat", "text": "Pon una l\u00e1mpara de luz c\u00e1lida en tu casa"})
                     self._recv_until(ws, "chat", lambda m: m.get("role") == "user")
                     house_msg = self._recv_until(ws, "house")
                     self.assertEqual(house_msg["house"]["next"]["progress"], 1)

@@ -152,9 +152,9 @@ const I18N = {
     house_act_books: "Leer", house_act_cushion: "Cojín", house_act_plant: "Regar planta", house_act_fairy: "Luces de hadas",
     house_locked_title: "Aún no construido: consigue «{name}»",
     house_state_on: "ON", house_state_off: "OFF",
-    house_chip_1: "Pon una ventana para ver las estrellas", house_chip_2: "Añade una lámpara de luz cálida",
-    house_chip_3: "Una estantería con tus libros favoritos", house_chip_4: "Una planta y luces de hadas",
-    house_chip_5: "Un cuadro con nosotros dos",
+    house_chip_1: "Pon una puerta de madera con felpudo", house_chip_2: "Una ventana para ver las estrellas",
+    house_chip_3: "Una lámpara de luz cálida", house_chip_4: "Una alfombra con estantería y libros",
+    house_chip_5: "Una planta verde en su maceta", house_chip_6: "Luces de hadas y un cuadro nuestro",
     house_ask_text: "¿Cómo va tu casa, Cozmo? Cuéntame y te doy ideas.",
     house_empty_idea: "Escribe o elige una idea para su casa 💡",
     dev_tab: "Desarrollo",
@@ -306,9 +306,9 @@ const I18N = {
     house_act_books: "Read", house_act_cushion: "Cushion", house_act_plant: "Water plant", house_act_fairy: "Fairy lights",
     house_locked_title: "Not built yet: unlock \"{name}\"",
     house_state_on: "ON", house_state_off: "OFF",
-    house_chip_1: "Put in a window to watch the stars", house_chip_2: "Add a warm lamp",
-    house_chip_3: "A bookshelf with your favourite books", house_chip_4: "A plant and fairy lights",
-    house_chip_5: "A picture of the two of us",
+    house_chip_1: "Put in a wooden door with a doormat", house_chip_2: "A window to watch the stars",
+    house_chip_3: "A warm floor lamp", house_chip_4: "A rug with a bookshelf and books",
+    house_chip_5: "A green potted plant", house_chip_6: "Fairy lights and a picture of us",
     house_ask_text: "How's your house doing, Cozmo? Tell me and I'll give you ideas.",
     house_empty_idea: "Type or pick an idea for his house 💡",
     dev_tab: "Developer",
@@ -836,7 +836,7 @@ function renderHouse(h) {
   const chips = $("house-idea-chips");
   if (chips) {
     chips.innerHTML = "";
-    for (let i = 1; i <= 5; i++) {
+    for (let i = 1; i <= 6; i++) {
       const txt = t("house_chip_" + i);
       const b = document.createElement("button");
       b.type = "button";

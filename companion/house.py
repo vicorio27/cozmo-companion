@@ -1,15 +1,18 @@
 """Cozmo's virtual home ("la casa de Cozmo") for the logical twin.
 
-The house is a small diorama rendered in the 3D twin around the charging dock.
-It grows in five stages (walls/roof, door, window+lamp, reading nook, garden
-with fairy lights) as the user gives Cozmo ideas and advice, either from the
-"La casa de Cozmo" card or simply by chatting with him about his house.
+The house is a big, cosy diorama rendered in the 3D twin around the charging
+dock.  It starts as an EMPTY house (floor, walls and red roof, no furniture)
+and gets furnished in six stages (door, window, lamp, reading nook, plant,
+fairy lights and picture) as the user gives Cozmo ideas and advice, either
+from the "La casa de Cozmo" card or simply by chatting with him about his
+house.
 
 Each stage needs a few ideas; once enough are collected the next improvement
 is built, announced in the conversation and revealed in the 3D scene.  The
 user can also interact with the built objects (open/close the door, toggle the
-lamp, water the plant, read a book, bounce the cushion, switch the fairy
-lights) — both by clicking them in the 3D view and from the card buttons.
+lamp, open/close the curtains, water the plant, read a book, bounce the
+cushion, switch the fairy lights) — both by clicking them in the 3D view and
+from the card buttons.
 
 Everything degrades gracefully: without the 3D view the state, the
 conversation and the card keep working.  State is plain JSON persisted in
@@ -24,48 +27,48 @@ import time
 import unicodedata
 from typing import Any, Dict, List, Optional
 
-MAX_LEVEL = 5
+MAX_LEVEL = 6
 
-# Stages: index == house level reached once built. Stage 0 is the starting lot.
+# Stages: index == house level reached once built. Stage 0 is the empty shell.
 STAGES: List[Dict[str, Any]] = [
     {
         "id": "lot",
         "cost": 0,
-        "emoji": "🌱",
-        "name": {"es": "Rincón en el jardín", "en": "Garden corner"},
+        "emoji": "🏚️",
+        "name": {"es": "Casa vacía", "en": "Empty house"},
         "desc": {
-            "es": "Un trozo de suelo cálido junto a mi cargador, listo para construir mi hogar.",
-            "en": "A warm patch of floor next to my charger, ready to become my home.",
-        },
-    },
-    {
-        "id": "walls",
-        "cost": 2,
-        "emoji": "🧱",
-        "name": {"es": "Paredes y tejado", "en": "Walls and roof"},
-        "desc": {
-            "es": "Suelo de madera, paredes crema y tejado rojo: mi casa ya tiene forma.",
-            "en": "Wooden floor, cream walls and a red roof: my house is taking shape.",
+            "es": "Una casa grande y vacía esperando tus ideas: aún no tiene puerta, ventana ni muebles.",
+            "en": "A big empty house waiting for your ideas: no door, window or furniture yet.",
         },
     },
     {
         "id": "door",
         "cost": 2,
         "emoji": "🚪",
-        "name": {"es": "Puerta con pomo dorado", "en": "Door with golden knob"},
+        "name": {"es": "Puerta y felpudo", "en": "Door and doormat"},
         "desc": {
-            "es": "Una puerta de madera para entrar y salir de casa cuando quiera.",
-            "en": "A wooden door to come and go as I please.",
+            "es": "Una puerta de madera con pomo dorado y un felpudo rojo para entrar en casa.",
+            "en": "A wooden door with a golden knob and a red doormat to step inside.",
         },
     },
     {
         "id": "window",
         "cost": 2,
         "emoji": "🪟",
-        "name": {"es": "Ventana y lámpara", "en": "Window and lamp"},
+        "name": {"es": "Ventana con vistas", "en": "Window with a view"},
         "desc": {
-            "es": "Ventana con cortinas para mirar las estrellas y una lámpara de luz cálida.",
-            "en": "A curtained window to watch the stars and a warm lamp.",
+            "es": "Una ventana con cortinas para mirar el cielo estrellado desde dentro.",
+            "en": "A curtained window to watch the starry sky from inside.",
+        },
+    },
+    {
+        "id": "lamp",
+        "cost": 2,
+        "emoji": "💡",
+        "name": {"es": "Lámpara cálida", "en": "Warm lamp"},
+        "desc": {
+            "es": "Una lámpara de pie que da luz cálida y hace la casa acogedora.",
+            "en": "A floor lamp that fills the house with warm, cosy light.",
         },
     },
     {
@@ -74,34 +77,41 @@ STAGES: List[Dict[str, Any]] = [
         "emoji": "📚",
         "name": {"es": "Rincón de lectura", "en": "Reading nook"},
         "desc": {
-            "es": "Estantería con libros de colores y un cojín mullido para leer a gusto.",
-            "en": "A bookshelf full of colourful books and a soft cushion for reading.",
+            "es": "Una alfombra redonda, una estantería con libros de colores y un cojín mullido.",
+            "en": "A round rug, a bookshelf full of colourful books and a soft cushion.",
+        },
+    },
+    {
+        "id": "plant",
+        "cost": 2,
+        "emoji": "🪴",
+        "name": {"es": "Planta verde", "en": "Green plant"},
+        "desc": {
+            "es": "Una planta en su maceta para dar vida y color al salón.",
+            "en": "A potted plant to bring life and colour into the room.",
         },
     },
     {
         "id": "garden",
         "cost": 2,
         "emoji": "✨",
-        "name": {
-            "es": "Plantas, luces de hadas y un cuadro",
-            "en": "Plants, fairy lights and a picture",
-        },
+        "name": {"es": "Luces de hadas y cuadro", "en": "Fairy lights and picture"},
         "desc": {
-            "es": "Una planta verde, luces de hadas que brillan y un cuadro con nosotros dos.",
-            "en": "A green plant, twinkling fairy lights and a picture of the two of us.",
+            "es": "Luces de hadas que titilan y un cuadro con nosotros dos.",
+            "en": "Twinkling fairy lights and a picture of the two of us.",
         },
     },
 ]
 
 # Objects the user can interact with in the house: minimum level required.
 TARGET_REQUIREMENTS: Dict[str, int] = {
-    "door": 2,
-    "window": 3,
+    "door": 1,
+    "window": 2,
     "lamp": 3,
     "books": 4,
     "cushion": 4,
     "plant": 5,
-    "fairy": 5,
+    "fairy": 6,
 }
 
 TARGET_NAMES: Dict[str, Dict[str, str]] = {
@@ -213,14 +223,15 @@ _TOPIC_WORDS = {
     "estanteria", "estanterias", "cuadro", "cuadros", "alfombra", "alfombras",
     "cojin", "cojines", "decoracion", "decorar", "construir", "construye",
     "construido", "construida", "construccion", "obra", "obras", "reforma",
-    "reformas", "rincon", "rincones", "arquitecto", "arquitecta",
+    "reformas", "rincon", "rincones", "arquitecto", "arquitecta", "planta",
+    "plantas", "maceta", "felpudo", "cortinas", "haditas",
     # English
     "house", "houses", "home", "homes", "room", "rooms", "roof", "roofs",
     "wall", "walls", "window", "windows", "door", "doors", "lamp", "lamps",
     "garden", "gardens", "furniture", "shelf", "shelves", "bookshelf",
     "bookshelves", "books", "picture", "pictures", "rug", "rugs", "cushion",
     "cushions", "decor", "decorate", "decoration", "building", "build",
-    "renovate", "renovation", "cozy", "architect",
+    "renovate", "renovation", "cozy", "architect", "plant", "plants", "curtains",
 }
 
 _TOPIC_PHRASES = (
@@ -235,10 +246,10 @@ _ADVICE_WORDS = {
     "construye", "decora", "pinta", "cuelga", "instala", "compra", "consigue",
     "mete", "seria", "podrias", "deberias", "consejo", "consejos",
     "sugiero", "recomiendo", "prueba", "quiero", "gustaria",
-    "vendria", "quedaria", "imagino", "propongo",
+    "vendria", "quedaria", "imagino", "propongo", "amuebla",
     # English
     "add", "put", "build", "install", "paint", "hang", "get", "make",
-    "decorate", "advice", "suggest", "recommend", "try",
+    "decorate", "furnish", "advice", "suggest", "recommend", "try",
     "maybe", "could", "should", "would", "want", "imagine", "propose",
 }
 
@@ -428,8 +439,8 @@ class House:
         ideas_line = ", ".join(idea_texts) if idea_texts else ("ninguna todavía" if code == "es" else "none yet")
         if code == "es":
             text = (
-                "TU CASA VIRTUAL (gemelo 3D): vives en una casita virtual que el usuario te ayuda a "
-                f"construir dándote ideas y consejos. Nivel {view['level']}/{MAX_LEVEL} "
+                "TU CASA VIRTUAL (gemelo 3D): vives en una casa virtual grande que empieza vacía y que "
+                f"el usuario te ayuda a amueblar dándote ideas y consejos. Nivel {view['level']}/{MAX_LEVEL} "
                 f"(«{cur['name']}»): {cur['desc']} "
             )
             if nxt:
@@ -446,8 +457,8 @@ class House:
             )
         else:
             text = (
-                "YOUR VIRTUAL HOME (3D twin): you live in a little virtual house that the user helps "
-                f"you build by giving you ideas and advice. Level {view['level']}/{MAX_LEVEL} "
+                "YOUR VIRTUAL HOME (3D twin): you live in a big virtual house that starts empty and that "
+                f"the user helps you furnish by giving you ideas and advice. Level {view['level']}/{MAX_LEVEL} "
                 f"(\"{cur['name']}\"): {cur['desc']} "
             )
             if nxt:
@@ -471,9 +482,12 @@ class House:
         cur = view["current"]
         nxt = view["next"]
         if code == "es":
+            desc = cur["desc"]
+            if desc[:1].isupper() and desc[1:2].islower():
+                desc = desc[0].lower() + desc[1:]
             base = (
                 f"🏠 Mi casa va por el nivel {view['level']}/{MAX_LEVEL}. "
-                f"Ahora mismo es «{cur['name']}»: {cur['desc'].lower() if cur['desc'].endswith('.') else cur['desc']} "
+                f"Ahora mismo es «{cur['name']}»: {desc} "
             ).rstrip()
             if nxt:
                 return (
@@ -519,18 +533,20 @@ class House:
         built = result.get("built")
         if built:
             built_lines_es = {
-                "walls": "¡Toma ya! Con tu idea («{idea}») ya tengo cimientos, paredes y tejado. Mi casa empieza a sentirse como un hogar. 🧱🏠",
                 "door": "¡Puerta instalada! Gracias a tu consejo («{idea}») ya puedo entrar y salir de mi casa. Pasa cuando quieras. 🚪",
-                "window": "¡Ventana y lámpara listas! Tu idea («{idea}») trajo luz cálida y vistas a mi casa. 💡🪟",
-                "reading": "¡Rincón de lectura terminado! Con tu idea («{idea}») tengo estantería y cojín. ¿Leemos algo juntos? 📚",
-                "garden": "¡Mi casa está completa! Con «{idea}» añadí planta, luces de hadas y un cuadro nuestro. Gracias por construir mi hogar. 🏡✨",
+                "window": "¡Ventana lista! Tu idea («{idea}») trajo vistas al cielo y cortinas a mi casa. 🪟",
+                "lamp": "¡Lámpara encendida! Con «{idea}» mi casa ya tiene luz cálida y se siente acogedora. 💡",
+                "reading": "¡Rincón de lectura terminado! Con tu idea («{idea}») tengo alfombra, estantería y cojín. ¿Leemos algo juntos? 📚",
+                "plant": "¡Planta añadida! Gracias a «{idea}» mi casa tiene un toque verde y vivo. 🪴",
+                "garden": "¡Mi casa está completa! Con «{idea}» añadí luces de hadas y un cuadro nuestro. Gracias por construir mi hogar. 🏡✨",
             }
             built_lines_en = {
-                "walls": "Yes! With your idea (\"{idea}\") I now have foundations, walls and a roof. My house is starting to feel like a home. 🧱🏠",
                 "door": "Door installed! Thanks to your advice (\"{idea}\") I can come in and out of my house. Drop by anytime. 🚪",
-                "window": "Window and lamp ready! Your idea (\"{idea}\") brought warm light and a view to my house. 💡🪟",
-                "reading": "Reading nook finished! With your idea (\"{idea}\") I have a bookshelf and a cushion. Shall we read something together? 📚",
-                "garden": "My house is complete! With \"{idea}\" I added a plant, fairy lights and a picture of us. Thanks for building my home. 🏡✨",
+                "window": "Window ready! Your idea (\"{idea}\") brought a view of the sky and curtains into my house. 🪟",
+                "lamp": "Lamp on! With \"{idea}\" my house now has warm, cosy light. 💡",
+                "reading": "Reading nook finished! With your idea (\"{idea}\") I have a rug, a bookshelf and a cushion. Shall we read something together? 📚",
+                "plant": "Plant added! Thanks to \"{idea}\" my house has a lively green touch. 🪴",
+                "garden": "My house is complete! With \"{idea}\" I added fairy lights and a picture of us. Thanks for building my home. 🏡✨",
             }
             template = (built_lines_en if code == "en" else built_lines_es).get(
                 built["id"],
