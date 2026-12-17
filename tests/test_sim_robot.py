@@ -475,6 +475,20 @@ class TestServerSimMode(unittest.TestCase):
                 self.assertEqual(custom_png.status_code, 200)
                 self.assertEqual(custom_png.headers.get("cache-control"), "no-store")
                 self.assertNotEqual(custom_png.content, face_png.content)
+                # Animation SFX endpoint serves decoded PCM WAV when assets exist.
+                from companion import sim_audio
+
+                if sim_audio.available():
+                    with tempfile.TemporaryDirectory() as cache_tmp:
+                        sim_audio.set_cache_dir(Path(cache_tmp))
+                        try:
+                            wav = client.get("/api/sim/audio/75505944.wav")
+                            self.assertEqual(wav.status_code, 200)
+                            self.assertEqual(wav.headers.get("content-type"), "audio/wav")
+                            self.assertTrue(wav.content.startswith(b"RIFF"))
+                            self.assertEqual(client.get("/api/sim/audio/1.wav").status_code, 404)
+                        finally:
+                            sim_audio.set_cache_dir(None)
             finally:
                 hub.memory.close()
                 hub.pet.stop()

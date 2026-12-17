@@ -266,6 +266,7 @@ def public_clip(clip: dict) -> dict:
         "lights": clip.get("lights", []),
         "face_tracks": clip.get("face_tracks", []),
         "face_frames": clip.get("face_frames", []),
+        "audio_events": clip.get("audio_events", []),
     }
 
 

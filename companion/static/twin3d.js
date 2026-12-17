@@ -158,28 +158,155 @@ function initTwin3D() {
   };
   let activeAnim = null;
   let animSeq = 0;
+  let pendingAnimClip = null;
 
-  function playAnimation(clip) {
-    if (!clip || !clip.duration_ms) return;
-    window.__cozmoTwinLastAnim = clip.name || "";
+  /* ---------------- Animation sound effects (Web Audio, PC speakers) ---------------- */
+  let audioCtx = null;
+  const audioBufferCache = new Map();
+  let animAudioNodes = [];
+
+  function unlockAudio() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!audioCtx) audioCtx = new Ctx();
+      if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+    } catch (err) {
+      audioCtx = null;
+    }
+  }
+
+  window.addEventListener("pointerdown", unlockAudio, { capture: true, passive: true });
+  window.addEventListener("keydown", unlockAudio, { capture: true });
+
+  function loadAudioBuffer(url) {
+    if (audioBufferCache.has(url)) return audioBufferCache.get(url);
+    if (!audioCtx) unlockAudio();
+    if (!audioCtx) return Promise.resolve(null);
+    const ctx = audioCtx;
+    const promise = fetch(url)
+      .then((resp) => {
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        return resp.arrayBuffer();
+      })
+      .then((data) => new Promise((resolve, reject) => {
+        try {
+          ctx.decodeAudioData(data, resolve, reject);
+        } catch (err) {
+          reject(err);
+        }
+      }))
+      .catch((err) => {
+        console.warn("[twin3d] animation audio unavailable:", url, err);
+        return null;
+      });
+    audioBufferCache.set(url, promise);
+    return promise;
+  }
+
+  function stopActiveAudio() {
+    for (const node of animAudioNodes) {
+      try { node.src.stop(); } catch (err) { /* already ended */ }
+    }
+    animAudioNodes = [];
+  }
+
+  function scheduleClipAudio(clip, seq, startPerf) {
+    if (!audioCtx) return;
+    const events = Array.isArray(clip.audio_events) ? clip.audio_events : [];
+    if (!events.length) return;
+    const ctx = audioCtx;
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    for (const ev of events) {
+      if (!ev) continue;
+      const tMs = Number(ev.t || 0);
+      if (ev.stop) {
+        const stopIn = Math.max(0, startPerf + tMs - performance.now());
+        setTimeout(() => {
+          if (seq !== animSeq) return;
+          animAudioNodes = animAudioNodes.filter((node) => {
+            if (!node.loop) return true;
+            try { node.src.stop(); } catch (err) { /* ignore */ }
+            return false;
+          });
+        }, stopIn);
+        continue;
+      }
+      if (!ev.url) continue;
+      const whenPerf = startPerf + tMs;
+      const bufferPromise = audioBufferCache.get(ev.url) || loadAudioBuffer(ev.url);
+      bufferPromise.then((buffer) => {
+        if (!buffer || seq !== animSeq || !audioCtx) return;
+        const delay = Math.max(0, (whenPerf - performance.now()) / 1000);
+        try {
+          if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+          const src = audioCtx.createBufferSource();
+          src.buffer = buffer;
+          const gain = audioCtx.createGain();
+          const vol = Number(ev.volume);
+          gain.gain.value = Math.max(0, Math.min(2, Number.isFinite(vol) ? vol : 1.0));
+          src.connect(gain);
+          gain.connect(audioCtx.destination);
+          if (ev.loop) src.loop = true;
+          src.start(audioCtx.currentTime + delay);
+          window.__cozmoTwinAudioScheduled = (window.__cozmoTwinAudioScheduled || 0) + 1;
+          const node = { src, loop: !!ev.loop, name: ev.name || "" };
+          animAudioNodes.push(node);
+          src.onended = () => {
+            animAudioNodes = animAudioNodes.filter((n) => n !== node);
+          };
+        } catch (err) {
+          console.warn("[twin3d] could not schedule animation audio:", err);
+        }
+      });
+    }
+  }
+
+  function startActiveAnimation(clip, seq) {
+    if (seq !== animSeq) return;
+    pendingAnimClip = null;
+    const start = performance.now();
     activeAnim = {
-      id: ++animSeq,
+      id: seq,
       clip,
-      start: performance.now(),
+      start,
       duration: Math.max(33, Number(clip.duration_ms) || 0),
       baseHead: current.headDeg,
       baseLift: current.lift,
     };
     window.__cozmoTwinPendingAnim = clip;
     for (const url of clip.face_frames || []) getFaceImage(url);
+    scheduleClipAudio(clip, seq, start);
+  }
+
+  function playAnimation(clip) {
+    if (!clip || !clip.duration_ms) return;
+    const seq = ++animSeq;
+    window.__cozmoTwinLastAnim = clip.name || "";
+    window.__cozmoTwinLastAnimAudioEvents = (clip.audio_events || []).length;
+    stopActiveAudio();
+    activeAnim = null;
+    pendingAnimClip = clip;
+    unlockAudio();
+    const events = Array.isArray(clip.audio_events) ? clip.audio_events : [];
+    const urls = [...new Set(events.map((e) => e && e.url).filter(Boolean))];
+    if (urls.length && audioCtx) {
+      const timeout = new Promise((resolve) => setTimeout(resolve, 300));
+      Promise.race([Promise.all(urls.map(loadAudioBuffer)), timeout])
+        .then(() => startActiveAnimation(clip, seq), () => startActiveAnimation(clip, seq));
+    } else {
+      startActiveAnimation(clip, seq);
+    }
   }
 
   function stopAnimation(name) {
-    if (!activeAnim) return;
-    const clip = activeAnim.clip || {};
-    if (name && clip.name && name !== clip.name) return;
+    const clip = (activeAnim && activeAnim.clip) || pendingAnimClip;
+    if (name && clip && clip.name && name !== clip.name) return;
     activeAnim = null;
-    if (window.__cozmoTwinPendingAnim === clip) window.__cozmoTwinPendingAnim = null;
+    pendingAnimClip = null;
+    animSeq += 1;
+    window.__cozmoTwinPendingAnim = null;
+    stopActiveAudio();
   }
 
   function setState(state) {
@@ -444,6 +571,7 @@ function initTwin3D() {
       if (tMs >= a.duration) {
         activeAnim = null;
         if (window.__cozmoTwinPendingAnim === clip) window.__cozmoTwinPendingAnim = null;
+        stopActiveAudio();
       } else if (tMs >= 0) {
         if (clip.head && clip.head.length) animHead = sampleTrack(clip.head, tMs, a.baseHead);
         if (clip.lift && clip.lift.length) animLift = sampleTrack(clip.lift, tMs, a.baseLift);

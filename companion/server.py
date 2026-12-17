@@ -6379,6 +6379,20 @@ def create_app(config: Config) -> FastAPI:
     async def health():
         return {"status": "ok", "version": __version__, "app": "cozmo-companion"}
 
+    @app.get("/api/sim/audio/{file_id}.wav")
+    def sim_audio_file(file_id: int):
+        """Decode a Wwise WEM animation SFX to cached PCM WAV for the twin."""
+        from .sim_audio import get_wav_path
+
+        wav = get_wav_path(file_id)
+        if wav is None:
+            raise HTTPException(status_code=404, detail="animation audio unavailable")
+        return FileResponse(
+            wav,
+            media_type="audio/wav",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
     @app.get("/api/face/{expression}.png")
     async def face_image(expression: str):
         """Render Cozmo's 128x32 blue OLED face (same bitmap as the robot)."""

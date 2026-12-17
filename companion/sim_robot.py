@@ -1020,7 +1020,16 @@ class SimRobot:
             start_lights = tuple(self._lights)
             start_frame = self._frame_id
             self._frame_id += 1
-        self._emit("sim_anim", {"name": name, "clip": public_clip(clip)})
+        clip_payload = public_clip(clip)
+        try:
+            from .sim_audio import enrich_clip
+
+            rich = enrich_clip(clip_payload)
+            if rich.get("audio_events"):
+                clip_payload = rich
+        except Exception as e:  # noqa: BLE001
+            log.debug("Twin animation audio skipped for %s: %s", name, e)
+        self._emit("sim_anim", {"name": name, "clip": clip_payload})
         prev_ms = 0.0
         t0 = time.monotonic()
         try:
