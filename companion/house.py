@@ -37,8 +37,8 @@ STAGES: List[Dict[str, Any]] = [
         "emoji": "🏚️",
         "name": {"es": "Casa vacía", "en": "Empty house"},
         "desc": {
-            "es": "Una casa grande y vacía esperando tus ideas: aún no tiene puerta, ventana ni muebles.",
-            "en": "A big empty house waiting for your ideas: no door, window or furniture yet.",
+            "es": "Una casa enorme (10,8 × 7,6) y vacía esperando tus ideas: aún no tiene puerta, ventana ni muebles.",
+            "en": "A huge empty house (10.8 × 7.6) waiting for your ideas: no door, window or furniture yet.",
         },
     },
     {
@@ -107,8 +107,8 @@ STAGES: List[Dict[str, Any]] = [
         "emoji": "🎲",
         "name": {"es": "Sus tres Power Cubes", "en": "His three Power Cubes"},
         "desc": {
-            "es": "Una alfombra de juegos con sus tres cubos de colores para retarte y presumir de luces.",
-            "en": "A play mat with his three colourful Power Cubes to challenge you and show off their lights.",
+            "es": "Una alfombra de juegos con sus tres Power Cubes de verdad: cubos blancos con esquinas negras, tiras de luz y sus marcas (clip, l?mpara y rodaja) para retarte y presumir de luces.",
+            "en": "A play mat with his three real Power Cubes: white cubes with black corner bumpers, LED light strips and Cozmo's own fiducial marks (paperclip, lamp and slicer) to challenge you and show off their lights.",
         },
     },
     {
