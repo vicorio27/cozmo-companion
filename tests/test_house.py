@@ -370,6 +370,15 @@ class TestHouseServer(unittest.TestCase):
                 self.assertIn('data-house-target="fairy"', html)
                 self.assertIn('id="house-parts"', html)
                 self.assertIn('id="house-progressbar"', html)
+                # Embedded 3D preview inside the house section + fullscreen/reset controls + gallery count.
+                self.assertIn('id="house-preview"', html)
+                self.assertIn('id="house-preview-3d"', html)
+                self.assertIn('id="btn-house-3d-expand"', html)
+                self.assertIn('id="btn-house-3d-reset"', html)
+                self.assertIn('id="house-parts-count"', html)
+                self.assertIn('id="house-soul"', html)
+                self.assertNotIn('data-help="house_door"', html)
+                self.assertNotIn('data-help="house_advice"', html)
                 appjs = client.get("/static/app.js").text
                 self.assertIn("function renderHouse", appjs)
                 self.assertIn("function initHouse", appjs)
@@ -393,9 +402,27 @@ class TestHouseServer(unittest.TestCase):
                 self.assertIn("deli-slicer", js3d)
                 self.assertIn("matBumper", js3d)
                 self.assertIn("lightMat", js3d)
+                # Cozmo + dock a touch bigger in the diorama, closer follow framing while moving.
+                self.assertIn("const COZMO_SCALE = 1.15;", js3d)
+                self.assertIn("const FOLLOW_ZOOM = 0.66;", js3d)
+                self.assertIn("followScale", js3d)
+                self.assertIn("driveLean", js3d)
+                # Reusable house-only 3D preview for the house section.
+                self.assertIn("initHousePreview3D", js3d)
+                self.assertIn("CozmoHouse3D", js3d)
+                self.assertIn("__cozmoHousePreviewInfo", js3d)
+                self.assertIn("toggleExpand", js3d)
+                self.assertIn("house-preview", js3d)
                 css = client.get("/static/style.css").text
                 self.assertIn(".house-card", css)
                 self.assertIn(".house-progress-fill", css)
+                # Larger 3D twin viewer so Cozmo's movement reads clearly.
+                self.assertIn("flex: 1 1 300px", css)
+                self.assertIn("max-width: 560px", css)
+                self.assertIn(".house-preview-stage", css)
+                self.assertIn(".house-preview.expanded", css)
+                self.assertIn(".house-main", css)
+                self.assertIn("aspect-ratio: 6 / 5", css)
             finally:
                 hub.memory.close()
                 hub.pet.stop()

@@ -239,53 +239,99 @@
   </section>
 
   <!-- CASA VIRTUAL DE COZMO (solo gemelo) -->
+  <!-- LA CASA DE COZMO -->
   <section class="card house-card" id="card-house" style="display:none">
-    <div class="card-header">
-      <h2 data-i18n="house_title">🏠 La casa de Cozmo</h2>
-      <span class="battery-state" id="house-level-badge">Nivel 0/5</span>
+    <div class="card-header house-header">
+      <div class="house-heading">
+        <h2 data-i18n="house_title">🏠 La casa de Cozmo</h2>
+        <p class="hint house-subtitle" data-i18n="house_hint">Explora en 3D todo lo que Cozmo tiene en casa, dale ideas para construir más y juega con sus cosas.</p>
+      </div>
+      <span class="battery-state" id="house-level-badge">Nivel 0/8</span>
     </div>
-    <p class="hint" data-i18n="house_hint">Su casa virtual vive en el visor 3D: dale ideas para construirla hablando con él o con consejos, y luego interactúa con sus cosas.</p>
     <div class="house-body">
-      <div class="house-col">
-        <div class="house-stage-box">
-          <div class="house-stage-top">
-            <span class="house-stage-emoji" id="house-stage-emoji" aria-hidden="true">🌱</span>
-            <div class="house-stage-text">
-              <div class="house-stage-name" id="house-stage-name">—</div>
-              <div class="house-stage-desc" id="house-stage-desc"></div>
+      <div class="house-hero">
+        <div class="house-main">
+        <div class="house-preview" id="house-preview" data-level="0">
+          <div class="house-preview-stage" id="house-preview-stage">
+            <canvas id="house-preview-3d" class="house-preview-canvas" width="720" height="450" role="img" aria-label="Vista 3D de la casa de Cozmo y todo lo que ha conseguido" data-i18n-aria="house_3d_aria"></canvas>
+            <div class="house-preview-fallback" aria-hidden="true">
+              <span class="house-preview-fallback-emoji">🏠</span>
+              <span data-i18n="house_3d_fallback">No se pudo cargar la vista 3D en este navegador.</span>
+            </div>
+            <div class="house-preview-top">
+              <span class="house-pill">🏠 <span data-i18n="house_3d_pill">Vista 3D de su casa</span> · <b id="house-preview-level">Nivel 0/8</b></span>
+              <div class="house-preview-btns">
+                <button type="button" class="btn btn-small btn-ghost house-3d-btn" id="btn-house-3d-reset" title="Centrar vista" data-i18n-title="house_3d_reset" aria-label="Centrar vista" data-i18n-aria="house_3d_reset">⟲</button>
+                <button type="button" class="btn btn-small house-3d-btn" id="btn-house-3d-expand" aria-expanded="false" title="Pantalla completa" data-i18n-title="house_3d_fullscreen">
+                  <span class="when-normal" data-i18n="house_3d_fullscreen">⛶ Pantalla completa</span>
+                  <span class="when-expanded" data-i18n="house_3d_exit">✕ Salir</span>
+                </button>
+              </div>
+            </div>
+            <div class="house-preview-empty" id="house-preview-empty">
+              <span class="house-preview-empty-emoji" aria-hidden="true">🧹</span>
+              <span data-i18n="house_3d_empty">Su casa está vacía. Dale 2 ideas para empezar a construir la puerta.</span>
+            </div>
+            <div class="house-preview-foot">
+              <span class="house-preview-hint">🖱️ <span data-i18n="house_3d_hint">Arrastra para girar · rueda para zoom · doble clic para centrar</span></span>
+              <span class="house-preview-click">👆 <span data-i18n="house_3d_click">Haz clic en sus cosas: puerta, lámpara, libros, cubos, tele…</span></span>
             </div>
           </div>
-          <div class="house-progress" id="house-progressbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Progreso de construcción">
-            <div class="house-progress-fill" id="house-progress-fill" style="width:0%"></div>
+        </div>
+          <div class="house-panel house-gallery">
+            <div class="house-panel-title">🏗️ <span data-i18n="house_parts_title">Lo que ya tiene en casa</span> <span class="house-count-pill" id="house-parts-count"></span></div>
+            <div class="house-parts" id="house-parts"></div>
           </div>
-          <div class="house-progress-label" id="house-progress-label"></div>
         </div>
-        <div class="house-parts" id="house-parts"></div>
-      </div>
-      <div class="house-col">
-        <div class="house-advice-row">
-          <input type="text" id="house-advice-input" maxlength="140" data-i18n-ph="house_advice_ph" data-i18n-aria="house_advice_aria" placeholder="Dale una idea para su casa…" aria-label="Idea para la casa de Cozmo">
-          <button type="button" class="btn btn-primary btn-small" id="btn-house-advice" data-i18n="house_advice_btn" data-help="house_advice">💡 Consejo</button>
+        <div class="house-side">
+          <div class="house-panel house-now">
+            <div class="house-panel-title"><span data-i18n="house_now_title">Ahora mismo</span></div>
+            <div class="house-stage-box">
+              <div class="house-stage-top">
+                <span class="house-stage-emoji" id="house-stage-emoji" aria-hidden="true">🌱</span>
+                <div class="house-stage-text">
+                  <div class="house-stage-name" id="house-stage-name">—</div>
+                  <div class="house-stage-desc" id="house-stage-desc"></div>
+                </div>
+              </div>
+              <div class="house-progress" id="house-progressbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Progreso de construcción">
+                <div class="house-progress-fill" id="house-progress-fill" style="width:0%"></div>
+              </div>
+              <div class="house-progress-label" id="house-progress-label"></div>
+            </div>
+          </div>
+          <div class="house-panel">
+            <div class="house-panel-title">💡 <span data-i18n="house_advice_title">Dale ideas para su casa</span></div>
+            <div class="house-advice-row">
+              <input type="text" id="house-advice-input" maxlength="140" data-i18n-ph="house_advice_ph" data-i18n-aria="house_advice_aria" placeholder="Dale una idea para su casa…" aria-label="Idea para la casa de Cozmo">
+              <button type="button" class="btn btn-primary btn-small" id="btn-house-advice" data-i18n="house_advice_btn">💡 Consejo</button>
+            </div>
+            <div class="house-idea-chips" id="house-idea-chips"></div>
+          </div>
+          <div class="house-panel house-play">
+            <div class="house-panel-title">🎮 <span data-i18n="house_play_title">Juega con sus cosas</span></div>
+            <div class="house-actions" id="house-actions">
+              <button type="button" class="btn btn-small" data-house-target="door" id="house-act-door">🚪 <span data-i18n="house_act_door">Puerta</span> <b class="house-act-state" id="house-state-door"></b></button>
+              <button type="button" class="btn btn-small" data-house-target="window" id="house-act-window">🪟 <span data-i18n="house_act_window">Ventana</span> <b class="house-act-state" id="house-state-window"></b></button>
+              <button type="button" class="btn btn-small" data-house-target="lamp" id="house-act-lamp">💡 <span data-i18n="house_act_lamp">Lámpara</span> <b class="house-act-state" id="house-state-lamp"></b></button>
+              <button type="button" class="btn btn-small" data-house-target="books" id="house-act-books">📚 <span data-i18n="house_act_books">Leer</span> <b class="house-act-state" id="house-state-books"></b></button>
+              <button type="button" class="btn btn-small" data-house-target="cushion" id="house-act-cushion">🛋️ <span data-i18n="house_act_cushion">Cojín</span> <b class="house-act-state" id="house-state-cushion"></b></button>
+              <button type="button" class="btn btn-small" data-house-target="plant" id="house-act-plant">🪴 <span data-i18n="house_act_plant">Regar planta</span> <b class="house-act-state" id="house-state-plant"></b></button>
+              <button type="button" class="btn btn-small" data-house-target="fairy" id="house-act-fairy">✨ <span data-i18n="house_act_fairy">Luces de hadas</span> <b class="house-act-state" id="house-state-fairy"></b></button>
+              <button type="button" class="btn btn-small" data-house-target="cubes" id="house-act-cubes">🎲 <span data-i18n="house_act_cubes">Cubos</span> <b class="house-act-state" id="house-state-cubes"></b></button>
+              <button type="button" class="btn btn-small" data-house-target="gamer" id="house-act-gamer">🎮 <span data-i18n="house_act_gamer">Consola</span> <b class="house-act-state" id="house-state-gamer"></b></button>
+            </div>
+            <div class="row wrap house-nav">
+              <button type="button" class="btn btn-small" id="btn-house-talk" data-i18n="house_talk_btn">💬 Hablar de su casa</button>
+              <button type="button" class="btn btn-small btn-ghost" id="btn-house-home" data-i18n="house_home_btn">🏠 Llamarle a casa</button>
+            </div>
+          </div>
+          <div class="house-soul" id="house-soul" aria-live="polite"></div>
+          <div class="house-panel house-ideas-panel">
+            <div class="house-ideas" id="house-ideas"></div>
+            <p class="hint house-tip" data-i18n="house_tip">También cuenta en el chat: «pon una puerta…», «añade una lámpara…». Cada 2 ideas buenas construye la siguiente mejora; su alma adolescente se sincroniza con el hardware al encenderlo.</p>
+          </div>
         </div>
-        <div class="house-idea-chips" id="house-idea-chips"></div>
-        <div class="house-ideas" id="house-ideas"></div>
-        <div class="house-actions" id="house-actions">
-          <button type="button" class="btn btn-small" data-house-target="door" id="house-act-door" data-help="house_door">🚪 <span data-i18n="house_act_door">Puerta</span> <b class="house-act-state" id="house-state-door"></b></button>
-          <button type="button" class="btn btn-small" data-house-target="window" id="house-act-window">🪟 <span data-i18n="house_act_window">Ventana</span> <b class="house-act-state" id="house-state-window"></b></button>
-          <button type="button" class="btn btn-small" data-house-target="lamp" id="house-act-lamp">💡 <span data-i18n="house_act_lamp">Lámpara</span> <b class="house-act-state" id="house-state-lamp"></b></button>
-          <button type="button" class="btn btn-small" data-house-target="books" id="house-act-books">📚 <span data-i18n="house_act_books">Leer</span> <b class="house-act-state" id="house-state-books"></b></button>
-          <button type="button" class="btn btn-small" data-house-target="cushion" id="house-act-cushion">🛋️ <span data-i18n="house_act_cushion">Cojín</span> <b class="house-act-state" id="house-state-cushion"></b></button>
-          <button type="button" class="btn btn-small" data-house-target="plant" id="house-act-plant">🪴 <span data-i18n="house_act_plant">Regar planta</span> <b class="house-act-state" id="house-state-plant"></b></button>
-          <button type="button" class="btn btn-small" data-house-target="fairy" id="house-act-fairy">✨ <span data-i18n="house_act_fairy">Luces de hadas</span> <b class="house-act-state" id="house-state-fairy"></b></button>
-          <button type="button" class="btn btn-small" data-house-target="cubes" id="house-act-cubes">🎲 <span data-i18n="house_act_cubes">Cubos</span> <b class="house-act-state" id="house-state-cubes"></b></button>
-          <button type="button" class="btn btn-small" data-house-target="gamer" id="house-act-gamer">🎮 <span data-i18n="house_act_gamer">Consola</span> <b class="house-act-state" id="house-state-gamer"></b></button>
-        </div>
-        <div class="row wrap house-nav">
-          <button type="button" class="btn btn-small" id="btn-house-talk" data-i18n="house_talk_btn" data-help="house_talk">💬 Hablar de su casa</button>
-          <button type="button" class="btn btn-small btn-ghost" id="btn-house-home" data-i18n="house_home_btn" data-help="house_home">🏠 Llamarle a casa</button>
-        </div>
-        <div class="house-soul" id="house-soul" aria-live="polite"></div>
-        <p class="hint" data-i18n="house_tip">También cuenta en el chat: «pon una puerta…», «añade una lámpara…». Cada 2 ideas buenas construye la siguiente mejora; su alma adolescente se sincroniza con el hardware al encenderlo.</p>
       </div>
     </div>
   </section>

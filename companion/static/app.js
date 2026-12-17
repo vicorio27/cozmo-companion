@@ -139,7 +139,20 @@ const I18N = {
     sim_3d_hint: "🖱️ Arrastra para girar · rueda o pellizco para zoom · doble clic para reiniciar",
     sim_face_gallery_aria: "Expresiones faciales de Cozmo", sim_face_alt: "Cara OLED de Cozmo", sim_avatar_alt: "Cozmo 3D, gemelo lógico",
     house_title: "🏠 La casa de Cozmo",
-    house_hint: "Su casa virtual vive en el visor 3D: dale ideas para construirla hablando con él o con consejos, y luego interactúa con sus cosas.",
+    house_hint: "Explora en 3D todo lo que Cozmo tiene en casa, dale ideas para construir más y juega con sus cosas.",
+    house_now_title: "Ahora mismo",
+    house_advice_title: "Dale ideas para su casa",
+    house_play_title: "Juega con sus cosas",
+    house_parts_title: "Lo que ya tiene en casa",
+    house_3d_pill: "Vista 3D de su casa",
+    house_3d_aria: "Vista 3D de la casa de Cozmo y todo lo que ha conseguido",
+    house_3d_hint: "Arrastra para girar · rueda para zoom · doble clic para centrar",
+    house_3d_click: "Haz clic en sus cosas: puerta, lámpara, libros, cubos, tele…",
+    house_3d_fullscreen: "⛶ Pantalla completa",
+    house_3d_exit: "✕ Salir",
+    house_3d_reset: "Centrar vista",
+    house_3d_empty: "Su casa está vacía. Dale 2 ideas para empezar a construir la puerta.",
+    house_3d_fallback: "No se pudo cargar la vista 3D en este navegador.",
     house_level: "Nivel", house_complete: "¡Casa completa!",
     house_advice_ph: "Dale una idea para su casa…", house_advice_aria: "Idea para la casa de Cozmo",
     house_advice_btn: "💡 Consejo",
@@ -298,7 +311,20 @@ const I18N = {
     sim_3d_hint: "🖱️ Drag to orbit · wheel or pinch to zoom · double-click to reset",
     sim_face_gallery_aria: "Cozmo facial expressions", sim_face_alt: "Cozmo OLED face", sim_avatar_alt: "Cozmo 3D, logical twin",
     house_title: "🏠 Cozmo's house",
-    house_hint: "His virtual home lives in the 3D viewer: give him ideas to build it by talking to him or with advice, then interact with its things.",
+    house_hint: "Explore everything Cozmo has at home in 3D, give him ideas to build more and play with his things.",
+    house_now_title: "Right now",
+    house_advice_title: "Give him ideas for his house",
+    house_play_title: "Play with his things",
+    house_parts_title: "What he already has at home",
+    house_3d_pill: "His house in 3D",
+    house_3d_aria: "3D view of Cozmo's house and everything he has acquired",
+    house_3d_hint: "Drag to orbit · wheel to zoom · double-click to center",
+    house_3d_click: "Click his things: door, lamp, books, cubes, TV…",
+    house_3d_fullscreen: "⛶ Fullscreen",
+    house_3d_exit: "✕ Exit",
+    house_3d_reset: "Center view",
+    house_3d_empty: "His house is empty. Give him 2 ideas to start building the door.",
+    house_3d_fallback: "3D view could not load in this browser.",
     house_level: "Level", house_complete: "House complete!",
     house_advice_ph: "Give him an idea for his house…", house_advice_aria: "Idea for Cozmo's house",
     house_advice_btn: "💡 Advice",
@@ -362,6 +388,14 @@ function applyI18n() {
   renderEmotionButtons();
   renderCommandChips();
   updateConnUI();
+  syncHouseExpandButton(!!(window.CozmoHouse3D && window.CozmoHouse3D.isExpanded && window.CozmoHouse3D.isExpanded()));
+}
+
+function syncHouseExpandButton(expanded) {
+  const b = document.getElementById("btn-house-3d-expand");
+  if (!b) return;
+  b.setAttribute("aria-expanded", expanded ? "true" : "false");
+  b.title = t(expanded ? "house_3d_exit" : "house_3d_fullscreen");
 }
 
 /* ---------------- Per-control help ----------------
@@ -817,8 +851,20 @@ function renderHouse(h) {
   if (card && state.sim_mode) card.style.display = "";
   const twin = window.CozmoTwin3D;
   if (twin && typeof twin.setHouse === "function") twin.setHouse(h);
+  const hp = window.CozmoHouse3D;
+  if (hp && typeof hp.setHouse === "function") hp.setHouse(h);
   const badge = $("house-level-badge");
   if (badge) badge.textContent = h.complete ? t("house_complete") : `${t("house_level")} ${h.level}/${h.max_level}`;
+  const badgeText = h.complete ? t("house_complete") : `${t("house_level")} ${h.level}/${h.max_level}`;
+  const preview = $("house-preview");
+  if (preview) preview.dataset.level = String(h.level || 0);
+  const previewLevel = $("house-preview-level");
+  if (previewLevel) previewLevel.textContent = badgeText;
+  const partsCount = $("house-parts-count");
+  if (partsCount) {
+    const built = (h.stages || []).filter((s) => s.built).length;
+    partsCount.textContent = `${built}/${(h.stages || []).length}`;
+  }
   const cur = h.current || {};
   const emoji = $("house-stage-emoji");
   if (emoji) emoji.textContent = cur.emoji || "🏠";
@@ -969,6 +1015,20 @@ function initHouse() {
   });
   const home = $("btn-house-home");
   if (home) home.addEventListener("click", () => send({ action: "house", cmd: "go_home" }));
+  const expand3d = $("btn-house-3d-expand");
+  if (expand3d) expand3d.addEventListener("click", () => {
+    const api = window.CozmoHouse3D;
+    if (api && typeof api.toggleExpand === "function") api.toggleExpand();
+    syncHouseExpandButton(!!(api && api.isExpanded && api.isExpanded()));
+  });
+  window.addEventListener("cozmo-house-expand", (ev) => {
+    syncHouseExpandButton(!!(ev.detail && ev.detail.expanded));
+  });
+  const reset3d = $("btn-house-3d-reset");
+  if (reset3d) reset3d.addEventListener("click", () => {
+    const api = window.CozmoHouse3D;
+    if (api && typeof api.resetView === "function") api.resetView();
+  });
   // Hook used by the 3D viewer when the user clicks a house object.
   window.__cozmoHouseInteract = (target) => {
     if (!target) return;

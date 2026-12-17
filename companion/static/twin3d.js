@@ -18,6 +18,11 @@ const WORLD_SCALE = 0.004; // 250 mm = 1 scene unit
 const VIEW_TARGET_Y = 1.42;
 const VIEW_TARGET_Z = -0.25;
 const VIEW_OFFSET = { x: 4.95, y: 3.45, z: 10.75 };
+// Cozmo + charging dock are drawn slightly bigger inside the big house so his
+// gestures and driving read clearly; while he is off the dock/moving the camera
+// glides into a closer follow framing and pulls back out to the full room later.
+const COZMO_SCALE = 1.15;
+const FOLLOW_ZOOM = 0.66;
 const clamp01 = (v) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0.5));
 const lerp = (a, b, t) => a + (b - a) * t;
 
@@ -461,7 +466,7 @@ function initTwin3D() {
       drop(part);
       part.traverse((o) => { if (o.isMesh) drop(o); });
     }
-    const carriedCube = buildPowerCube(1, 0.48);
+    const carriedCube = buildPowerCube(1, 0.452);
     carriedCube.group.traverse((o) => {
       if (o.isMesh) {
         o.castShadow = true;
@@ -499,13 +504,18 @@ function initTwin3D() {
     cubeSlot.position.set(0, -0.058, 1.02);
     liftGroup.add(cubeSlot);
 
+    // Cozmo and his charging dock are a touch bigger in the diorama; the cube
+    // carried in his lift fork scales with him so it still sits in the fork.
+    root.scale.setScalar(COZMO_SCALE);
+    chargerGroup.scale.setScalar(COZMO_SCALE);
+
     // Start facing the viewer on the charger.
     root.position.set(0, -0.05 + 0.07, 0);
     root.rotation.set(0, 0, 0);
     headGroup.rotation.set(0, 0, 0);
     liftGroup.rotation.x = 0.28 - 0.5 * 0.80;
     cubeGroup.scale.setScalar(0.001);
-    cubeGroup.position.set(1.12, 0.23, 0.18);
+    cubeGroup.position.set(1.5, 0.292, 0.18);
 
     scene.add(modelScene);
   }
@@ -523,11 +533,14 @@ function initTwin3D() {
   function resetView() {
     const sx = -current.posY * WORLD_SCALE;
     const sz = current.posX * WORLD_SCALE;
+    const closeUp = !target.onCharger || target.moving || target.pickedUp;
+    const factor = closeUp ? FOLLOW_ZOOM : 1;
+    followScale = factor;
     controls.target.set(sx, VIEW_TARGET_Y, sz + VIEW_TARGET_Z);
     camera.position.set(
-      sx + VIEW_OFFSET.x,
-      VIEW_TARGET_Y + VIEW_OFFSET.y,
-      sz + VIEW_TARGET_Z + VIEW_OFFSET.z,
+      sx + VIEW_OFFSET.x * factor,
+      VIEW_TARGET_Y + VIEW_OFFSET.y * factor,
+      sz + VIEW_TARGET_Z + VIEW_OFFSET.z * factor,
     );
     controls.update();
   }
@@ -585,9 +598,19 @@ function initTwin3D() {
   /* ---------------- Animation loop ---------------- */
   let lastFrame = 0;
   let idlePhase = 0;
+  let followScale = 1;
+  let twinInView = true;
   const tmpVec = new THREE.Vector3();
-  const floorCubePos = new THREE.Vector3(1.24, 0.23, 0.16);
+  const floorCubePos = new THREE.Vector3(1.5, 0.292, 0.18);
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  if ('IntersectionObserver' in window) {
+    // Pause rendering while the twin viewer is scrolled away (e.g. while the
+    // user is playing in the house section preview below) to keep things light.
+    const twinIO = new IntersectionObserver((entries) => {
+      twinInView = !!(entries[0] && entries[0].isIntersecting);
+    }, { rootMargin: '120px' });
+    twinIO.observe(stage);
+  }
 
   function loop(timeMs) {
     if (!root) return;
@@ -595,7 +618,7 @@ function initTwin3D() {
     const dt = Math.min(0.05, Math.max(0.001, (t - lastFrame) / 1000 || 0.016));
     if (lastFrame && t - lastFrame < 30) return; // ~30 fps
     lastFrame = t;
-    if (document.hidden || !stage.offsetParent) return;
+    if (document.hidden || !stage.offsetParent || !twinInView) return;
     window.__cozmoTwinFrames = (window.__cozmoTwinFrames || 0) + 1;
 
     const smooth = 1 - Math.pow(0.0025, dt);
@@ -651,8 +674,10 @@ function initTwin3D() {
     if (faceEntry) paintFace(faceEntry, faceKey);
 
     const headNorm = clamp01((current.headDeg + 25) / 69.5);
+    const movingNow = target.moving && !still;
     const speakBob = target.speaking && !still ? Math.sin(idlePhase * 5.2) * 0.012 : 0;
-    headGroup.rotation.x = -(headNorm - 0.5) * 0.38 + speakBob;
+    // While driving, the head counter-tilts a hair to keep the face steady.
+    headGroup.rotation.x = -(headNorm - 0.5) * 0.38 + speakBob - (movingNow ? 0.035 : 0);
     headGroup.rotation.y = target.speaking && !still ? Math.sin(idlePhase * 2.1) * 0.025 : 0;
     liftGroup.rotation.x = 0.28 - current.lift * 0.80;
 
@@ -660,17 +685,19 @@ function initTwin3D() {
     const sceneZ = current.posX * WORLD_SCALE;
     const rootBaseY = -0.05 + current.charger * 0.07;
     const pickupLift = target.pickedUp ? 0.30 + (still ? 0 : Math.sin(idlePhase * 3.1) * 0.025) : 0;
-    const moveBob = target.moving && !still ? Math.abs(Math.sin(idlePhase * 12)) * 0.012 : 0;
+    const moveBob = movingNow ? Math.abs(Math.sin(idlePhase * 12)) * 0.017 : 0;
     const cliffWobble = target.cliff && !still ? Math.sin(idlePhase * 15) * 0.035 : 0;
     const speakTilt = target.speaking && !still ? Math.sin(idlePhase * 2.4) * 0.018 : 0;
     const speedNorm = Math.min(1, Math.abs(animSpeed) / 200);
     const animRock = animSpeed && !still ? Math.sin(idlePhase * 22) * 0.012 * speedNorm : 0;
     const animPitch = animSpeed && !still ? Math.cos(idlePhase * 18) * 0.016 * speedNorm : 0;
+    const driveLean = movingNow ? 0.05 : 0;
+    const driveSway = movingNow ? Math.sin(idlePhase * 12 + 0.4) * 0.02 : 0;
     root.position.set(sceneX, rootBaseY + pickupLift + moveBob, sceneZ);
     root.rotation.y = THREE.MathUtils.degToRad(-current.angleDeg);
     root.rotation.z =
-      (target.pickedUp ? (still ? 0.06 : Math.sin(idlePhase * 2.3) * 0.08) : 0) + cliffWobble + animRock;
-    root.rotation.x = speakTilt + animPitch;
+      (target.pickedUp ? (still ? 0.06 : Math.sin(idlePhase * 2.3) * 0.08) : 0) + cliffWobble + animRock + driveSway;
+    root.rotation.x = speakTilt + animPitch + driveLean;
 
     // Keep the camera following the robot horizontally while preserving the
     // user's orbit offset; the arena grid slides underneath (visible motion).
@@ -682,12 +709,27 @@ function initTwin3D() {
     controls.target.z = wantedZ;
     camera.position.x += dx;
     camera.position.z += dz;
+    // Glide into a closer follow framing while Cozmo is off the dock / moving
+    // (keeps whatever orbit direction and zoom the user chose), then pull back
+    // out to the full big-house view when he is home again.
+    const closeUp = !target.onCharger || target.moving || target.pickedUp;
+    const wantedFollow = closeUp ? FOLLOW_ZOOM : 1;
+    const prevFollow = followScale;
+    followScale = still ? wantedFollow : lerp(followScale, wantedFollow, 1 - Math.pow(0.045, Math.max(0.001, dt)));
+    if (Math.abs(followScale - prevFollow) > 1e-6) {
+      camera.position.sub(controls.target).multiplyScalar(followScale / prevFollow).add(controls.target);
+    }
+    window.__cozmoTwinView = {
+      followScale: Math.round(followScale * 1000) / 1000,
+      closeUp,
+      cozmoScale: COZMO_SCALE,
+    };
     rimRing.position.set(sceneX, 0.012, sceneZ);
 
     // Charger hides when Cozmo leaves the dock (it stays at world origin).
     chargerGroup.visible = current.charger > 0.02;
     const cs = Math.max(0.001, current.charger);
-    chargerGroup.scale.set(1, cs, 1);
+    chargerGroup.scale.set(COZMO_SCALE, Math.max(0.001, cs * COZMO_SCALE), COZMO_SCALE);
     if (chargerLedMat) {
       chargerLedMat.emissiveIntensity = target.charging
         ? 1.8 + (still ? 0 : Math.sin(idlePhase * 4) * 0.7)
@@ -722,7 +764,7 @@ function initTwin3D() {
 
     // Cube: on the floor next to the dock, or carried on the lift fork.
     current.cube = lerp(current.cube, target.cube ? 1 : 0, smooth);
-    cubeGroup.scale.setScalar(Math.max(0.001, current.cube));
+    cubeGroup.scale.setScalar(Math.max(0.001, current.cube) * COZMO_SCALE);
     if (target.cube && cubeSlot) {
       if (target.carrying) {
         cubeSlot.getWorldPosition(tmpVec);
@@ -935,10 +977,12 @@ function housePut(obj, x, y, z, rx = 0, ry = 0, rz = 0) {
   return obj;
 }
 
-function createCozmoHouse(scene) {
+function createCozmoHouse(scene, opts = {}) {
   const root = new THREE.Group();
   root.name = 'CozmoHouse';
   scene.add(root);
+  const infoKey = opts.infoKey || '__cozmoTwinHouse';
+  const burstKey = opts.burstKey || '__cozmoTwinHouseBursts';
 
   const clickables = [];
   const groups = {};
@@ -1880,14 +1924,14 @@ function createCozmoHouse(scene) {
       if (state.level > prevLevel) {
         const a = anchors[state.level] || [0, 1.5, -2.0];
         spawnSparkles(a[0], a[1], a[2], 1.35);
-        window.__cozmoTwinHouseBursts = (window.__cozmoTwinHouseBursts || 0) + 1;
+        window[burstKey] = (window[burstKey] || 0) + 1;
       }
       if (state.counters.water > prevCounters.water) triggerWater();
       if (state.counters.books > prevCounters.books) pulses.books = 1.0;
       if (state.counters.cushion > prevCounters.cushion) pulses.cushion = 0.95;
       if (state.counters.cubes > prevCounters.cubes) triggerCubes();
     }
-    window.__cozmoTwinHouse = {
+    const info = {
       level: state.level,
       flags: { ...state.flags },
       counters: { ...state.counters },
@@ -1899,6 +1943,7 @@ function createCozmoHouse(scene) {
       cubeSize: CUBE_SIZE,
       room: { width: FLOOR_W, depth: FLOOR_D, wallWidth: WALL_W, wallHeight: WALL_H, gable: 1.26 },
     };
+    window[infoKey] = info;
   }
 
   function update(timeMs, dt, still) {
@@ -2055,6 +2100,248 @@ function createCozmoHouse(scene) {
   };
 }
 
+/* ---------------- 3D preview inside the "Cozmo's house" section ---------------- */
+// Dedicated, reusable viewer for the house section: renders only the house and
+// everything Cozmo has acquired (no robot), with orbit controls, raycast clicks
+// on his things, build sparkles, animations and a fullscreen toggle. It is
+// created lazily the first time a house state arrives in the twin, and pauses
+// rendering when scrolled out of view or hidden.
+function initHousePreview3D() {
+  const card = document.getElementById('card-house');
+  const panel = document.getElementById('house-preview');
+  const stageEl = document.getElementById('house-preview-stage');
+  const canvasEl = document.getElementById('house-preview-3d');
+  if (!card || !panel || !stageEl || !canvasEl) return;
+
+  const HOME_TARGET = new THREE.Vector3(0, 1.36, -0.30);
+  const HOME_OFFSET = new THREE.Vector3(5.6, 3.9, 12.15);
+  let renderer = null;
+  let scene = null;
+  let camera = null;
+  let controls = null;
+  let h3d = null;
+  let pending = null;
+  let ready = false;
+  let expanded = false;
+  let inView = true;
+  let lastT = 0;
+  let hoverT = 0;
+  let down = null;
+  let raycaster = null;
+  const ndc = new THREE.Vector2();
+
+  function resizePreview() {
+    if (!renderer || !camera || !stageEl) return;
+    const rect = stageEl.getBoundingClientRect();
+    const w = Math.max(160, Math.round(rect.width || 420));
+    const h = Math.max(120, Math.round(rect.height || 280));
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+
+  function resetPreviewView() {
+    if (!camera || !controls) return;
+    // In portrait/narrow viewports (e.g. fullscreen on a tall screen) pull the
+    // camera back so the whole house still fits horizontally.
+    const rect = stageEl.getBoundingClientRect();
+    const aspect = rect.width / Math.max(1, rect.height);
+    const fit = Math.min(1.9, Math.max(1, 1.2 / Math.max(0.55, aspect)));
+    controls.target.copy(HOME_TARGET);
+    camera.position.copy(HOME_TARGET).addScaledVector(HOME_OFFSET, fit);
+    controls.update();
+  }
+
+  function previewPick(clientX, clientY) {
+    if (!raycaster || !camera || !h3d) return null;
+    const rect = canvasEl.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(ndc, camera);
+    const hits = raycaster.intersectObjects(h3d.clickables, false);
+    return hits.find((h) => {
+      const o = h.object;
+      const action = o && o.userData ? o.userData.houseAction : undefined;
+      const minLevel = o && o.userData ? o.userData.houseMinLevel : undefined;
+      return !!action && (minLevel === undefined || h3d.getLevel() >= minLevel);
+    }) || null;
+  }
+
+  function previewHousePoint(action) {
+    if (!h3d || !camera) return null;
+    const el = h3d.clickables.find((m) => m.userData.houseAction === action
+      && (m.userData.houseMinLevel || 0) <= h3d.getLevel());
+    if (!el) return null;
+    const v = new THREE.Vector3();
+    el.getWorldPosition(v);
+    v.project(camera);
+    const rect = canvasEl.getBoundingClientRect();
+    return {
+      x: rect.left + (v.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-v.y * 0.5 + 0.5) * rect.height,
+    };
+  }
+
+  function setPreviewExpanded(next) {
+    expanded = !!next;
+    panel.classList.toggle('expanded', expanded);
+    document.body.classList.toggle('house-preview-lock', expanded);
+    const btn = document.getElementById('btn-house-3d-expand');
+    if (btn) btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    if (expanded) ensurePreview();
+    window.dispatchEvent(new CustomEvent('cozmo-house-expand', { detail: { expanded } }));
+    requestAnimationFrame(() => {
+      resizePreview();
+      resetPreviewView();
+    });
+  }
+
+  function ensurePreview() {
+    if (renderer) return true;
+    if (!card || !panel || !stageEl || !canvasEl) return false;
+    if (!expanded && card.offsetParent === null) return false;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        canvas: canvasEl,
+        antialias: true,
+        alpha: true,
+        powerPreference: 'high-performance',
+      });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      // The house preview relies on its hemisphere + point/directional lights;
+      // skipping the shadow pass keeps it light next to the main twin viewer.
+      renderer.shadowMap.enabled = false;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
+
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(32, 1, 0.1, 90);
+      camera.position.copy(HOME_TARGET).add(HOME_OFFSET);
+
+      controls = new OrbitControls(camera, canvasEl);
+      controls.target.copy(HOME_TARGET);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+      controls.enablePan = false;
+      controls.minDistance = 4.0;
+      controls.maxDistance = 20.0;
+      controls.minPolarAngle = 0.32;
+      controls.maxPolarAngle = Math.PI * 0.52;
+      controls.update();
+
+      // Studio rig tuned for the house-only diorama.
+      scene.add(new THREE.HemisphereLight(0xdbeafe, 0x0b1220, 1.12));
+      const key = new THREE.DirectionalLight(0xffffff, 2.55);
+      key.position.set(5.2, 8.2, 6.2);
+      scene.add(key);
+      const fill = new THREE.DirectionalLight(0x6ab6ff, 0.95);
+      fill.position.set(-5.2, 3.4, -2.4);
+      scene.add(fill);
+      const rim = new THREE.DirectionalLight(0xffe2b8, 0.85);
+      rim.position.set(-2.2, 4.2, 5.2);
+      scene.add(rim);
+      setupEnvironment(renderer, scene);
+
+      h3d = createCozmoHouse(scene, {
+        infoKey: '__cozmoHousePreviewInfo',
+        burstKey: '__cozmoHousePreviewBursts',
+      });
+      raycaster = new THREE.Raycaster();
+
+      new ResizeObserver(resizePreview).observe(stageEl);
+      window.addEventListener('resize', resizePreview);
+      if ('IntersectionObserver' in window) {
+        const io = new IntersectionObserver((entries) => {
+          inView = !!(entries[0] && entries[0].isIntersecting);
+        }, { rootMargin: '140px' });
+        io.observe(stageEl);
+      }
+
+      canvasEl.addEventListener('dblclick', resetPreviewView);
+      canvasEl.addEventListener('pointerdown', (e) => {
+        down = { x: e.clientX, y: e.clientY, t: performance.now() };
+      });
+      canvasEl.addEventListener('pointerup', (e) => {
+        if (!down) return;
+        const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+        const held = performance.now() - down.t;
+        down = null;
+        if (moved > 8 || held > 650) return;
+        const hit = previewPick(e.clientX, e.clientY);
+        if (!hit) return;
+        const action = hit.object.userData.houseAction;
+        window.__cozmoHousePreviewLastClick = action;
+        if (typeof window.__cozmoHouseInteract === 'function') window.__cozmoHouseInteract(action);
+        else window.dispatchEvent(new CustomEvent('cozmo-house-interact', { detail: action }));
+      });
+      canvasEl.addEventListener('pointermove', (e) => {
+        if (e.buttons) {
+          canvasEl.style.cursor = 'grabbing';
+          return;
+        }
+        const now = performance.now();
+        if (now - hoverT < 90) return;
+        hoverT = now;
+        canvasEl.style.cursor = previewPick(e.clientX, e.clientY) ? 'pointer' : 'grab';
+      });
+      document.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape' && expanded) setPreviewExpanded(false);
+      });
+
+      resizePreview();
+      renderer.setAnimationLoop((timeMs) => {
+        const t = timeMs || 0;
+        if (lastT && t - lastT < 40) return; // ~25 fps is plenty for this secondary view
+        const dt = Math.min(0.05, Math.max(0.001, (t - lastT) / 1000 || 0.016));
+        lastT = t;
+        if (document.hidden) return;
+        if (!expanded && (card.offsetParent === null || !inView)) return;
+        window.__cozmoHousePreviewFrames = (window.__cozmoHousePreviewFrames || 0) + 1;
+        const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        h3d.update(t, dt, still);
+        controls.update();
+        renderer.render(scene, camera);
+      });
+      ready = true;
+      panel.classList.remove('no-3d');
+      return true;
+    } catch (err) {
+      console.warn('[house3d] preview unavailable:', err);
+      panel.classList.add('no-3d');
+      renderer = null;
+      scene = null;
+      camera = null;
+      controls = null;
+      h3d = null;
+      ready = false;
+      return false;
+    }
+  }
+
+  window.CozmoHouse3D = {
+    get isReady() { return ready; },
+    setHouse(h) {
+      if (!h) return;
+      pending = h;
+      if (!ensurePreview()) return;
+      h3d.setState(pending);
+    },
+    housePoint: previewHousePoint,
+    resetView: resetPreviewView,
+    toggleExpand(force) {
+      setPreviewExpanded(typeof force === 'boolean' ? force : !expanded);
+    },
+    isExpanded: () => expanded,
+    getInfo: () => window.__cozmoHousePreviewInfo || null,
+  };
+
+  // If renderHouse() ran before this module finished evaluating, pick up the
+  // state it stored globally.
+  if (window.__cozmoHouse) window.CozmoHouse3D.setHouse(window.__cozmoHouse);
+}
+
 function setupEnvironment(renderer, scene) {
   try {
     const c = document.createElement('canvas');
@@ -2119,3 +2406,5 @@ if (stage && canvas) {
     stage.classList.remove('has-3d');
   }
 }
+
+initHousePreview3D();
