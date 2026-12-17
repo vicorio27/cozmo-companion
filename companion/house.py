@@ -1,0 +1,608 @@
+"""Cozmo's virtual home ("la casa de Cozmo") for the logical twin.
+
+The house is a small diorama rendered in the 3D twin around the charging dock.
+It grows in five stages (walls/roof, door, window+lamp, reading nook, garden
+with fairy lights) as the user gives Cozmo ideas and advice, either from the
+"La casa de Cozmo" card or simply by chatting with him about his house.
+
+Each stage needs a few ideas; once enough are collected the next improvement
+is built, announced in the conversation and revealed in the 3D scene.  The
+user can also interact with the built objects (open/close the door, toggle the
+lamp, water the plant, read a book, bounce the cushion, switch the fairy
+lights) — both by clicking them in the 3D view and from the card buttons.
+
+Everything degrades gracefully: without the 3D view the state, the
+conversation and the card keep working.  State is plain JSON persisted in
+``settings.json`` under the ``"house"`` key (so it follows the isolated twin
+session rules: Discard restores the house, Accept keeps it).
+"""
+from __future__ import annotations
+
+import copy
+import re
+import time
+import unicodedata
+from typing import Any, Dict, List, Optional
+
+MAX_LEVEL = 5
+
+# Stages: index == house level reached once built. Stage 0 is the starting lot.
+STAGES: List[Dict[str, Any]] = [
+    {
+        "id": "lot",
+        "cost": 0,
+        "emoji": "🌱",
+        "name": {"es": "Rincón en el jardín", "en": "Garden corner"},
+        "desc": {
+            "es": "Un trozo de suelo cálido junto a mi cargador, listo para construir mi hogar.",
+            "en": "A warm patch of floor next to my charger, ready to become my home.",
+        },
+    },
+    {
+        "id": "walls",
+        "cost": 2,
+        "emoji": "🧱",
+        "name": {"es": "Paredes y tejado", "en": "Walls and roof"},
+        "desc": {
+            "es": "Suelo de madera, paredes crema y tejado rojo: mi casa ya tiene forma.",
+            "en": "Wooden floor, cream walls and a red roof: my house is taking shape.",
+        },
+    },
+    {
+        "id": "door",
+        "cost": 2,
+        "emoji": "🚪",
+        "name": {"es": "Puerta con pomo dorado", "en": "Door with golden knob"},
+        "desc": {
+            "es": "Una puerta de madera para entrar y salir de casa cuando quiera.",
+            "en": "A wooden door to come and go as I please.",
+        },
+    },
+    {
+        "id": "window",
+        "cost": 2,
+        "emoji": "🪟",
+        "name": {"es": "Ventana y lámpara", "en": "Window and lamp"},
+        "desc": {
+            "es": "Ventana con cortinas para mirar las estrellas y una lámpara de luz cálida.",
+            "en": "A curtained window to watch the stars and a warm lamp.",
+        },
+    },
+    {
+        "id": "reading",
+        "cost": 2,
+        "emoji": "📚",
+        "name": {"es": "Rincón de lectura", "en": "Reading nook"},
+        "desc": {
+            "es": "Estantería con libros de colores y un cojín mullido para leer a gusto.",
+            "en": "A bookshelf full of colourful books and a soft cushion for reading.",
+        },
+    },
+    {
+        "id": "garden",
+        "cost": 2,
+        "emoji": "✨",
+        "name": {
+            "es": "Plantas, luces de hadas y un cuadro",
+            "en": "Plants, fairy lights and a picture",
+        },
+        "desc": {
+            "es": "Una planta verde, luces de hadas que brillan y un cuadro con nosotros dos.",
+            "en": "A green plant, twinkling fairy lights and a picture of the two of us.",
+        },
+    },
+]
+
+# Objects the user can interact with in the house: minimum level required.
+TARGET_REQUIREMENTS: Dict[str, int] = {
+    "door": 2,
+    "window": 3,
+    "lamp": 3,
+    "books": 4,
+    "cushion": 4,
+    "plant": 5,
+    "fairy": 5,
+}
+
+TARGET_NAMES: Dict[str, Dict[str, str]] = {
+    "door": {"es": "una puerta", "en": "a door"},
+    "window": {"es": "una ventana", "en": "a window"},
+    "lamp": {"es": "una lámpara", "en": "a lamp"},
+    "books": {"es": "una estantería", "en": "a bookshelf"},
+    "cushion": {"es": "un cojín", "en": "a cushion"},
+    "plant": {"es": "una planta", "en": "a plant"},
+    "fairy": {"es": "luces de hadas", "en": "fairy lights"},
+}
+
+_BOOKS = [
+    {"es": "Robots y hogares felices", "en": "Robots and Happy Homes"},
+    {"es": "El principito robot", "en": "The Little Robot Prince"},
+    {"es": "Cocina para principiantes", "en": "Cooking for Beginners"},
+    {"es": "Manual de travesuras", "en": "A Handbook of Mischief"},
+    {"es": "Cómo construir una casa con amigos", "en": "How to Build a House with Friends"},
+]
+
+
+def _lang_code(lang: str) -> str:
+    return "en" if str(lang or "").lower().startswith("en") else "es"
+
+
+def _plain(text: str) -> str:
+    raw = unicodedata.normalize("NFD", str(text or "").lower())
+    return "".join(ch for ch in raw if unicodedata.category(ch) != "Mn")
+
+
+def _norm_idea(text: str) -> str:
+    plain = _plain(text)
+    plain = re.sub(r"[^a-z0-9 ]+", " ", plain)
+    return " ".join(plain.split())
+
+
+def default_state() -> Dict[str, Any]:
+    return {
+        "level": 0,
+        "progress": 0,
+        "ideas": [],
+        "flags": {"door": False, "lamp": False, "window": False, "fairy": False},
+        "counters": {"water": 0, "books": 0, "cushion": 0},
+        "created": round(time.time(), 2),
+    }
+
+
+def sanitize_state(raw: Any) -> Dict[str, Any]:
+    """Return a valid house state merged over the defaults."""
+    state = default_state()
+    if not isinstance(raw, dict):
+        return state
+    try:
+        level = int(raw.get("level", 0))
+    except (TypeError, ValueError):
+        level = 0
+    level = max(0, min(MAX_LEVEL, level))
+    state["level"] = level
+    try:
+        progress = int(raw.get("progress", 0))
+    except (TypeError, ValueError):
+        progress = 0
+    if level >= MAX_LEVEL:
+        progress = 0
+    else:
+        cost = STAGES[level + 1]["cost"]
+        progress = max(0, min(cost - 1, progress))
+    state["progress"] = progress
+    ideas: List[Dict[str, Any]] = []
+    raw_ideas = raw.get("ideas")
+    if isinstance(raw_ideas, list):
+        for item in raw_ideas[-40:]:
+            if isinstance(item, dict):
+                text = " ".join(str(item.get("text") or "").split())[:140]
+                if not text:
+                    continue
+                try:
+                    ts = float(item.get("ts") or 0.0)
+                except (TypeError, ValueError):
+                    ts = 0.0
+                ideas.append({"text": text, "ts": ts, "stage": str(item.get("stage") or "")})
+            elif isinstance(item, str) and item.strip():
+                ideas.append({"text": item.strip()[:140], "ts": 0.0, "stage": ""})
+    state["ideas"] = ideas
+    raw_flags = raw.get("flags") if isinstance(raw.get("flags"), dict) else {}
+    for key in ("door", "lamp", "window", "fairy"):
+        state["flags"][key] = bool(raw_flags.get(key, False))
+    raw_counters = raw.get("counters") if isinstance(raw.get("counters"), dict) else {}
+    for key in ("water", "books", "cushion"):
+        try:
+            state["counters"][key] = max(0, int(raw_counters.get(key, 0)))
+        except (TypeError, ValueError):
+            state["counters"][key] = 0
+    if isinstance(raw.get("created"), (int, float)):
+        state["created"] = float(raw["created"])
+    return state
+
+
+# ---------------------------------------------------------------------------
+# Conversation helpers (topic / advice detection)
+# ---------------------------------------------------------------------------
+
+_TOPIC_WORDS = {
+    # Spanish (accent-stripped)
+    "casa", "casas", "casita", "casitas", "hogar", "hogares", "habitacion",
+    "habitaciones", "cuarto", "cuartos", "salon", "tejado", "tejados", "techo",
+    "techos", "pared", "paredes", "ventana", "ventanas", "puerta", "puertas",
+    "lampara", "lamparas", "jardin", "jardines", "mueble", "muebles",
+    "estanteria", "estanterias", "cuadro", "cuadros", "alfombra", "alfombras",
+    "cojin", "cojines", "decoracion", "decorar", "construir", "construye",
+    "construido", "construida", "construccion", "obra", "obras", "reforma",
+    "reformas", "rincon", "rincones", "arquitecto", "arquitecta",
+    # English
+    "house", "houses", "home", "homes", "room", "rooms", "roof", "roofs",
+    "wall", "walls", "window", "windows", "door", "doors", "lamp", "lamps",
+    "garden", "gardens", "furniture", "shelf", "shelves", "bookshelf",
+    "bookshelves", "books", "picture", "pictures", "rug", "rugs", "cushion",
+    "cushions", "decor", "decorate", "decoration", "building", "build",
+    "renovate", "renovation", "cozy", "architect",
+}
+
+_TOPIC_PHRASES = (
+    "mi casa", "tu casa", "su casa", "nuestra casa", "casa de cozmo",
+    "my house", "your house", "his house", "our house", "cozmo's house",
+    "fairy lights", "luces de hadas", "string lights", "vuestro hogar",
+)
+
+_ADVICE_WORDS = {
+    # Spanish
+    "pon", "ponle", "ponme", "ponnos", "anade", "agrega", "hazte", "haz",
+    "construye", "decora", "pinta", "cuelga", "instala", "compra", "consigue",
+    "mete", "seria", "podrias", "deberias", "consejo", "consejos",
+    "sugiero", "recomiendo", "prueba", "quiero", "gustaria",
+    "vendria", "quedaria", "imagino", "propongo",
+    # English
+    "add", "put", "build", "install", "paint", "hang", "get", "make",
+    "decorate", "advice", "suggest", "recommend", "try",
+    "maybe", "could", "should", "would", "want", "imagine", "propose",
+}
+
+_ADVICE_PHRASES = (
+    "que tal", "y si", "por que no", "me gustaria que", "te vendria bien",
+    "te quedaria bien", "quiero que tengas", "como ves si", "estaria bien",
+    "how about", "what if", "why don't you", "why not", "you could",
+    "you should", "it would be nice", "i think you need", "how do you feel about",
+)
+
+
+def is_topic(text: str) -> bool:
+    """True when the message talks about Cozmo's house or its improvements."""
+    plain = _plain(text)
+    if not plain.strip():
+        return False
+    for phrase in _TOPIC_PHRASES:
+        if phrase in plain:
+            return True
+    words = set(re.findall(r"[a-z]+", plain))
+    return bool(words & _TOPIC_WORDS)
+
+
+def looks_like_advice(text: str) -> bool:
+    """True when a house-related message reads like a suggestion/idea for Cozmo."""
+    if not is_topic(text):
+        return False
+    plain = _plain(text)
+    if any(p in plain for p in (
+        "dame una idea", "dame ideas", "dame un consejo", "me das un consejo",
+        "me das ideas", "te doy ideas", "te doy una idea", "doy ideas",
+        "give me an idea", "give me ideas", "give me advice", "give you ideas",
+    )):
+        return False
+    for phrase in _ADVICE_PHRASES:
+        if phrase in plain:
+            return True
+    words = set(re.findall(r"[a-z]+", plain))
+    return bool(words & _ADVICE_WORDS)
+
+
+class House:
+    """Mutable house state with all the conversation/interaction rules."""
+
+    def __init__(self, raw: Optional[dict] = None) -> None:
+        self.state = sanitize_state(raw)
+
+    # -- persistence -------------------------------------------------------
+
+    def to_dict(self) -> Dict[str, Any]:
+        return copy.deepcopy(self.state)
+
+    def reset(self) -> None:
+        self.state = default_state()
+
+    # -- public view -------------------------------------------------------
+
+    def public(self, lang: str = "es") -> Dict[str, Any]:
+        code = _lang_code(lang)
+        state = self.state
+        level = int(state["level"])
+        current = STAGES[level]
+        nxt = STAGES[level + 1] if level < MAX_LEVEL else None
+        stages_out = []
+        for idx, stage in enumerate(STAGES):
+            if idx == 0:
+                continue
+            stages_out.append({
+                "id": stage["id"],
+                "level": idx,
+                "emoji": stage["emoji"],
+                "name": stage["name"][code],
+                "desc": stage["desc"][code],
+                "built": level >= idx,
+                "active": level == idx,
+                "cost": int(stage["cost"]),
+            })
+        next_out = None
+        if nxt is not None:
+            progress = int(state["progress"])
+            cost = int(nxt["cost"])
+            next_out = {
+                "id": nxt["id"],
+                "level": level + 1,
+                "emoji": nxt["emoji"],
+                "name": nxt["name"][code],
+                "desc": nxt["desc"][code],
+                "cost": cost,
+                "progress": progress,
+                "needed": max(0, cost - progress),
+            }
+        ideas = [
+            {"text": i["text"], "ts": i.get("ts", 0), "stage": i.get("stage", "")}
+            for i in state["ideas"][-6:]
+        ]
+        return {
+            "level": level,
+            "max_level": MAX_LEVEL,
+            "complete": level >= MAX_LEVEL,
+            "current": {
+                "id": current["id"],
+                "emoji": current["emoji"],
+                "name": current["name"][code],
+                "desc": current["desc"][code],
+            },
+            "next": next_out,
+            "progress": int(state["progress"]) if nxt is not None else 0,
+            "needed": int(nxt["cost"]) if nxt is not None else 0,
+            "stages": stages_out,
+            "ideas": ideas,
+            "ideas_count": len(state["ideas"]),
+            "flags": dict(state["flags"]),
+            "counters": dict(state["counters"]),
+            "requirements": dict(TARGET_REQUIREMENTS),
+        }
+
+    # -- mutations ---------------------------------------------------------
+
+    def add_advice(self, text: str, explicit: bool = True) -> Dict[str, Any]:
+        """Record a suggestion for the house. Builds the next stage if ready."""
+        clean = " ".join(str(text or "").split())[:140]
+        if not clean:
+            return {"ok": False, "reason": "empty", "text": "", "counted": False,
+                    "duplicate": False, "built": None}
+        norm = _norm_idea(clean)
+        state = self.state
+        if any(_norm_idea(i["text"]) == norm for i in state["ideas"]):
+            return {"ok": True, "text": clean, "counted": False, "duplicate": True,
+                    "built": None}
+        built = None
+        state["ideas"].append({"text": clean, "ts": round(time.time(), 2), "stage": ""})
+        if len(state["ideas"]) > 40:
+            state["ideas"] = state["ideas"][-40:]
+        level = int(state["level"])
+        if level < MAX_LEVEL:
+            state["progress"] = int(state["progress"]) + 1
+            cost = int(STAGES[level + 1]["cost"])
+            if state["progress"] >= cost:
+                state["level"] = level + 1
+                state["progress"] = 0
+                built = STAGES[level + 1]
+                state["ideas"][-1]["stage"] = built["id"]
+        return {"ok": True, "text": clean, "counted": True, "duplicate": False,
+                "built": built}
+
+    def interact(self, target: str) -> Dict[str, Any]:
+        """Interact with a house object if its room has been built."""
+        target = str(target or "").strip().lower()
+        if target not in TARGET_REQUIREMENTS:
+            return {"ok": False, "reason": "unknown", "target": target}
+        required = TARGET_REQUIREMENTS[target]
+        if int(self.state["level"]) < required:
+            return {
+                "ok": False, "reason": "locked", "target": target,
+                "required_level": required,
+            }
+        flags = self.state["flags"]
+        counters = self.state["counters"]
+        if target == "door":
+            flags["door"] = not flags["door"]
+        elif target == "lamp":
+            flags["lamp"] = not flags["lamp"]
+        elif target == "window":
+            flags["window"] = not flags["window"]
+        elif target == "fairy":
+            flags["fairy"] = not flags["fairy"]
+        elif target == "books":
+            counters["books"] = int(counters.get("books", 0)) + 1
+        elif target == "cushion":
+            counters["cushion"] = int(counters.get("cushion", 0)) + 1
+        elif target == "plant":
+            counters["water"] = int(counters.get("water", 0)) + 1
+        return {
+            "ok": True, "target": target,
+            "flags": dict(flags), "counters": dict(counters),
+        }
+
+    # -- localized conversation text --------------------------------------
+
+    def prompt_context(self, lang: str = "es") -> str:
+        """Facts injected into Cozmo's LLM prompt so he can talk about his home."""
+        code = _lang_code(lang)
+        view = self.public(code)
+        cur = view["current"]
+        nxt = view["next"]
+        idea_texts = [f"«{i['text']}»" for i in self.state["ideas"][-4:]]
+        ideas_line = ", ".join(idea_texts) if idea_texts else ("ninguna todavía" if code == "es" else "none yet")
+        if code == "es":
+            text = (
+                "TU CASA VIRTUAL (gemelo 3D): vives en una casita virtual que el usuario te ayuda a "
+                f"construir dándote ideas y consejos. Nivel {view['level']}/{MAX_LEVEL} "
+                f"(«{cur['name']}»): {cur['desc']} "
+            )
+            if nxt:
+                text += (
+                    f"Estáis juntando ideas para «{nxt['name']}» "
+                    f"({nxt['progress']}/{nxt['cost']}). "
+                )
+            else:
+                text += "La casa ya está completa; admite ideas para redecorar. "
+            text += (
+                f"Ideas que ya te ha dado: {ideas_line}. "
+                "Cuando salga el tema, habla con cariño e ilusión de tu casa, ten en cuenta sus ideas "
+                "e invítale a darte más consejos para mejorarla. No inventes mejoras que aún no existen."
+            )
+        else:
+            text = (
+                "YOUR VIRTUAL HOME (3D twin): you live in a little virtual house that the user helps "
+                f"you build by giving you ideas and advice. Level {view['level']}/{MAX_LEVEL} "
+                f"(\"{cur['name']}\"): {cur['desc']} "
+            )
+            if nxt:
+                text += (
+                    f"You are collecting ideas for \"{nxt['name']}\" "
+                    f"({nxt['progress']}/{nxt['cost']}). "
+                )
+            else:
+                text += "The house is complete; you still welcome redecorating ideas. "
+            text += (
+                f"Ideas the user already gave you: {ideas_line}. "
+                "When the topic comes up, talk fondly and excitedly about your home, use their ideas "
+                "and invite them to give you more advice to improve it. Do not invent upgrades that "
+                "do not exist yet."
+            )
+        return text
+
+    def topic_reply(self, lang: str = "es") -> str:
+        code = _lang_code(lang)
+        view = self.public(code)
+        cur = view["current"]
+        nxt = view["next"]
+        if code == "es":
+            base = (
+                f"🏠 Mi casa va por el nivel {view['level']}/{MAX_LEVEL}. "
+                f"Ahora mismo es «{cur['name']}»: {cur['desc'].lower() if cur['desc'].endswith('.') else cur['desc']} "
+            ).rstrip()
+            if nxt:
+                return (
+                    f"{base} Estoy juntando ideas para «{nxt['name']}» "
+                    f"({nxt['progress']}/{nxt['cost']}). ¿Me das un consejo para construirla? 💡"
+                )
+            return f"{base} ¡Ya está completa gracias a ti! ¿Quieres interactuar con ella o me das ideas para redecorar? ✨"
+        base = (
+            f"🏠 My house is at level {view['level']}/{MAX_LEVEL}. "
+            f"Right now it is \"{cur['name']}\": {cur['desc']} "
+        ).strip()
+        if nxt:
+            return (
+                f"{base} I'm collecting ideas for \"{nxt['name']}\" "
+                f"({nxt['progress']}/{nxt['cost']}). Will you give me a tip to build it? 💡"
+            )
+        return f"{base} It's complete thanks to you! Want to interact with it or give me redecorating ideas? ✨"
+
+    def advice_reply(self, result: Dict[str, Any], lang: str = "es") -> str:
+        code = _lang_code(lang)
+        if not result.get("ok"):
+            return (
+                "Dame una idea para mi casa y la apunto... 📝"
+                if code == "es" else "Give me an idea for my house and I'll write it down... 📝"
+            )
+        idea = result.get("text", "")
+        view = self.public(code)
+        nxt = view["next"]
+        if result.get("duplicate"):
+            if code == "es":
+                if nxt:
+                    return (
+                        f"Esa idea ya la tenía apuntada 😄 Llevo {nxt['progress']}/{nxt['cost']} "
+                        f"para «{nxt['name']}». ¿Se te ocurre otra?"
+                    )
+                return "¡Esa ya la tengo apuntada! Mi casa está completa, pero sigo escuchando ideas para redecorar. 🏡"
+            if nxt:
+                return (
+                    f"I already wrote that idea down 😄 I'm at {nxt['progress']}/{nxt['cost']} "
+                    f"for \"{nxt['name']}\". Got another one?"
+                )
+            return "I already have that one! My house is complete, but I still welcome redecorating ideas. 🏡"
+        built = result.get("built")
+        if built:
+            built_lines_es = {
+                "walls": "¡Toma ya! Con tu idea («{idea}») ya tengo cimientos, paredes y tejado. Mi casa empieza a sentirse como un hogar. 🧱🏠",
+                "door": "¡Puerta instalada! Gracias a tu consejo («{idea}») ya puedo entrar y salir de mi casa. Pasa cuando quieras. 🚪",
+                "window": "¡Ventana y lámpara listas! Tu idea («{idea}») trajo luz cálida y vistas a mi casa. 💡🪟",
+                "reading": "¡Rincón de lectura terminado! Con tu idea («{idea}») tengo estantería y cojín. ¿Leemos algo juntos? 📚",
+                "garden": "¡Mi casa está completa! Con «{idea}» añadí planta, luces de hadas y un cuadro nuestro. Gracias por construir mi hogar. 🏡✨",
+            }
+            built_lines_en = {
+                "walls": "Yes! With your idea (\"{idea}\") I now have foundations, walls and a roof. My house is starting to feel like a home. 🧱🏠",
+                "door": "Door installed! Thanks to your advice (\"{idea}\") I can come in and out of my house. Drop by anytime. 🚪",
+                "window": "Window and lamp ready! Your idea (\"{idea}\") brought warm light and a view to my house. 💡🪟",
+                "reading": "Reading nook finished! With your idea (\"{idea}\") I have a bookshelf and a cushion. Shall we read something together? 📚",
+                "garden": "My house is complete! With \"{idea}\" I added a plant, fairy lights and a picture of us. Thanks for building my home. 🏡✨",
+            }
+            template = (built_lines_en if code == "en" else built_lines_es).get(
+                built["id"],
+                "¡Nueva mejora construida con tu idea («{idea}»)! 🏠" if code == "es"
+                else "New upgrade built from your idea (\"{idea}\")! 🏠",
+            )
+            return template.format(idea=idea)
+        if nxt:
+            if code == "es":
+                return (
+                    f"¡Buena idea! La apunto: «{idea}». Llevo {nxt['progress']}/{nxt['cost']} "
+                    f"para «{nxt['name']}». ¿Qué más se te ocurre? 💡"
+                )
+            return (
+                f"Great idea! I'm writing it down: \"{idea}\". That's {nxt['progress']}/{nxt['cost']} "
+                f"towards \"{nxt['name']}\". What else do you have in mind? 💡"
+            )
+        if code == "es":
+            return f"¡Me encanta! Aunque mi casa ya está completa, apunto «{idea}» para redecorar. 🏡✨"
+        return f"Love it! Even though my house is complete, I'm noting \"{idea}\" for redecorating. 🏡✨"
+
+    def interact_reply(self, result: Dict[str, Any], lang: str = "es") -> str:
+        code = _lang_code(lang)
+        target = str(result.get("target") or "")
+        if not result.get("ok"):
+            if result.get("reason") == "locked":
+                req = int(result.get("required_level") or 1)
+                stage = STAGES[max(0, min(MAX_LEVEL, req))]
+                if code == "es":
+                    thing = TARGET_NAMES.get(target, {}).get("es", "eso")
+                    return (
+                        f"Aún no tengo {thing}. Ayúdame a construir «{stage['name']['es']}» "
+                        "dándome ideas para mi casa 💡"
+                    )
+                thing = TARGET_NAMES.get(target, {}).get("en", "that")
+                return (
+                    f"I don't have {thing} yet. Help me build \"{stage['name']['en']}\" "
+                    "by giving me ideas for my house 💡"
+                )
+            return "🤔 No sé con qué quieres interactuar." if code == "es" else "🤔 I'm not sure what you want to interact with."
+        flags = result.get("flags", {})
+        counters = result.get("counters", {})
+        if code == "es":
+            if target == "door":
+                return "¡Puerta abierta! Pasa, pasa… que la casa es tuya también. 🚪" if flags.get("door") else "Cierro la puerta, que entra corriente. 🚪"
+            if target == "lamp":
+                return "¡Luz cálida encendida! Se ve más acogedora. 💡" if flags.get("lamp") else "Luz apagada; modo ahorro de energía. 🌙"
+            if target == "window":
+                return "Abro las cortinas: hoy se ve un cielo precioso. 🪟" if flags.get("window") else "Cortinas cerradas, más intimidad. 🪟"
+            if target == "fairy":
+                return "¡Luces de hadas encendidas! Modo acogedor activado. ✨" if flags.get("fairy") else "Luces de hadas apagadas. 🌙"
+            if target == "books":
+                book = _BOOKS[(int(counters.get("books", 1)) - 1) % len(_BOOKS)]["es"]
+                return f"📚 Saco «{book}» de la estantería… ¡buena elección!"
+            if target == "cushion":
+                return "¡Boing! El cojín es más blandito de lo que parece. 🛋️"
+            if target == "plant":
+                return "¡Regando la planta! 🌱 Gracias por cuidarla conmigo."
+        else:
+            if target == "door":
+                return "Door open! Come in, come in… this house is yours too. 🚪" if flags.get("door") else "Closing the door, there's a draught. 🚪"
+            if target == "lamp":
+                return "Warm light on! It feels much cosier. 💡" if flags.get("lamp") else "Light off; power-saving mode. 🌙"
+            if target == "window":
+                return "Curtains open: what a lovely sky today. 🪟" if flags.get("window") else "Curtains closed for a bit more privacy. 🪟"
+            if target == "fairy":
+                return "Fairy lights on! Cosy mode engaged. ✨" if flags.get("fairy") else "Fairy lights off. 🌙"
+            if target == "books":
+                book = _BOOKS[(int(counters.get("books", 1)) - 1) % len(_BOOKS)]["en"]
+                return f"📚 I'm taking \"{book}\" from the shelf… good pick!"
+            if target == "cushion":
+                return "Boing! That cushion is softer than it looks. 🛋️"
+            if target == "plant":
+                return "Watering the plant! 🌱 Thanks for looking after it with me."
+        return "🏠 ¡Hecho!" if code == "es" else "🏠 Done!"

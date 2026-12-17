@@ -549,62 +549,62 @@ def build() -> None:
     cyl("Neck", 0.215, 0.18, (0.0, 1.075, -0.02), mats["dark"], parent=robot, axis="y", bevel=0.03)
 
     # ---------------- Head (local coords relative to Head pivot) ----------------
-    box("HeadShell", (1.62, 0.88, 1.00), (0.0, 0.40, 0.05), mats["white"], parent=head, bevel=0.30, segments=7)
+    box("HeadShell", (1.34, 0.88, 0.98), (0.0, 0.40, 0.05), mats["white"], parent=head, bevel=0.28, segments=7)
     # Curved black visor shield on the front (rounded rectangle prism).
     rounded_slab_z(
-        "Visor", 1.44, 0.68, 0.15, 0.16, (0.0, 0.42, 0.555),
+        "Visor", 1.16, 0.66, 0.15, 0.15, (0.0, 0.42, 0.555),
         mats["glass"], parent=head, bevel=0.018, seg=9,
     )
-    # Dynamic OLED plane is added by twin3d.js at local (0, 0.45, 0.636).
+    # Dynamic OLED plane is added by twin3d.js at local (0, 0.455, 0.636).
     # Lower visor "mouth": warm-grey sensor bar with two small lenses.
     rounded_slab_z(
-        "SensorBar", 0.44, 0.105, 0.035, 0.05, (0.0, 0.165, 0.630),
+        "SensorBar", 0.34, 0.10, 0.035, 0.048, (0.0, 0.165, 0.630),
         mats["panel"], parent=head, bevel=0.008, seg=6,
     )
-    for lx in (-0.118, 0.118):
-        cyl(f"SensorLens_{lx}", 0.025, 0.02, (lx, 0.165, 0.652), mats["dark"], parent=head, axis="z", bevel=0.004, vertices=20)
+    for lx in (-0.09, 0.09):
+        cyl(f"SensorLens_{lx}", 0.022, 0.02, (lx, 0.165, 0.652), mats["dark"], parent=head, axis="z", bevel=0.004, vertices=20)
     # Top crest with red flanks (mohawk ridge).
-    box("HeadCrest", (0.42, 0.085, 0.76), (0.0, 0.865, 0.01), mats["white"], parent=head, bevel=0.04, segments=4)
-    box("HeadCrestTop", (0.19, 0.038, 0.60), (0.0, 0.915, 0.0), mats["panel"], parent=head, bevel=0.016, segments=2)
+    box("HeadCrest", (0.36, 0.085, 0.74), (0.0, 0.865, 0.01), mats["white"], parent=head, bevel=0.038, segments=4)
+    box("HeadCrestTop", (0.16, 0.038, 0.58), (0.0, 0.915, 0.0), mats["panel"], parent=head, bevel=0.015, segments=2)
     for side in (-1, 1):
         tag = "L" if side < 0 else "R"
-        box(f"CrestTrim_{tag}", (0.05, 0.065, 0.72), (side * 0.235, 0.835, -0.01), mats["red"], parent=head, bevel=0.02, segments=2)
+        box(f"CrestTrim_{tag}", (0.045, 0.062, 0.70), (side * 0.20, 0.835, -0.01), mats["red"], parent=head, bevel=0.02, segments=2)
     # Rear red trim band + vents.
-    box("HeadRearBand", (0.90, 0.075, 0.05), (0.0, 0.70, -0.455), mats["red"], parent=head, bevel=0.022, segments=2)
+    box("HeadRearBand", (0.74, 0.07, 0.05), (0.0, 0.70, -0.445), mats["red"], parent=head, bevel=0.02, segments=2)
     for side in (-1, 1):
         tag = "L" if side < 0 else "R"
         for vk, vy in enumerate((0.09, 0.15, 0.21)):
             box(
-                f"HeadRearVent_{tag}_{vk}", (0.03, 0.026, 0.18),
-                (side * 0.80, vy, -0.27), mats["chassis"], parent=head, bevel=0.008, segments=2,
+                f"HeadRearVent_{tag}_{vk}", (0.03, 0.026, 0.17),
+                (side * 0.665, vy, -0.27), mats["chassis"], parent=head, bevel=0.008, segments=2,
             )
 
     # Red-ringed circular ear hubs on both sides of the head.
     for side in (-1, 1):
         tag = "L" if side < 0 else "R"
         rounded_slab_x(
-            f"EarShield_{tag}", 0.05, 0.68, 0.57, 0.21,
-            (side * 0.805, 0.385, 0.04), mats["red"], parent=head, bevel=0.012,
+            f"EarShield_{tag}", 0.05, 0.64, 0.52, 0.20,
+            (side * 0.675, 0.385, 0.04), mats["red"], parent=head, bevel=0.012,
         )
         cyl(
-            f"EarDisc_{tag}", 0.225, 0.07, (side * 0.845, 0.385, 0.04),
-            mats["white"], parent=head, axis="x", bevel=0.020, vertices=40,
+            f"EarDisc_{tag}", 0.205, 0.065, (side * 0.705, 0.385, 0.04),
+            mats["white"], parent=head, axis="x", bevel=0.018, vertices=40,
         )
         cyl(
-            f"EarInset_{tag}", 0.160, 0.026, (side * 0.878, 0.385, 0.04),
-            mats["panel"], parent=head, axis="x", bevel=0.010, vertices=36,
+            f"EarInset_{tag}", 0.145, 0.024, (side * 0.736, 0.385, 0.04),
+            mats["panel"], parent=head, axis="x", bevel=0.009, vertices=36,
         )
         cyl(
-            f"EarRing_{tag}", 0.102, 0.020, (side * 0.890, 0.385, 0.04),
+            f"EarRing_{tag}", 0.092, 0.018, (side * 0.747, 0.385, 0.04),
             mats["dark"], parent=head, axis="x", bevel=0.004, vertices=30,
         )
         cyl(
-            f"EarCap_{tag}", 0.088, 0.030, (side * 0.897, 0.385, 0.04),
-            mats["white"], parent=head, axis="x", bevel=0.012, vertices=30,
+            f"EarCap_{tag}", 0.079, 0.028, (side * 0.753, 0.385, 0.04),
+            mats["white"], parent=head, axis="x", bevel=0.011, vertices=30,
         )
         box(
-            f"EarNotch_{tag}", (0.022, 0.028, 0.048),
-            (side * 0.916, 0.48, 0.04), mats["dark"], parent=head, bevel=0.008, segments=2,
+            f"EarNotch_{tag}", (0.022, 0.026, 0.044),
+            (side * 0.771, 0.472, 0.04), mats["dark"], parent=head, bevel=0.008, segments=2,
         )
 
     # ---------------- Lift: parallel linkage arms + U-shaped fork ----------------

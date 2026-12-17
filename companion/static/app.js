@@ -138,6 +138,25 @@ const I18N = {
     sim_face_title: "Cara OLED en vivo", sim_face_hint: "Cozmo 3D del gemelo: la cara es el mismo dibujo OLED del Cozmo real y el cuerpo sigue cabeza, brazo, luces, cubo y emociones. Pulsa una expresión para probarla.",
     sim_3d_hint: "🖱️ Arrastra para girar · rueda o pellizco para zoom · doble clic para reiniciar",
     sim_face_gallery_aria: "Expresiones faciales de Cozmo", sim_face_alt: "Cara OLED de Cozmo", sim_avatar_alt: "Cozmo 3D, gemelo lógico",
+    house_title: "🏠 La casa de Cozmo",
+    house_hint: "Su casa virtual vive en el visor 3D: dale ideas para construirla hablando con él o con consejos, y luego interactúa con sus cosas.",
+    house_level: "Nivel", house_complete: "¡Casa completa!",
+    house_advice_ph: "Dale una idea para su casa…", house_advice_aria: "Idea para la casa de Cozmo",
+    house_advice_btn: "💡 Consejo",
+    house_talk_btn: "💬 Hablar de su casa", house_home_btn: "🏠 Llamarle a casa",
+    house_tip: "También cuenta en el chat: «pon una ventana…», «añade una lámpara…». Cada 2 ideas buenas construye la siguiente mejora.",
+    house_ideas_title: "Ideas que le has dado", house_ideas_none: "Aún no le has dado ideas. ¡Cuéntale cómo mejorar su casa!",
+    house_progress: "{p}/{n} ideas para «{name}»", house_maxed: "¡Mi casa está completa! Sigue dándome ideas para redecorar.",
+    house_built_badge: "Hecho", house_stage_next: "Siguiente", house_stage_pending: "Pendiente",
+    house_act_door: "Puerta", house_act_lamp: "Lámpara", house_act_window: "Ventana",
+    house_act_books: "Leer", house_act_cushion: "Cojín", house_act_plant: "Regar planta", house_act_fairy: "Luces de hadas",
+    house_locked_title: "Aún no construido: consigue «{name}»",
+    house_state_on: "ON", house_state_off: "OFF",
+    house_chip_1: "Pon una ventana para ver las estrellas", house_chip_2: "Añade una lámpara de luz cálida",
+    house_chip_3: "Una estantería con tus libros favoritos", house_chip_4: "Una planta y luces de hadas",
+    house_chip_5: "Un cuadro con nosotros dos",
+    house_ask_text: "¿Cómo va tu casa, Cozmo? Cuéntame y te doy ideas.",
+    house_empty_idea: "Escribe o elige una idea para su casa 💡",
     dev_tab: "Desarrollo",
     photos_refresh: "Recargar galería",
     photos_empty: "Sin fotos todavía. Pulsa 📸 y aparecerán aquí.",
@@ -273,6 +292,25 @@ const I18N = {
     sim_face_title: "Live OLED face", sim_face_hint: "3D twin Cozmo: the face is the same OLED drawing as the real Cozmo and the body follows head, lift, lights, cube and moods. Tap an expression to try it.",
     sim_3d_hint: "🖱️ Drag to orbit · wheel or pinch to zoom · double-click to reset",
     sim_face_gallery_aria: "Cozmo facial expressions", sim_face_alt: "Cozmo OLED face", sim_avatar_alt: "Cozmo 3D, logical twin",
+    house_title: "🏠 Cozmo's house",
+    house_hint: "His virtual home lives in the 3D viewer: give him ideas to build it by talking to him or with advice, then interact with its things.",
+    house_level: "Level", house_complete: "House complete!",
+    house_advice_ph: "Give him an idea for his house…", house_advice_aria: "Idea for Cozmo's house",
+    house_advice_btn: "💡 Advice",
+    house_talk_btn: "💬 Talk about his house", house_home_btn: "🏠 Call him home",
+    house_tip: "It also works in chat: \"put a window…\", \"add a lamp…\". Every 2 good ideas he builds the next upgrade.",
+    house_ideas_title: "Ideas you've given him", house_ideas_none: "No ideas yet. Tell him how to improve his house!",
+    house_progress: "{p}/{n} ideas for \"{name}\"", house_maxed: "My house is complete! Keep the redecorating ideas coming.",
+    house_built_badge: "Done", house_stage_next: "Next", house_stage_pending: "Pending",
+    house_act_door: "Door", house_act_lamp: "Lamp", house_act_window: "Window",
+    house_act_books: "Read", house_act_cushion: "Cushion", house_act_plant: "Water plant", house_act_fairy: "Fairy lights",
+    house_locked_title: "Not built yet: unlock \"{name}\"",
+    house_state_on: "ON", house_state_off: "OFF",
+    house_chip_1: "Put in a window to watch the stars", house_chip_2: "Add a warm lamp",
+    house_chip_3: "A bookshelf with your favourite books", house_chip_4: "A plant and fairy lights",
+    house_chip_5: "A picture of the two of us",
+    house_ask_text: "How's your house doing, Cozmo? Tell me and I'll give you ideas.",
+    house_empty_idea: "Type or pick an idea for his house 💡",
     dev_tab: "Developer",
     photos_refresh: "Reload gallery",
     photos_empty: "No photos yet. Press 📸 and they'll appear here.",
@@ -661,6 +699,7 @@ function handleMessage(msg) {
     case "sim_state": onSimState(msg); break;
     case "sim_anim": onSimAnim(msg); break;
     case "sim_anim_end": onSimAnimEnd(msg); break;
+    case "house": onHouse(msg); break;
     case "pong": break;
   }
 }
@@ -718,6 +757,194 @@ function onSimAnimEnd(msg) {
   if (el) el.textContent = "";
   const api = window.CozmoTwin3D;
   if (api && typeof api.stopAnimation === "function") api.stopAnimation(msg && msg.name);
+}
+
+/* ---------------- Cozmo's virtual house ---------------- */
+function tf(key, vars) {
+  let s = t(key);
+  for (const [k, v] of Object.entries(vars || {})) {
+    s = s.replace(new RegExp("\\{" + k + "\\}", "g"), String(v));
+  }
+  return s;
+}
+
+function onHouse(msg) {
+  if (!msg || !msg.house) return;
+  state.house = msg.house;
+  renderHouse(msg.house);
+}
+
+const HOUSE_TOGGLES = new Set(["door", "lamp", "window", "fairy"]);
+
+function renderHouse(h) {
+  if (!h) return;
+  state.house = h;
+  window.__cozmoHouse = h;
+  const card = $("card-house");
+  if (card && state.sim_mode) card.style.display = "";
+  const twin = window.CozmoTwin3D;
+  if (twin && typeof twin.setHouse === "function") twin.setHouse(h);
+  const badge = $("house-level-badge");
+  if (badge) badge.textContent = h.complete ? t("house_complete") : `${t("house_level")} ${h.level}/${h.max_level}`;
+  const cur = h.current || {};
+  const emoji = $("house-stage-emoji");
+  if (emoji) emoji.textContent = cur.emoji || "🏠";
+  const nameEl = $("house-stage-name");
+  if (nameEl) nameEl.textContent = cur.name || "";
+  const descEl = $("house-stage-desc");
+  if (descEl) descEl.textContent = cur.desc || "";
+  const fill = $("house-progress-fill");
+  const label = $("house-progress-label");
+  const bar = $("house-progressbar");
+  const nxt = h.next;
+  if (nxt) {
+    const pct = nxt.cost ? Math.round((nxt.progress / nxt.cost) * 100) : 0;
+    if (fill) fill.style.width = pct + "%";
+    if (bar) bar.setAttribute("aria-valuenow", String(pct));
+    if (label) label.textContent = tf("house_progress", { p: nxt.progress, n: nxt.cost, name: nxt.name });
+  } else {
+    if (fill) fill.style.width = "100%";
+    if (bar) bar.setAttribute("aria-valuenow", "100");
+    if (label) label.textContent = t("house_maxed");
+  }
+  const parts = $("house-parts");
+  if (parts) {
+    parts.innerHTML = "";
+    for (const st of h.stages || []) {
+      const row = document.createElement("div");
+      row.className = "house-part" + (st.built ? " built" : st.active ? " active" : "");
+      const check = document.createElement("span");
+      check.className = "house-part-check";
+      check.textContent = st.built ? "✅" : st.active ? "🔨" : "🔒";
+      check.setAttribute("aria-hidden", "true");
+      const em = document.createElement("span");
+      em.textContent = st.emoji || "";
+      em.setAttribute("aria-hidden", "true");
+      const nm = document.createElement("span");
+      nm.className = "house-part-name";
+      nm.textContent = st.name;
+      const tag = document.createElement("span");
+      tag.className = "house-part-tag";
+      tag.textContent = st.built ? t("house_built_badge") : st.active ? t("house_stage_next") : t("house_stage_pending");
+      row.appendChild(check);
+      row.appendChild(em);
+      row.appendChild(nm);
+      row.appendChild(tag);
+      parts.appendChild(row);
+    }
+  }
+  const chips = $("house-idea-chips");
+  if (chips) {
+    chips.innerHTML = "";
+    for (let i = 1; i <= 5; i++) {
+      const txt = t("house_chip_" + i);
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "house-chip";
+      b.dataset.houseChip = txt;
+      b.textContent = txt;
+      chips.appendChild(b);
+    }
+  }
+  const ideasBox = $("house-ideas");
+  if (ideasBox) {
+    ideasBox.innerHTML = "";
+    const title = document.createElement("div");
+    title.className = "house-ideas-title";
+    title.textContent = `${t("house_ideas_title")} (${h.ideas_count || 0})`;
+    ideasBox.appendChild(title);
+    const ideas = (h.ideas || []).slice().reverse();
+    if (!ideas.length) {
+      const empty = document.createElement("div");
+      empty.className = "hint";
+      empty.textContent = t("house_ideas_none");
+      ideasBox.appendChild(empty);
+    } else {
+      for (const idea of ideas.slice(0, 3)) {
+        const item = document.createElement("div");
+        item.className = "house-idea";
+        item.textContent = "«" + idea.text + "»";
+        if (idea.stage) {
+          const st = (h.stages || []).find((x) => x.id === idea.stage);
+          if (st) {
+            const tag = document.createElement("span");
+            tag.className = "house-idea-tag";
+            tag.textContent = "🏗️ " + st.name;
+            item.appendChild(tag);
+          }
+        }
+        ideasBox.appendChild(item);
+      }
+    }
+  }
+  const reqs = h.requirements || {};
+  const flags = h.flags || {};
+  const counters = h.counters || {};
+  document.querySelectorAll("#house-actions [data-house-target]").forEach((btn) => {
+    const target = btn.dataset.houseTarget;
+    const need = Number(reqs[target] || 0);
+    const built = Number(h.level || 0) >= need;
+    btn.disabled = !built;
+    const stage = (h.stages || []).find((s) => s.level === need);
+    btn.title = built ? "" : tf("house_locked_title", { name: stage ? stage.name : "" });
+    const stEl = $("house-state-" + target);
+    if (HOUSE_TOGGLES.has(target)) {
+      const on = !!flags[target];
+      btn.classList.toggle("active", on && built);
+      btn.setAttribute("aria-pressed", built ? (on ? "true" : "false") : "false");
+      if (stEl) stEl.textContent = built ? (on ? t("house_state_on") : t("house_state_off")) : "";
+    } else {
+      btn.classList.remove("active");
+      const n = target === "books" ? counters.books : target === "cushion" ? counters.cushion : counters.water;
+      if (stEl) stEl.textContent = built && n ? "×" + n : "";
+    }
+  });
+  window.__cozmoHouseRendered = true;
+}
+
+function initHouse() {
+  const input = $("house-advice-input");
+  const btn = $("btn-house-advice");
+  const submit = () => {
+    const text = (input && input.value ? input.value : "").trim();
+    if (!text) {
+      if (input) input.focus();
+      return;
+    }
+    input.value = "";
+    send({ action: "house", cmd: "advice", text });
+  };
+  if (btn) btn.addEventListener("click", submit);
+  if (input) input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); submit(); }
+  });
+  document.querySelectorAll("#house-actions [data-house-target]").forEach((b) => {
+    b.addEventListener("click", () => {
+      if (b.disabled) return;
+      send({ action: "house", cmd: "interact", target: b.dataset.houseTarget });
+    });
+  });
+  const chips = $("house-idea-chips");
+  if (chips) chips.addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-house-chip]");
+    if (!chip) return;
+    send({ action: "house", cmd: "advice", text: chip.dataset.houseChip });
+  });
+  const talk = $("btn-house-talk");
+  if (talk) talk.addEventListener("click", () => {
+    send({ action: "chat", text: t("house_ask_text") });
+  });
+  const home = $("btn-house-home");
+  if (home) home.addEventListener("click", () => send({ action: "house", cmd: "go_home" }));
+  // Hook used by the 3D viewer when the user clicks a house object.
+  window.__cozmoHouseInteract = (target) => {
+    if (!target) return;
+    send({ action: "house", cmd: "interact", target });
+  };
+  window.__cozmoHouseAdvice = (text) => {
+    if (!text) return;
+    send({ action: "house", cmd: "advice", text });
+  };
 }
 
 /* ---------------- Status ---------------- */
@@ -820,6 +1047,11 @@ function onStatus(s) {
     fsel.value = s.face || "auto";
     renderSimFace(s);
   }
+
+  // Cozmo's virtual house card (twin): visibility + live state.
+  const houseCard = $("card-house");
+  if (houseCard) houseCard.style.display = s.sim_mode ? "" : "none";
+  if (s.house) renderHouse(s.house);
 
   // Telemetry + animation picker
   renderTelemetry(s.telemetry);
@@ -3522,6 +3754,7 @@ if (uiParams.has("simple")) {
 uiSimple = localStorage.getItem("cozmo_simple_mode") !== "0";
 applyI18n();
 decorateHelp();
+initHouse();
 loadPhotos();
 loadDiary();
 setInterval(loadDiary, 30000);

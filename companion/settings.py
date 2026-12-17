@@ -37,6 +37,7 @@ DEFAULTS: Dict[str, Any] = {
     "tts_preset": None,
     "search_enabled": True,
     "cubes_enabled": True,
+    "house": None,
 }
 
 _BOOL_KEYS = (
@@ -97,6 +98,8 @@ def sanitize(data: Dict[str, Any]) -> Dict[str, Any]:
             out[key] = value or None
         else:
             out[key] = None
+    house = out.get("house")
+    out["house"] = dict(house) if isinstance(house, dict) else None
     return out
 
 

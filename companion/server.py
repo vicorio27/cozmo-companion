@@ -51,6 +51,7 @@ from .emotions import (
 from .embeddings import Embedder
 from .face import EXPRESSIONS as FACE_EXPRESSIONS
 from .face import expression_list, render_png, render_text_png
+from .house import House, is_topic as is_house_topic, looks_like_advice as is_house_advice
 from .faces import FaceRegistry, slugify_face_id
 from .llm import OllamaClient
 from .memory import (
@@ -519,6 +520,9 @@ class Hub:
         # Persisted robot setup (modes, language, voice, AI): loaded before
         # wiring anything so defaults apply from the first launch onwards.
         self.settings = load_settings(config.data_dir)
+        # Cozmo's virtual home (twin 3D): persisted in settings["house"] so it
+        # follows the transactional twin session (Discard restores it).
+        self.house = House(self.settings.get("house"))
         saved_lang = self.settings.get("lang")
         if saved_lang in LOG_STRINGS:
             self.lang = saved_lang
@@ -1218,6 +1222,7 @@ class Hub:
             "face_shown": self._effective_face(),
             "face_text": getattr(self.robot, "face_text", ""),
             "face_expressions": expression_list(self.lang),
+            "house": self.house.public(self.lang),
             "lang": self.lang,
             "version": __version__,
         }
@@ -2149,6 +2154,33 @@ class Hub:
         ):
             await self.execute_command(_special)
             return
+        # Cozmo's virtual home: ideas build it and it is always a welcome topic.
+        if is_house_topic(text):
+            house_lang = _detect_language(text) or self.lang
+            if is_house_advice(text):
+                self.memory.add(
+                    KIND_USER, text, lang=self.lang, emotion=self.emotions.get(),
+                    person_id=self._current_person_id,
+                )
+                res = self.house.add_advice(text, explicit=False)
+                self._save_settings(house=self.house.to_dict())
+                line = self.house.advice_reply(res, house_lang)
+                await self._house_publish(
+                    res, line, house_lang, speak=speak,
+                    face="excited" if res.get("built") else "happy",
+                )
+                return
+            if not self.llm_ok():
+                self.memory.add(
+                    KIND_USER, text, lang=self.lang, emotion=self.emotions.get(),
+                    person_id=self._current_person_id,
+                )
+                line = self.house.topic_reply(house_lang)
+                await self._house_publish(
+                    {"ok": True, "counted": False, "duplicate": False, "built": None},
+                    line, house_lang, speak=speak, face="happy", changed=False,
+                )
+                return
         self.emotions.interact()
         self.emotions.detect_from_text(text)
         insult_severity = profanity_severity(text)
@@ -2274,6 +2306,12 @@ class Hub:
         loop = asyncio.get_running_loop()
         await self.log_to_ui("🤔 Pensando...", "info")
         knowledge = self._memory_knowledge_context(person_id, query=text)
+        try:
+            house_ctx = self.house.prompt_context(reply_lang)
+            if house_ctx:
+                knowledge = f"{knowledge}\n{house_ctx}"
+        except Exception:  # noqa: BLE001
+            pass
         llm_started = time.perf_counter()
         try:
             tag_emotion, reply = await loop.run_in_executor(
@@ -2338,6 +2376,132 @@ class Hub:
         await self.broadcast({"type": "chat", "role": "cozmo", "text": reply})
         if speak and self.robot.connected:
             self._speak_async(reply, lang=reply_lang)
+
+    # ------------------------------------------------------------------
+    # Cozmo's virtual house (twin 3D)
+    # ------------------------------------------------------------------
+
+    async def _house_publish(
+        self,
+        res: dict,
+        line: str,
+        reply_lang: str,
+        *,
+        speak: bool = True,
+        face: str = "happy",
+        changed: bool = True,
+    ) -> None:
+        """Broadcast a house change/reply and make Cozmo react on the robot."""
+        if changed:
+            await self.broadcast({"type": "house", "house": self.house.public(self.lang)})
+        await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+        self.memory.add(KIND_COZMO, line, lang=reply_lang, emotion="happy")
+        built = res.get("built") if isinstance(res, dict) else None
+        if built:
+            try:
+                self.memory.add(
+                    KIND_EVENT,
+                    f"house built: {built['name']['es']}",
+                    lang=self.lang,
+                )
+            except Exception:  # noqa: BLE001
+                pass
+        if self.robot.connected:
+            self.robot.submit(self._safe(self.robot.set_face, face))
+            if built:
+                self.robot.submit(
+                    self._safe(self.robot.play_anim, "anim_celebrate_01")
+                )
+        if speak and self.robot.connected:
+            self._speak_async(line, lang=reply_lang)
+
+    async def _handle_house_action(self, msg: dict, ws: WebSocket) -> None:
+        """WebSocket action ``house``: state, advice, interact, go_home, reset."""
+        cmd = str(msg.get("cmd") or "state").strip().lower()
+        es = self.lang == "es"
+        if cmd == "state":
+            await ws.send_text(json.dumps(
+                {"type": "house", "house": self.house.public(self.lang)},
+                ensure_ascii=False,
+            ))
+            return
+        if cmd == "advice":
+            text = " ".join(str(msg.get("text") or "").split())[:140]
+            if not text:
+                line = self.house.topic_reply(self.lang)
+                await self._house_publish(
+                    {"ok": False, "built": None}, line, self.lang,
+                    speak=True, face="curious", changed=False,
+                )
+                return
+            await self.broadcast({"type": "chat", "role": "user", "text": text})
+            self.memory.add(
+                KIND_USER, text, lang=self.lang, emotion=self.emotions.get(),
+                person_id=self._current_person_id,
+            )
+            res = self.house.add_advice(text, explicit=True)
+            self._save_settings(house=self.house.to_dict())
+            line = self.house.advice_reply(res, self.lang)
+            await self._house_publish(
+                res, line, self.lang, speak=True,
+                face="excited" if res.get("built") else "happy",
+            )
+            return
+        if cmd == "interact":
+            target = str(msg.get("target") or "").strip().lower()
+            res = self.house.interact(target)
+            if res.get("ok"):
+                self._save_settings(house=self.house.to_dict())
+                self.emotions.interact()
+            line = self.house.interact_reply(res, self.lang)
+            await self._house_publish(
+                res, line, self.lang, speak=True,
+                face="happy" if res.get("ok") else "curious",
+                changed=bool(res.get("ok")),
+            )
+            return
+        if cmd == "go_home":
+            sim_cmd = getattr(self.robot, "sim_command", None)
+            if sim_cmd is None:
+                await self.log_to_ui(
+                    "🏠 La casa virtual solo existe en el gemelo lógico." if es
+                    else "🏠 The virtual house only exists in the logical twin.",
+                    "warn",
+                )
+                return
+            if not self.robot.connected:
+                await self.log_to_ui(
+                    "🔌 Conecta el gemelo para volver a casa." if es
+                    else "🔌 Connect the twin to come back home.",
+                    "warn",
+                )
+                return
+            self.emotions.interact()
+            sim_cmd({"cmd": "place_on_charger"})
+            await self.broadcast(self.status())
+            line = (
+                "🏠 ¡Vuelvo a casa! Aquí se está de lujo."
+                if es else
+                "🏠 Back home! Nothing like my own place."
+            )
+            await self._house_publish(
+                {"ok": True, "built": None}, line, self.lang,
+                speak=True, face="happy", changed=False,
+            )
+            return
+        if cmd == "reset":
+            self.house.reset()
+            self._save_settings(house=self.house.to_dict())
+            await self.broadcast({"type": "house", "house": self.house.public(self.lang)})
+            await self.log_to_ui(
+                "🏗️ Casa de Cozmo reiniciada." if es else "🏗️ Cozmo's house reset.",
+                "info",
+            )
+            return
+        await ws.send_text(json.dumps(
+            {"type": "error", "message": f"unknown house cmd: {cmd}"},
+            ensure_ascii=False,
+        ))
 
     def _event_say(self, key: str) -> None:
         """Speak an event phrase through the protected queue, with cooldown.
@@ -4629,6 +4793,8 @@ class Hub:
                 if not result.get("ok"):
                     await self.log_to_ui(f"🧪 {result.get('error')}", "warn")
                 await self.broadcast(self.status())
+        elif action == "house":
+            await self._handle_house_action(msg, ws)
         elif action == "lang":
             lang = str(msg.get("lang", ""))
             if lang in LOG_STRINGS:
@@ -5187,6 +5353,10 @@ class Hub:
         self._narrate = (
             bool(s.get("narrate")) if s.get("narrate") is not None else True
         )
+        try:
+            self.house = House(s.get("house"))
+        except Exception:  # noqa: BLE001
+            pass
         self.faces_enabled = (
             bool(s.get("faces_live", False)) and self._faces_available
         )
