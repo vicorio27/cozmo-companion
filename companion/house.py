@@ -29,6 +29,8 @@ import time
 import unicodedata
 from typing import Any, Dict, List, Optional
 
+from . import user_profile as _user_profile
+
 MAX_LEVEL = 8
 
 # Stages: index == house level reached once built. Stage 0 is the empty shell.
@@ -158,6 +160,18 @@ _BOOKS = [
     {"es": "Press de banca para principiantes", "en": "Bench Press for Beginners"},
 ]
 
+# Short self-built descriptions (Cozmo builds these on his own from your chats).
+SELF_DETAILS: Dict[str, Dict[str, str]] = {
+    "door": {"es": "una puerta blindada de acero con felpudo KEEP OUT", "en": "a riveted steel door with a KEEP OUT mat"},
+    "window": {"es": "una ventana con tormenta eléctrica y cortinas negras", "en": "a storm window with black curtains"},
+    "lamp": {"es": "una lámpara de taller con jaula metálica", "en": "a caged workshop lamp"},
+    "reading": {"es": "una alfombra negra, estantería de hierro con libros rudos y un puf de cuero con remaches", "en": "a black rug, an iron shelf with tough books and a studded leather pouf"},
+    "plant": {"es": "un cactus blindado en maceta de acero", "en": "an armoured cactus in a steel pot"},
+    "garden": {"es": "un neón rojo con rayo y un póster de calavera NO FEAR", "en": "a red neon lightning bolt and a NO FEAR skull poster"},
+    "cubes": {"es": "mi alfombra negra y roja con mis tres Power Cubes", "en": "my black-and-red mat with my three Power Cubes"},
+    "teen": {"es": "mi cuarto adolescente rudo con consola, tele, monopatín, pesas y casco", "en": "my tough teen room with console, TV, skateboard, dumbbells and helmet"},
+}
+
 
 def _lang_code(lang: str) -> str:
     return "en" if str(lang or "").lower().startswith("en") else "es"
@@ -218,9 +232,13 @@ def sanitize_state(raw: Any) -> Dict[str, Any]:
                     ts = float(item.get("ts") or 0.0)
                 except (TypeError, ValueError):
                     ts = 0.0
-                ideas.append({"text": text, "ts": ts, "stage": str(item.get("stage") or "")})
+                ideas.append({
+                    "text": text, "ts": ts,
+                    "stage": str(item.get("stage") or ""),
+                    "source": "cozmo" if item.get("source") == "cozmo" else "user",
+                })
             elif isinstance(item, str) and item.strip():
-                ideas.append({"text": item.strip()[:140], "ts": 0.0, "stage": ""})
+                ideas.append({"text": item.strip()[:140], "ts": 0.0, "stage": "", "source": "user"})
     state["ideas"] = ideas
     raw_flags = raw.get("flags") if isinstance(raw.get("flags"), dict) else {}
     for key in ("door", "lamp", "window", "fairy", "gamer"):
@@ -374,7 +392,8 @@ class House:
                 "needed": max(0, cost - progress),
             }
         ideas = [
-            {"text": i["text"], "ts": i.get("ts", 0), "stage": i.get("stage", "")}
+            {"text": i["text"], "ts": i.get("ts", 0), "stage": i.get("stage", ""),
+             "source": i.get("source", "user")}
             for i in state["ideas"][-6:]
         ]
         return {
@@ -426,6 +445,61 @@ class House:
                 state["ideas"][-1]["stage"] = built["id"]
         return {"ok": True, "text": clean, "counted": True, "duplicate": False,
                 "built": built}
+
+    def add_self_idea(self, text: str) -> Dict[str, Any]:
+        """Cozmo builds by himself: one inspiration from a chat with the user."""
+        clean = " ".join(str(text or "").split())[:140]
+        if not clean:
+            return {"ok": False, "reason": "empty", "text": "", "counted": False,
+                    "duplicate": False, "built": None, "self": True}
+        state = self.state
+        level = int(state["level"])
+        if level >= MAX_LEVEL:
+            return {"ok": True, "text": clean, "counted": False, "duplicate": False,
+                    "built": None, "self": True, "complete": True}
+        built = None
+        state["ideas"].append({
+            "text": clean, "ts": round(time.time(), 2), "stage": "", "source": "cozmo",
+        })
+        if len(state["ideas"]) > 40:
+            state["ideas"] = state["ideas"][-40:]
+        state["progress"] = int(state["progress"]) + 1
+        cost = int(STAGES[level + 1]["cost"])
+        if state["progress"] >= cost:
+            state["level"] = level + 1
+            state["progress"] = 0
+            built = STAGES[level + 1]
+            state["ideas"][-1]["stage"] = built["id"]
+        return {"ok": True, "text": clean, "counted": True, "duplicate": False,
+                "built": built, "self": True}
+
+    @staticmethod
+    def self_idea_text(phrase: str, lang: str = "es") -> str:
+        code = _lang_code(lang)
+        if code == "es":
+            return f"Me inspiré hablando de {phrase}"
+        return f"I got inspired talking about {phrase}"
+
+    def self_build_reply(self, res: Dict[str, Any], lang: str = "es", reason: str = "") -> str:
+        """Line Cozmo says when he builds his own house upgrade from a chat."""
+        code = _lang_code(lang)
+        built = res.get("built") if isinstance(res, dict) else None
+        if not built:
+            return ""
+        stage = built
+        name = stage["name"][code]
+        detail = SELF_DETAILS.get(stage["id"], {"es": name.lower(), "en": name.lower()})[code]
+        if code == "es":
+            why = reason or "nuestra charla"
+            return (
+                f"Me he construido yo solo {detail} («{name}») después de lo que hablamos de {why}. "
+                "Mi casa y mi personalidad se forjan contigo; cada charla deja huella. 😏🏠"
+            )
+        why = reason or "our chat"
+        return (
+            f"I built {detail} (\"{name}\") all by myself after what we talked about: {why}. "
+            "My house and my personality are forged with you; every chat leaves a mark. 😏🏠"
+        )
 
     def interact(self, target: str) -> Dict[str, Any]:
         """Interact with a house object if its room has been built."""

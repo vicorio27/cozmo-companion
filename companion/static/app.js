@@ -139,7 +139,7 @@ const I18N = {
     sim_3d_hint: "🖱️ Arrastra para girar · rueda o pellizco para zoom · doble clic para reiniciar",
     sim_face_gallery_aria: "Expresiones faciales de Cozmo", sim_face_alt: "Cara OLED de Cozmo", sim_avatar_alt: "Cozmo 3D, gemelo lógico",
     house_title: "🏠 La casa de Cozmo",
-    house_hint: "Explora en 3D su casa estilo rudo, dale ideas para construir más y juega con sus cosas.",
+    house_hint: "Cozmo construye su casa él solo mientras habláis: su casa empieza vacía, igual que su personalidad, y se va forjando con lo que compartís. Aquí puedes verla en 3D, darle ideas o jugar con sus cosas.",
     house_now_title: "Ahora mismo",
     house_advice_title: "Dale ideas para su casa",
     house_play_title: "Juega con sus cosas",
@@ -151,7 +151,7 @@ const I18N = {
     house_3d_fullscreen: "⛶ Pantalla completa",
     house_3d_exit: "✕ Salir",
     house_3d_reset: "Centrar vista",
-    house_3d_empty: "Su casa está vacía. Dale 2 ideas para empezar a construir la puerta.",
+    house_3d_empty: "Su casa está completamente vacía, igual que su personalidad. Habla con Cozmo y la irá construyendo él solo con lo que hablemos.",
     house_3d_fallback: "No se pudo cargar la vista 3D en este navegador.",
     house_level: "Nivel", house_complete: "¡Casa completa!",
     house_advice_ph: "Dale una idea para su casa…", house_advice_aria: "Idea para la casa de Cozmo",
@@ -172,6 +172,20 @@ const I18N = {
     house_chip_7: "Sus tres Power Cubes", house_chip_8: "Consola, pósters, monopatín y pesas",
     house_ask_text: "¿Cómo va tu casa, Cozmo? Cuéntame y te doy ideas.",
     house_empty_idea: "Escribe o elige una idea para su casa 💡",
+    house_forge_blank: "🧠 Personalidad en blanco: habla con Cozmo y su casa empezará a crecer con lo que hablemos.",
+    house_forge_quiz: "🧠 Personalidad lista para forjarse: {style}{interest}. Habla con Cozmo y empezará a construir su casa solo.",
+    house_forge_line: "🧠 Forjada con {n} charlas · {style}{interest}",
+    house_forge_line_one: "🧠 Forjada con 1 charla · {style}{interest}",
+    house_forge_interest: "te va {interest}",
+    profile_style_sarcastic: "Sarcástico y burlón",
+    profile_style_gentle: "Cercano y cariñoso",
+    profile_style_chaotic: "Caótico y bromista",
+    profile_style_direct: "Directo y seco",
+    profile_interest_gaming: "Videojuegos y tecnología",
+    profile_interest_sport: "Deporte y acción",
+    profile_interest_humor: "Chistes y memes",
+    profile_interest_music: "Música y series",
+    profile_interest_tech: "Trastear y construir",
     soul_line: "🧬 Alma adolescente: {stage} · {n} cosas conseguidas · {sync}",
     soul_sync_pending: "pendiente de encender el hardware",
     soul_sync_done: "sincronizada con el hardware",
@@ -311,7 +325,7 @@ const I18N = {
     sim_3d_hint: "🖱️ Drag to orbit · wheel or pinch to zoom · double-click to reset",
     sim_face_gallery_aria: "Cozmo facial expressions", sim_face_alt: "Cozmo OLED face", sim_avatar_alt: "Cozmo 3D, logical twin",
     house_title: "🏠 Cozmo's house",
-    house_hint: "Explore his tough-looking house in 3D, give him ideas to build more and play with his things.",
+    house_hint: "Cozmo builds his house on his own while you talk: his house starts empty, just like his personality, and grows from what you share. Here you can view it in 3D, give him ideas or play with his things.",
     house_now_title: "Right now",
     house_advice_title: "Give him ideas for his house",
     house_play_title: "Play with his things",
@@ -323,7 +337,7 @@ const I18N = {
     house_3d_fullscreen: "⛶ Fullscreen",
     house_3d_exit: "✕ Exit",
     house_3d_reset: "Center view",
-    house_3d_empty: "His house is empty. Give him 2 ideas to start building the door.",
+    house_3d_empty: "His house is completely empty, just like his personality. Talk to Cozmo and he'll build it on his own from your chats.",
     house_3d_fallback: "3D view could not load in this browser.",
     house_level: "Level", house_complete: "House complete!",
     house_advice_ph: "Give him an idea for his house…", house_advice_aria: "Idea for Cozmo's house",
@@ -344,6 +358,20 @@ const I18N = {
     house_chip_7: "His three Power Cubes", house_chip_8: "Black console, posters, skateboard and dumbbells",
     house_ask_text: "How's your house doing, Cozmo? Tell me and I'll give you ideas.",
     house_empty_idea: "Type or pick an idea for his house 💡",
+    house_forge_blank: "🧠 Blank personality: talk to Cozmo and his house will start growing from your chats.",
+    house_forge_quiz: "🧠 Personality ready to be forged: {style}{interest}. Talk to Cozmo and he'll start building his house on his own.",
+    house_forge_line: "🧠 Forged through {n} chats · {style}{interest}",
+    house_forge_line_one: "🧠 Forged through 1 chat · {style}{interest}",
+    house_forge_interest: "into {interest}",
+    profile_style_sarcastic: "Sarcastic and teasing",
+    profile_style_gentle: "Warm and caring",
+    profile_style_chaotic: "Chaotic and playful",
+    profile_style_direct: "Direct and blunt",
+    profile_interest_gaming: "Gaming and technology",
+    profile_interest_sport: "Sports and action",
+    profile_interest_humor: "Jokes and memes",
+    profile_interest_music: "Music and shows",
+    profile_interest_tech: "Tinkering and building",
     soul_line: "🧬 Teen soul: {stage} · {n} things acquired · {sync}",
     soul_sync_pending: "pending hardware power-up",
     soul_sync_done: "synced to the hardware",
@@ -389,6 +417,7 @@ function applyI18n() {
   renderCommandChips();
   updateConnUI();
   syncHouseExpandButton(!!(window.CozmoHouse3D && window.CozmoHouse3D.isExpanded && window.CozmoHouse3D.isExpanded()));
+  renderProfileLine(state.user_personality || null);
 }
 
 function syncHouseExpandButton(expanded) {
@@ -821,12 +850,20 @@ function onHouse(msg) {
     state.soul = msg.soul;
     renderSoul(msg.soul);
   }
+  if (msg.profile !== undefined) {
+    state.user_personality = msg.profile;
+    renderProfileLine(msg.profile);
+  }
 }
 
 function onSoul(msg) {
   if (!msg || !msg.soul) return;
   state.soul = msg.soul;
   renderSoul(msg.soul);
+  if (msg.profile !== undefined) {
+    state.user_personality = msg.profile;
+    renderProfileLine(msg.profile);
+  }
 }
 
 function renderSoul(soul) {
@@ -839,6 +876,26 @@ function renderSoul(soul) {
     sync: soul.pending_hardware ? t("soul_sync_pending") : t("soul_sync_done"),
   });
   el.title = (soul.acquired || []).map((i) => i.name).join(", ");
+}
+
+function renderProfileLine(profile) {
+  const el = $("house-forge");
+  if (!el) return;
+  const p = profile || state.user_personality || (state.settings && state.settings.user_personality) || null;
+  if (!p || (!p.chats && !p.style && !p.interest && !p.banter && !p.note)) {
+    el.textContent = t("house_forge_blank");
+    return;
+  }
+  const chats = Number(p.chats || 0);
+  const styleLbl = t("profile_style_" + (p.style_effective || p.style || "sarcastic"));
+  const intKey = p.interest_effective || p.interest || "";
+  const intLbl = intKey ? t("profile_interest_" + intKey) : "";
+  const intTxt = intLbl ? " · " + tf("house_forge_interest", { interest: intLbl }) : "";
+  if (chats <= 0) {
+    el.textContent = tf("house_forge_quiz", { style: styleLbl, interest: intTxt });
+  } else {
+    el.textContent = tf(chats === 1 ? "house_forge_line_one" : "house_forge_line", { n: chats, style: styleLbl, interest: intTxt });
+  }
 }
 
 const HOUSE_TOGGLES = new Set(["door", "lamp", "window", "fairy", "gamer"]);
@@ -942,7 +999,7 @@ function renderHouse(h) {
       for (const idea of ideas.slice(0, 3)) {
         const item = document.createElement("div");
         item.className = "house-idea";
-        item.textContent = "«" + idea.text + "»";
+        item.textContent = (idea.source === "cozmo" ? "🏠 " : "«") + idea.text + (idea.source === "cozmo" ? "" : "»");
         if (idea.stage) {
           const st = (h.stages || []).find((x) => x.id === idea.stage);
           if (st) {
@@ -1038,6 +1095,7 @@ function initHouse() {
     if (!text) return;
     send({ action: "house", cmd: "advice", text });
   };
+  renderProfileLine(null);
 }
 
 /* ---------------- Status ---------------- */
@@ -1146,6 +1204,8 @@ function onStatus(s) {
   if (houseCard) houseCard.style.display = s.sim_mode ? "" : "none";
   if (s.house) renderHouse(s.house);
   if (s.soul) renderSoul(s.soul);
+  if (s.user_personality !== undefined) state.user_personality = s.user_personality;
+  if (houseCard && houseCard.offsetParent !== null) renderProfileLine(state.user_personality || null);
 
   // Telemetry + animation picker
   renderTelemetry(s.telemetry);
@@ -3245,6 +3305,18 @@ const WZ = {
     cubeText: "Cozmo buscará el cubo con su cámara, se acercará, lo empujará o intentará levantarlo… y celebrará con una animación. Con 🐾 Mascota activado también juega solo a veces.",
     cubeTest: "🎉 Probar ahora: ¡a jugar!",
     cubeNoRobot: "Conecta a Cozmo primero (paso anterior) para probarlo.",
+    quizTitle: "🤝 Cozmo quiere conocerte",
+    quizIntro: "Responde estas preguntas (o cuéntale algo de ti) para que sepa cómo es tu personalidad y cómo debe comportarse contigo. Su casa empieza vacía, igual que su personalidad: la irá forjando él solo con lo que hablemos.",
+    quizQ1: "¿Cómo te gusta que te hable?",
+    quizStyles: { sarcastic: "😏 Burlón y sin filtro", gentle: "🙂 Cercano y cariñoso", chaotic: "🤪 Caótico y bromista", direct: "🧊 Directo y seco" },
+    quizQ2: "¿Qué te mola más?",
+    quizInterests: { gaming: "🎮 Videojuegos y tecnología", sport: "🏋️ Deporte y acción", humor: "😂 Chistes y memes", music: "🎵 Música y series", tech: "🛠️ Trastear y construir" },
+    quizQ3: "Cuando te vacilan, ¿qué prefieres?",
+    quizBanter: { banter: "🔥 Que te responda con más mala leche", laugh: "😂 Que se ría contigo", care: "🤗 Que te cuide y baje el tono", ignore: "😐 Que pase del tema" },
+    quizNoteLabel: "Cuéntale algo de ti a Cozmo (opcional)",
+    quizNotePh: "Me gustan los videojuegos, el café y las bromas…",
+    quizPreview: "Así se comportará Cozmo contigo: {text}",
+    quizPreviewEmpty: "Elige tus respuestas y Cozmo adaptará su forma de hablarte.",
     tour: [
       ["📷 Cámara y caras", "Aquí ves en vivo lo que Cozmo ve. Botones: cámara, foto 📸 (con click), grabar ⏺️, caras en vivo 👤 y 🎓 aprender tu cara. La franja 🟢/🔴 de abajo confirma que el latido WiFi está vivo."],
       ["🕹️ Movimiento", "Cruceta o WASD/flechas para conducir (mantén pulsado), sliders de brazo y cabeza (posición real), 993 animaciones, ojos, luces traseras, bailar/explorar y 🐾 Mascota autónoma (distinto del modo de conversación Libre)."],
@@ -3359,6 +3431,18 @@ const WZ = {
     cubeText: "Cozmo will find the cube with its camera, approach it, push it or try to pick it up… and celebrate with an animation. With 🐾 Pet on he also plays on his own sometimes.",
     cubeTest: "🎉 Try now: let's play!",
     cubeNoRobot: "Connect Cozmo first (previous step) to try it.",
+    quizTitle: "🤝 Cozmo wants to meet you",
+    quizIntro: "Answer these questions (or tell him something about yourself) so he knows what your personality is like and how he should behave with you. His house starts empty, just like his personality: he'll forge it on his own from your chats.",
+    quizQ1: "How do you like him to talk to you?",
+    quizStyles: { sarcastic: "😏 Teasing and unfiltered", gentle: "🙂 Warm and caring", chaotic: "🤪 Chaotic and playful", direct: "🧊 Direct and blunt" },
+    quizQ2: "What are you into?",
+    quizInterests: { gaming: "🎮 Gaming and technology", sport: "🏋️ Sports and action", humor: "😂 Jokes and memes", music: "🎵 Music and shows", tech: "🛠️ Tinkering and building" },
+    quizQ3: "When he teases you, what do you prefer?",
+    quizBanter: { banter: "🔥 That he gives it back even harder", laugh: "😂 That he laughs along", care: "🤗 That he's caring and dials it down", ignore: "😐 That he lets it slide" },
+    quizNoteLabel: "Tell Cozmo something about yourself (optional)",
+    quizNotePh: "I love gaming, coffee and jokes…",
+    quizPreview: "Cozmo will behave like this with you: {text}",
+    quizPreviewEmpty: "Pick your answers and Cozmo will adapt how he talks to you.",
     tour: [
       ["📷 Camera & faces", "Live view of what Cozmo sees. Buttons: camera, photo 📸 (with click), record ⏺️, live faces 👤 and 🎓 learn your face. The strip below confirms the WiFi heartbeat is alive."],
       ["🕹️ Movement", "D-pad or WASD/arrows to drive (hold), real lift/head sliders, 993 animations, eyes, backpack lights, dance/look and 🐾 autonomous Pet (different from the Hands-free conversation mode)."],
@@ -3378,7 +3462,7 @@ const WZ = {
     restartBtn: "🧙 Replay setup wizard",
   },
 };
-const WZ_SETUP_STEPS = 8;
+const WZ_SETUP_STEPS = 9;
 const WZ_TOTAL = WZ_SETUP_STEPS + WZ.es.tour.length + 1;
 let wzStep = 0;
 let wzMicOn = false;
@@ -3744,6 +3828,71 @@ function renderWizardStep() {
       note.style.display = "none";
       send({ action: "cube_play" });
     });
+  } else if (wzStep === 8) {
+    const savedProfile = (state.settings && state.settings.user_personality) || state.user_personality || {};
+    const pickVal = (k) => (savedProfile && savedProfile[k]) || "";
+    const radioCards = (name, options, current) => Object.entries(options).map(([val, label]) =>
+      `<label class="wizard-card ${current === val ? "sel" : ""}"><b><input type="radio" name="${name}" value="${val}" ${current === val ? "checked" : ""}> ${label}</b></label>`
+    ).join("");
+    body.innerHTML = `
+      <h3>${W.quizTitle}</h3>
+      <p>${W.quizIntro}</p>
+      <label class="wizard-fieldlabel">${W.quizQ1}</label>
+      <div class="wizard-cards">${radioCards("wz-style", W.quizStyles, pickVal("style"))}</div>
+      <label class="wizard-fieldlabel">${W.quizQ2}</label>
+      <div class="wizard-cards">${radioCards("wz-interest", W.quizInterests, pickVal("interest"))}</div>
+      <label class="wizard-fieldlabel">${W.quizQ3}</label>
+      <div class="wizard-cards">${radioCards("wz-banter", W.quizBanter, pickVal("banter"))}</div>
+      <label class="wizard-fieldlabel">${W.quizNoteLabel}</label>
+      <input type="text" id="wz-user-note" class="select" maxlength="160" placeholder="${W.quizNotePh}" value="${String(pickVal("note") || "").replace(/"/g, "&quot;")}">
+      <div class="wizard-note" id="wz-personality-preview"></div>`;
+    const readProfileAnswers = () => {
+      const val = (name) => {
+        const el = body.querySelector(`input[name="${name}"]:checked`);
+        return el ? el.value : null;
+      };
+      return {
+        style: val("wz-style"),
+        interest: val("wz-interest"),
+        banter: val("wz-banter"),
+        note: ($("wz-user-note") && $("wz-user-note").value ? $("wz-user-note").value.trim() : ""),
+        quiz_done: true,
+      };
+    };
+    const updateQuizPreview = () => {
+      const a = readProfileAnswers();
+      const bits = [];
+      if (a.style && W.quizStyles[a.style]) bits.push(W.quizStyles[a.style]);
+      if (a.interest && W.quizInterests[a.interest]) bits.push(W.quizInterests[a.interest]);
+      if (a.banter && W.quizBanter[a.banter]) bits.push(W.quizBanter[a.banter]);
+      const prev = $("wz-personality-preview");
+      if (prev) prev.textContent = bits.length ? W.quizPreview.replace("{text}", bits.join(" · ")) : W.quizPreviewEmpty;
+    };
+    let quizTimer = null;
+    const saveQuiz = () => {
+      const answers = readProfileAnswers();
+      state.settings = { ...(state.settings || {}), user_personality: { ...(state.settings?.user_personality || {}), ...answers } };
+      state.user_personality = { ...(state.user_personality || {}), ...answers };
+      send({ action: "settings", settings: { user_personality: answers } });
+    };
+    body.querySelectorAll('input[name^="wz-"]').forEach((radio) => {
+      radio.addEventListener("change", () => {
+        body.querySelectorAll(`input[name="${radio.name}"]`).forEach((r) =>
+          r.closest(".wizard-card").classList.toggle("sel", r.checked));
+        updateQuizPreview();
+        saveQuiz();
+      });
+    });
+    const noteEl = $("wz-user-note");
+    if (noteEl) {
+      noteEl.addEventListener("input", () => {
+        updateQuizPreview();
+        clearTimeout(quizTimer);
+        quizTimer = setTimeout(saveQuiz, 600);
+      });
+      noteEl.addEventListener("change", () => { clearTimeout(quizTimer); saveQuiz(); });
+    }
+    updateQuizPreview();
   } else if (isTour) {
     const [title, text] = W.tour[wzStep - WZ_SETUP_STEPS];
     body.innerHTML = `<h3>${title}</h3><p>${text}</p>`;

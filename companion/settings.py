@@ -38,6 +38,7 @@ DEFAULTS: Dict[str, Any] = {
     "search_enabled": True,
     "cubes_enabled": True,
     "house": None,
+    "user_personality": None,
 }
 
 _BOOL_KEYS = (
@@ -100,6 +101,13 @@ def sanitize(data: Dict[str, Any]) -> Dict[str, Any]:
             out[key] = None
     house = out.get("house")
     out["house"] = dict(house) if isinstance(house, dict) else None
+    profile = out.get("user_personality")
+    if isinstance(profile, dict) and profile:
+        from .user_profile import sanitize_profile
+
+        out["user_personality"] = sanitize_profile(profile)
+    else:
+        out["user_personality"] = None
     return out
 
 

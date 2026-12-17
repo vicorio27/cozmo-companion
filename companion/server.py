@@ -69,6 +69,7 @@ from .recorder import VideoRecorder
 from .robot import AUTO_RETURN_VOLTAGE, HEARTBEAT_TIMEOUT_SECS, Robot, dock_staging_pose, same_pose_origin, should_auto_return
 from .settings import DEFAULT_PROFILE, load_settings, save_settings
 from .soul import Soul, load_soul, save_soul
+from . import user_profile as user_profile_mod
 from .sim_robot import SimRobot
 from .social import bollos_setup, is_placating, is_user_down, parse_spoken_number, pick_angry, pick_checkin_line, pick_friend_support, pick_greeting, pick_grudge, pick_grudge_forgive, pick_joke, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock, pick_soft_angry, pick_song, random_bollos_target
 from .stt import VoskListener, stt_available
@@ -1032,14 +1033,39 @@ class Hub:
         else:
             self.settings = save_settings(self.config.data_dir, self.settings)
 
+    def _profile(self) -> dict:
+        return user_profile_mod.sanitize_profile(self.settings.get("user_personality"))
+
+    def _profile_public(self):
+        raw = self.settings.get("user_personality")
+        if isinstance(raw, dict) and raw:
+            return user_profile_mod.public_profile(raw)
+        return None
+
+    def _save_profile(self, profile: dict) -> dict:
+        clean = user_profile_mod.sanitize_profile(profile)
+        self.settings["user_personality"] = clean
+        self._save_settings(user_personality=clean)
+        return clean
+
     def _update_settings(self, updates: dict) -> None:
         """Apply mode options chosen in the setup wizard and persist them."""
         allowed = {
             "pet_narrate", "pet_playful", "pet_cubes", "pet_voice",
             "pet_routines", "pet_memory", "faces_live",
-            "search_enabled", "cubes_enabled",
+            "search_enabled", "cubes_enabled", "user_personality",
         }
         clean = {k: updates.get(k) for k in allowed if k in updates}
+        if isinstance(clean.get("user_personality"), dict):
+            answers = clean["user_personality"]
+            clean["user_personality"] = user_profile_mod.apply_quiz(
+                self.settings.get("user_personality"),
+                style=answers.get("style"),
+                interest=answers.get("interest"),
+                banter=answers.get("banter"),
+                note=answers.get("note"),
+                quiz_done=bool(answers.get("quiz_done", True)),
+            )
         if not clean:
             return
         self._save_settings(**clean)
@@ -1228,6 +1254,7 @@ class Hub:
             "face_expressions": expression_list(self.lang),
             "house": self.house.public(self.lang),
             "soul": self.soul.public(self.lang),
+            "user_personality": self._profile_public(),
             "lang": self.lang,
             "version": __version__,
         }
@@ -2194,6 +2221,7 @@ class Hub:
         detected_lang = _detect_language(text)
         reply_lang = detected_lang or self.lang
         person_id = self._current_person_id
+        forge = await self._forge_personality_from_chat(text, reply_lang)
         # Best friend mode: if the user sounds down, drop any grudge/insult
         # and answer with warmth first (acid personality included).
         friend_mode = is_user_down(text)
@@ -2239,6 +2267,7 @@ class Hub:
             await self.broadcast({"type": "chat", "role": "cozmo", "text": reply})
             if speak and self.robot.connected:
                 self._speak_async(reply, lang=reply_lang)
+            await self._emit_forge_lines(forge, reply_lang, speak)
             return
         # Anger from an earlier turn must not hijack later neutral messages:
         # only an insult in *this* message triggers the instant comeback.
@@ -2282,6 +2311,7 @@ class Hub:
             await self.broadcast({"type": "chat", "role": "cozmo", "text": reply})
             if speak and self.robot.connected:
                 self._speak_async(reply, lang=reply_lang)
+            await self._emit_forge_lines(forge, reply_lang, speak)
             return
         if not self.llm_ok():
             if friend_mode:
@@ -2295,6 +2325,7 @@ class Hub:
                 await self.broadcast({"type": "chat", "role": "cozmo", "text": reply})
                 if speak and self.robot.connected:
                     self._speak_async(reply, lang=reply_lang)
+                await self._emit_forge_lines(forge, reply_lang, speak)
                 return
             # Even with the LLM down, an other-language message still gets
             # the switch offer (in their language) instead of silence.
@@ -2307,8 +2338,10 @@ class Hub:
                 await self.broadcast({"type": "chat", "role": "cozmo", "text": reply})
                 if speak and self.robot.connected:
                     self._speak_async(reply, lang=detected_lang)
+                await self._emit_forge_lines(forge, reply_lang, speak)
                 return
             await self.log_to_ui(self.t("llm_down"), "warn")
+            await self._emit_forge_lines(forge, reply_lang, speak)
             return
         loop = asyncio.get_running_loop()
         await self.log_to_ui("🤔 Pensando...", "info")
@@ -2320,6 +2353,9 @@ class Hub:
             soul_ctx = self.soul.prompt_context(reply_lang)
             if soul_ctx:
                 knowledge = f"{knowledge}\n{soul_ctx}"
+            prof_ctx = user_profile_mod.prompt_context(self._profile(), reply_lang)
+            if prof_ctx:
+                knowledge = f"{knowledge}\n{prof_ctx}"
         except Exception:  # noqa: BLE001
             pass
         llm_started = time.perf_counter()
@@ -2386,6 +2422,89 @@ class Hub:
         await self.broadcast({"type": "chat", "role": "cozmo", "text": reply})
         if speak and self.robot.connected:
             self._speak_async(reply, lang=reply_lang)
+        await self._emit_forge_lines(forge, reply_lang, speak)
+
+    # ------------------------------------------------------------------
+    # Personality forged through chats + self-built house
+    # ------------------------------------------------------------------
+
+    async def _forge_personality_from_chat(self, text: str, reply_lang: str) -> dict:
+        """Every real chat with the user forges Cozmo's personality and house.
+
+        The first chat starts the forging (and announces it); each chat adds
+        offline personality signals to the user's profile and gives Cozmo one
+        self-inspiration point. Every 2 points he builds the next house upgrade
+        on his own and announces it in character, referencing the chat.
+        """
+        clean = " ".join(str(text or "").split())[:200]
+        letters = re.sub(r"[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ]", "", clean)
+        if len(letters) < 2:
+            return {}
+        try:
+            before = self._profile()
+            first = (
+                not bool(before.get("forged"))
+                and not bool(self.soul.state.get("forged"))
+            )
+            profile = user_profile_mod.merge_text(before, clean, reply_lang)
+            self._save_profile(profile)
+            try:
+                self.soul.record_talk(first=first)
+                self._save_soul()
+            except Exception:  # noqa: BLE001
+                log.exception("Could not record talk in twin soul")
+            out: dict = {"lines": [], "built": None, "first": first, "house_changed": False}
+            if first:
+                out["lines"].append(user_profile_mod.first_talk_line(profile, reply_lang))
+            changed_house = False
+            if int(self.house.state.get("level", 0)) < 8:
+                phrase = user_profile_mod.topic_phrase(clean, reply_lang)
+                idea_text = self.house.self_idea_text(phrase, reply_lang)
+                res = self.house.add_self_idea(idea_text)
+                if res.get("counted"):
+                    self._save_settings(house=self.house.to_dict())
+                    changed_house = True
+                if res.get("built"):
+                    self._soul_record_house(res)
+                    out["built"] = res["built"]
+                    line = self.house.self_build_reply(res, reply_lang, reason=phrase)
+                    if line and line not in out["lines"]:
+                        out["lines"].append(line)
+                    try:
+                        self.memory.add(
+                            KIND_EVENT,
+                            f"house built by Cozmo from chat: {res['built']['name']['es']}",
+                            lang=self.lang,
+                        )
+                    except Exception:  # noqa: BLE001
+                        pass
+            out["house_changed"] = bool(changed_house or out["built"])
+            await self.broadcast({
+                "type": "house",
+                "house": self.house.public(self.lang),
+                "soul": self.soul.public(self.lang),
+                "profile": self._profile_public(),
+            })
+            return out
+        except Exception:  # noqa: BLE001
+            log.exception("Could not forge personality from chat")
+            return {}
+
+    async def _emit_forge_lines(self, forge: dict, reply_lang: str, speak: bool) -> None:
+        """Broadcast Cozmo's forging/self-build chat lines after his main reply."""
+        if not forge:
+            return
+        for line in forge.get("lines") or []:
+            if not line:
+                continue
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+            self.memory.add(KIND_EVENT, line, lang=reply_lang)
+            if self.robot.connected:
+                if forge.get("built"):
+                    self.robot.submit(self._safe(self.robot.play_anim, "anim_celebrate_01"))
+                self.robot.submit(self._safe(self.robot.set_face, "happy"))
+            if speak and self.robot.connected:
+                self._speak_async(line, lang=reply_lang)
 
     # ------------------------------------------------------------------
     # Cozmo's virtual house (twin 3D)

@@ -475,12 +475,12 @@ function initTwin3D() {
     cubeGroup.userData.powerCube = carriedCube;
 
     // Live OLED plane on the head's glossy visor (local coords relative to Head).
-    const facePlane = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 0.22), faceMaterial);
-    facePlane.position.set(0, 0.46, 0.636);
+    const facePlane = new THREE.Mesh(new THREE.PlaneGeometry(0.80, 0.20), faceMaterial);
+    facePlane.position.set(0, 0.44, 0.636);
     headGroup.add(facePlane);
 
     faceLight = new THREE.PointLight(0x3fd0ff, 0.45, 2.0, 2);
-    faceLight.position.set(0, 0.46, 0.95);
+    faceLight.position.set(0, 0.44, 0.95);
     headGroup.add(faceLight);
 
     backLight = new THREE.PointLight(0x2ecc71, 0.45, 1.6, 2);
@@ -1105,7 +1105,6 @@ function createCozmoHouse(scene, opts = {}) {
   // Steel "Casa de Cozmo" plaque with red trim and rivets above the door spot.
   const plaqueBoard = rbox(1.42, 0.42, 0.06, 0.024, matSteelDark);
   put(plaqueBoard, DOOR_X, 2.64, WALL_FRONT + 0.032);
-  gBase.add(plaqueBoard);
   const plaqueTex = canvasTex(320, 96, (ctx, w, h) => {
     ctx.fillStyle = '#1d2127';
     ctx.fillRect(0, 0, w, h);
@@ -1129,12 +1128,14 @@ function createCozmoHouse(scene, opts = {}) {
     new THREE.MeshBasicMaterial({ map: plaqueTex, toneMapped: false }),
   );
   put(plaque, DOOR_X, 2.64, WALL_FRONT + 0.068);
-  gBase.add(plaque);
 
   /* ---------------- Level 1: door + doormat ---------------- */
   const gDoor = new THREE.Group();
   groups[1] = gDoor;
   root.add(gDoor);
+  // The plaque appears with the first upgrade: level 0 is a completely bare, empty shell.
+  gDoor.add(plaqueBoard);
+  gDoor.add(plaque);
   const DOOR_W = 1.16;
   const DOOR_H = 1.84;
   const DOOR_BOTTOM = 0.03;

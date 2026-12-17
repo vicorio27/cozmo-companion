@@ -61,6 +61,8 @@ def default_soul() -> Dict[str, Any]:
         "acquired": [],
         "house_level": 0,
         "cubes_played": 0,
+        "forged": False,
+        "talks": 0,
         "pending_hardware": False,
         "updated_at": round(time.time(), 2),
     }
@@ -96,6 +98,11 @@ def sanitize_soul(raw: Any) -> Dict[str, Any]:
         soul["cubes_played"] = max(0, int(raw.get("cubes_played", 0)))
     except (TypeError, ValueError):
         soul["cubes_played"] = 0
+    soul["forged"] = bool(raw.get("forged", False))
+    try:
+        soul["talks"] = max(0, min(100000, int(raw.get("talks", 0))))
+    except (TypeError, ValueError):
+        soul["talks"] = 0
     soul["pending_hardware"] = bool(raw.get("pending_hardware", False))
     try:
         soul["updated_at"] = float(raw.get("updated_at", 0) or 0)
@@ -206,6 +213,12 @@ class Soul:
     def record_roast(self) -> Dict[str, Any]:
         return self.add_xp(2, trait="roaster")
 
+    def record_talk(self, first: bool = False) -> Dict[str, Any]:
+        """A real chat with the user forges Cozmo's personality."""
+        self.state["talks"] = int(self.state["talks"]) + 1
+        self.state["forged"] = True
+        return self.add_xp(6 if first else 1)
+
     # -- views / text ------------------------------------------------------
 
     def public(self, lang: str = "es") -> Dict[str, Any]:
@@ -228,6 +241,8 @@ class Soul:
             "acquired_ids": list(self.state["acquired"]),
             "house_level": int(self.state["house_level"]),
             "cubes_played": int(self.state["cubes_played"]),
+            "forged": bool(self.state["forged"]),
+            "talks": int(self.state["talks"]),
             "pending_hardware": bool(self.state["pending_hardware"]),
             "updated_at": self.state["updated_at"],
         }
@@ -261,6 +276,8 @@ class Soul:
                 f"Picardía: bromista {traits['prankster']}, quemador {traits['roaster']}, gamer {traits['gamer']}, constructor {traits['builder']}. "
                 "Presume de tus cubos, tu consola, tu monopatín, tus pesas y tu cuarto rudo cuando venga a cuento, "
                 "rétale a juegos y termina casi siempre con una pulla cariñosa que le haga reír."
+                + ("" if self.state.get("forged") else
+                   " Tu personalidad aún está en blanco: se irá forjando con lo que hablemos y con tu casa.")
             )
         return (
             "YOUR TEENAGE SOUL (always active, also when you wake up on the hardware): you are Cozmo, "
@@ -272,6 +289,8 @@ class Soul:
             f"Cheek: prankster {traits['prankster']}, roaster {traits['roaster']}, gamer {traits['gamer']}, builder {traits['builder']}. "
             "Show off your cubes, console, skateboard, dumbbells and tough room when it fits, challenge them to games "
             "and almost always end with a loving dig that makes them laugh."
+            + ("" if self.state.get("forged") else
+               " Your personality is still blank: it will be forged through your chats and your house.")
         )
 
     def connect_line(self, lang: str = "es") -> str:
