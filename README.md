@@ -356,6 +356,10 @@ The **logical twin** is a software copy of Cozmo's hardware that exposes exactly
 
 *Real demo recorded with `python run.py --sim`: 1) `/dev` starts the twin; 2) panel; 3) scanning cards on the floor; 4) Cozmo picks the best card for 21; 5) accept/discard the session; 6) conversation mode with waves; 7) challenges in the panel. The GIF has no sound: in the app the twin voice comes out of the PC speakers with the same TTS as the robot.*
 
+![3D logical twin: Cozmo model orbiting, OLED expressions, cube, driving and real animations with audio](docs/images/twin-3d.gif)
+
+*3D twin in motion (recorded from the real viewer): mouse orbit, live OLED expressions (love, angry, surprised, happy), cube next to the charger, leaving the dock, driving on the grid with a following camera and playing real pycozmo animations (`anim_pounce_success_01`, `anim_reacttoblock_frustrated_01`) with their original sound effects. The GIF has no sound; in the app animation audio and the TTS voice play through the PC speakers.*
+
 ### 🚀 How to start it
 
 Two ways, same result:

@@ -353,6 +353,10 @@ El **gemelo lógico** es una copia software del hardware de Cozmo que expone exa
 
 *Demo real grabada con `python run.py --sim`: 1) `/dev` arranca el twin; 2) panel; 3) escaneo de cartas en el suelo; 4) Cozmo elige la mejor carta para 21; 5) aceptar/descartar la sesión; 6) modo conversación con ondas; 7) retos en el panel. El GIF no lleva sonido: en la app la voz del twin suena por los altavoces del PC con el mismo TTS que el robot.*
 
+![Gemelo lógico 3D: modelo de Cozmo girando, expresiones OLED, cubo, conducción y animaciones reales con audio](docs/images/twin-3d.gif)
+
+*Gemelo 3D en movimiento (grabado del visor real): órbita con el ratón, expresiones OLED en vivo (amor, enfado, sorpresa, feliz), cubo junto al cargador, salida del cargador, conducción por la rejilla con cámara que sigue y reproducción de animaciones reales de pycozmo (`anim_pounce_success_01`, `anim_reacttoblock_frustrated_01`) con sus efectos de sonido originales. El GIF no lleva sonido; en la app el audio de las animaciones y la voz TTS suenan por los altavoces del PC.*
+
 ### 🚀 Cómo arrancarlo
 
 Dos formas, ambas con el mismo resultado:
