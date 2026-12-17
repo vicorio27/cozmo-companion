@@ -1,5 +1,11 @@
 """Build the 3D Cozmo twin model (.glb) headlessly with Blender.
 
+The design follows the real Anki Cozmo (white glossy shell, warm-grey panels,
+red highlights, big curved black visor with the live OLED eyes, red-ringed
+circular ear hubs, top crest, backpack LEDs, tank treads with white hubcaps and
+red slots, and the white U-shaped lift fork carried by twin parallel linkage
+arms on each side).
+
 Usage (Blender 4.x):
     blender --background --python tools/build_cozmo_glb.py
 
@@ -19,6 +25,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
+import bmesh
 import bpy
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -111,6 +118,18 @@ def empty(name: str, parent: bpy.types.Object | None = None) -> bpy.types.Object
     return link(obj, parent)
 
 
+def apply_viewer_rotation(obj: bpy.types.Object, rot: tuple[float, float, float]) -> None:
+    """Set a rotation expressed in viewer axes (x right, y up, z front)."""
+    rx, ry, rz = rot
+    from mathutils import Matrix
+
+    m_z = Matrix.Rotation(-rz, 4, "Y")
+    m_x = Matrix.Rotation(rx, 4, "X")
+    m_y = Matrix.Rotation(ry, 4, "Z")
+    mat = m_z @ m_x @ m_y
+    obj.rotation_euler = mat.to_euler()
+
+
 def box(
     name: str,
     size: tuple[float, float, float],
@@ -131,25 +150,9 @@ def box(
     obj.data.materials.append(mat)
     link(obj, parent)
     obj.location = T(*loc)
-    # Rotations are specified around viewer axes (used for cylinders mostly).
     if rot != (0.0, 0.0, 0.0):
         apply_viewer_rotation(obj, rot)
     return obj
-
-
-def apply_viewer_rotation(obj: bpy.types.Object, rot: tuple[float, float, float]) -> None:
-    """Set a rotation expressed in viewer axes (x right, y up, z front)."""
-    rx, ry, rz = rot
-    # Viewer Y = Blender Z, viewer Z = Blender -Y. For our used cases (wheels
-    # around viewer X, cylinders around viewer X/Z), build via Euler conversion.
-    from mathutils import Euler, Matrix
-
-    m = Matrix.Rotation(rz, 4, "Y")  # viewer Z -> Blender -Y (sign handled below)
-    m_z = Matrix.Rotation(-rz, 4, "Y")
-    m_x = Matrix.Rotation(rx, 4, "X")
-    m_y = Matrix.Rotation(ry, 4, "Z")
-    mat = m_z @ m_x @ m_y
-    obj.rotation_euler = mat.to_euler()
 
 
 def cyl(
@@ -172,7 +175,6 @@ def cyl(
         obj.rotation_euler = (0.0, math.pi / 2, 0.0)  # Blender Z -> X
     elif axis == "z":
         obj.rotation_euler = (math.pi / 2, 0.0, 0.0)  # Blender Z -> -Y (viewer Z)
-    # axis == 'y' stays along Blender Z = viewer Y.
     finish_mesh(obj, bevel=bevel, segments=segments, smooth=True, bevel_cap_only=True)
     obj.data.materials.append(mat)
     link(obj, parent)
@@ -197,129 +199,450 @@ def sphere(
     return obj
 
 
+def viewer_mesh(
+    name: str,
+    verts: list[tuple[float, float, float]],
+    faces: list[tuple[int, ...]],
+    mat: bpy.types.Material,
+    parent: bpy.types.Object | None = None,
+    loc: tuple[float, float, float] = (0.0, 0.0, 0.0),
+    bevel: float = 0.0,
+    segments: int = 2,
+    smooth: bool = True,
+) -> bpy.types.Object:
+    """Create a mesh from viewer-space vertices/faces (relative to loc)."""
+    bverts = [T(*v) for v in verts]
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(bverts, [], faces)
+    mesh.update()
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.data.materials.append(mat)
+    finish_mesh(obj, bevel=bevel, segments=segments, smooth=smooth)
+    link(obj, parent)
+    obj.location = T(*loc)
+    return obj
+
+
+def rounded_rect_points(width: float, height: float, radius: float, seg: int = 7) -> list[tuple[float, float]]:
+    """CCW rounded-rectangle outline in a 2D (u, v) plane."""
+    r = max(0.001, min(radius, width / 2 - 0.001, height / 2 - 0.001))
+    hw, hh = width / 2 - r, height / 2 - r
+    pts: list[tuple[float, float]] = []
+    corners = [
+        (hw, hh, 0.0, math.pi / 2),
+        (-hw, hh, math.pi / 2, math.pi),
+        (-hw, -hh, math.pi, 3 * math.pi / 2),
+        (hw, -hh, 3 * math.pi / 2, 2 * math.pi),
+    ]
+    for cx, cy, a0, a1 in corners:
+        for i in range(seg + 1):
+            a = a0 + (a1 - a0) * i / seg
+            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return pts
+
+
+def rounded_slab_z(
+    name: str,
+    width: float,
+    height: float,
+    depth: float,
+    radius: float,
+    loc: tuple[float, float, float],
+    mat: bpy.types.Material,
+    parent: bpy.types.Object | None = None,
+    bevel: float = 0.012,
+    seg: int = 7,
+) -> bpy.types.Object:
+    """Rounded-rectangle prism in the XY plane, extruded along Z."""
+    pts = rounded_rect_points(width, height, radius, seg)
+    n = len(pts)
+    hz = depth / 2
+    verts = [(u, v, hz) for u, v in pts] + [(u, v, -hz) for u, v in pts]
+    faces: list[tuple[int, ...]] = [tuple(range(n)), tuple(reversed(range(n, 2 * n)))]
+    for i in range(n):
+        j = (i + 1) % n
+        faces.append((i, j, n + j, n + i))
+    return viewer_mesh(name, verts, faces, mat, parent, loc, bevel=bevel, segments=2)
+
+
+def rounded_slab_x(
+    name: str,
+    depth_x: float,
+    height: float,
+    width_z: float,
+    radius: float,
+    loc: tuple[float, float, float],
+    mat: bpy.types.Material,
+    parent: bpy.types.Object | None = None,
+    bevel: float = 0.012,
+    seg: int = 7,
+) -> bpy.types.Object:
+    """Rounded-rectangle prism in the ZY plane, extruded along X."""
+    pts = rounded_rect_points(width_z, height, radius, seg)  # (u=z, v=y)
+    n = len(pts)
+    hx = depth_x / 2
+    verts = [(hx, v, u) for u, v in pts] + [(-hx, v, u) for u, v in pts]
+    faces: list[tuple[int, ...]] = [tuple(range(n)), tuple(reversed(range(n, 2 * n)))]
+    for i in range(n):
+        j = (i + 1) % n
+        faces.append((i, j, n + j, n + i))
+    return viewer_mesh(name, verts, faces, mat, parent, loc, bevel=bevel, segments=2)
+
+
+def rounded_slab_y(
+    name: str,
+    width_x: float,
+    depth_z: float,
+    height_y: float,
+    radius: float,
+    loc: tuple[float, float, float],
+    mat: bpy.types.Material,
+    parent: bpy.types.Object | None = None,
+    bevel: float = 0.012,
+    seg: int = 7,
+) -> bpy.types.Object:
+    """Rounded-rectangle prism in the XZ plane, extruded along Y (horizontal plate)."""
+    pts = rounded_rect_points(width_x, depth_z, radius, seg)  # (u=x, v=z)
+    n = len(pts)
+    hy = height_y / 2
+    verts = [(u, hy, v) for u, v in pts] + [(u, -hy, v) for u, v in pts]
+    faces: list[tuple[int, ...]] = [tuple(range(n)), tuple(reversed(range(n, 2 * n)))]
+    for i in range(n):
+        j = (i + 1) % n
+        faces.append((i, j, n + j, n + i))
+    return viewer_mesh(name, verts, faces, mat, parent, loc, bevel=bevel, segments=2)
+
+
+def convex_hull(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Monotonic chain convex hull (CCW) in 2D."""
+    pts = sorted(set((round(u, 6), round(v, 6)) for u, v in points))
+    if len(pts) <= 2:
+        return pts
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    lower: list[tuple[float, float]] = []
+    for p in pts:
+        while len(lower) >= 2 and cross(lower[-2], lower[-1], p) <= 0:
+            lower.pop()
+        lower.append(p)
+    upper: list[tuple[float, float]] = []
+    for p in reversed(pts):
+        while len(upper) >= 2 and cross(upper[-2], upper[-1], p) <= 0:
+            upper.pop()
+        upper.append(p)
+    return lower[:-1] + upper[:-1]
+
+
+def track_belt_and_lugs(
+    side: int,
+    x_center: float,
+    width: float,
+    front_c: tuple[float, float],
+    front_r: float,
+    rear_c: tuple[float, float],
+    rear_r: float,
+    thickness: float,
+    mats: dict,
+    parent: bpy.types.Object,
+) -> None:
+    """Extruded convex-hull rubber track around the front/rear wheels + lugs."""
+    fz, fy = front_c
+    rz, ry = rear_c
+    samples: list[tuple[float, float]] = []
+    for (cz, cy, r) in ((fz, fy, front_r + thickness), (rz, ry, rear_r + thickness)):
+        for i in range(40):
+            a = 2 * math.pi * i / 40
+            samples.append((cz + r * math.cos(a), cy + r * math.sin(a)))
+    hull = convex_hull(samples)  # (z, y) CCW
+    n = len(hull)
+    hx = width / 2
+    verts = [(x_center + hx, y, z) for z, y in hull] + [(x_center - hx, y, z) for z, y in hull]
+    faces: list[tuple[int, ...]] = [tuple(range(n)), tuple(reversed(range(n, 2 * n)))]
+    for i in range(n):
+        j = (i + 1) % n
+        faces.append((i, j, n + j, n + i))
+    viewer_mesh(
+        f"TrackBelt_{'L' if side < 0 else 'R'}", verts, faces, mats["rubber"],
+        parent=parent, bevel=0.014, segments=2,
+    )
+
+    # Rubber lugs evenly spaced along the outer hull perimeter.
+    seg_len = [math.hypot(hull[(i + 1) % n][0] - hull[i][0], hull[(i + 1) % n][1] - hull[i][1]) for i in range(n)]
+    perimeter = sum(seg_len)
+    count = max(16, int(round(perimeter / 0.105)))
+    spacing = perimeter / count
+    for k in range(count):
+        dist = (k + 0.5) * spacing
+        acc = 0.0
+        for i in range(n):
+            if acc + seg_len[i] >= dist or i == n - 1:
+                t = (dist - acc) / max(1e-6, seg_len[i])
+                p0 = hull[i]
+                p1 = hull[(i + 1) % n]
+                pz = p0[0] + (p1[0] - p0[0]) * t
+                py = p0[1] + (p1[1] - p0[1]) * t
+                tz = p1[0] - p0[0]
+                ty = p1[1] - p0[1]
+                tl = max(1e-6, math.hypot(tz, ty))
+                tz /= tl
+                ty /= tl
+                nz, ny = ty, -tz  # outward for CCW
+                phi = math.atan2(nz, ny)
+                box(
+                    f"Lug_{'L' if side < 0 else 'R'}_{k}",
+                    (width * 0.90, 0.034, 0.068),
+                    (x_center, py + ny * 0.012, pz + nz * 0.012),
+                    mats["rubber"], parent=parent, bevel=0.010, segments=2, rot=(phi, 0.0, 0.0),
+                )
+                break
+            acc += seg_len[i]
+
+
 def build() -> None:
     reset_scene()
 
     mats = {
-        "white": make_mat("WhitePlastic", (0.91, 0.93, 0.96), roughness=0.28, metallic=0.03, clearcoat=0.55),
-        "panel": make_mat("LightPanel", (0.70, 0.75, 0.83), roughness=0.42, metallic=0.2),
-        "silver": make_mat("Silver", (0.76, 0.81, 0.88), roughness=0.3, metallic=0.65),
-        "dark": make_mat("DarkMetal", (0.075, 0.10, 0.15), roughness=0.42, metallic=0.55),
-        "rubber": make_mat("Rubber", (0.025, 0.03, 0.04), roughness=0.92, metallic=0.02),
-        "glass": make_mat("FaceGlass", (0.004, 0.008, 0.016), roughness=0.1, metallic=0.0, clearcoat=1.0),
+        "white": make_mat("WhitePlastic", (0.87, 0.86, 0.83), roughness=0.30, metallic=0.02, clearcoat=0.40),
+        "panel": make_mat("WarmGrey", (0.40, 0.395, 0.385), roughness=0.46, metallic=0.24),
+        "chassis": make_mat("ChassisGrey", (0.21, 0.215, 0.225), roughness=0.5, metallic=0.38),
+        "silver": make_mat("Silver", (0.72, 0.73, 0.76), roughness=0.26, metallic=0.78),
+        "dark": make_mat("DarkMetal", (0.035, 0.04, 0.045), roughness=0.42, metallic=0.45),
+        "rubber": make_mat("Rubber", (0.012, 0.013, 0.015), roughness=0.92, metallic=0.02),
+        "red": make_mat("CozmoRed", (0.38, 0.008, 0.018), roughness=0.36, metallic=0.05, clearcoat=0.35),
+        "glass": make_mat("FaceGlass", (0.004, 0.006, 0.010), roughness=0.06, metallic=0.0, clearcoat=1.0),
         "led": make_mat(
             "BackpackLED", (0.02, 0.04, 0.03), roughness=0.3, metallic=0.1,
-            emission=(0.18, 0.8, 0.44), emission_strength=2.2,
+            emission=(0.18, 0.8, 0.44), emission_strength=1.5,
         ),
         "charger_led": make_mat(
             "ChargerLED", (0.03, 0.08, 0.05), roughness=0.35, metallic=0.0,
             emission=(0.18, 0.8, 0.44), emission_strength=0.0,
         ),
+        "charger": make_mat("ChargerBody", (0.52, 0.52, 0.50), roughness=0.42, metallic=0.10, clearcoat=0.2),
         "cube_blue": make_mat("CubeBlue", (0.15, 0.45, 0.95), roughness=0.3, emission=(0.3, 0.64, 1.0), emission_strength=1.6),
         "cube_green": make_mat("CubeGreen", (0.15, 0.75, 0.4), roughness=0.3, emission=(0.18, 0.8, 0.44), emission_strength=1.6),
         "cube_orange": make_mat("CubeOrange", (0.95, 0.55, 0.15), roughness=0.3, emission=(1.0, 0.62, 0.26), emission_strength=1.6),
         "cube_pink": make_mat("CubePink", (0.9, 0.28, 0.7), roughness=0.3, emission=(1.0, 0.37, 0.82), emission_strength=1.6),
-        "charger": make_mat("ChargerBody", (0.08, 0.11, 0.17), roughness=0.5, metallic=0.4),
     }
 
     # ---------------- Robot hierarchy ----------------
     robot = empty("RobotRoot")
     head = empty("Head", robot)
-    head.location = T(0, 1.34, 0.0)
+    head.location = T(0.0, 1.14, -0.02)
     lift = empty("Lift", robot)
-    lift.location = T(0, 0.92, 0.36)
+    lift.location = T(0.0, 0.78, -0.22)
 
-    # Tank treads (black rubber belt) + big hubs on the outer sides.
+    TRACK_X = 0.62
+    TRACK_W = 0.31
+    FRONT_Z, FRONT_Y, FRONT_R = 0.33, 0.35, 0.235
+    REAR_Z, REAR_Y, REAR_R = -0.28, 0.295, 0.17
+    BELT_T = 0.06
+
+    # ---------------- Treads, wheels, hubs ----------------
     for side in (-1, 1):
-        box(
-            f"Tread_{'L' if side < 0 else 'R'}",
-            (0.38, 0.64, 1.30), (side * 0.72, 0.37, -0.02), mats["rubber"],
-            parent=robot, bevel=0.17, segments=5,
+        tag = "L" if side < 0 else "R"
+        track_belt_and_lugs(
+            side, side * TRACK_X, TRACK_W,
+            (FRONT_Z, FRONT_Y), FRONT_R, (REAR_Z, REAR_Y), REAR_R,
+            BELT_T, mats, robot,
         )
-        for idx, wz in enumerate((-0.32, 0.30)):
-            cyl(
-                f"Tire_{side}_{idx}", 0.205, 0.055, (side * 0.925, 0.37, wz),
-                mats["rubber"], parent=robot, axis="x", bevel=0.015,
-            )
-            cyl(
-                f"Hub_{side}_{idx}", 0.158, 0.065, (side * 0.945, 0.37, wz),
-                mats["panel"], parent=robot, axis="x", bevel=0.012,
-            )
-            cyl(
-                f"HubCap_{side}_{idx}", 0.058, 0.08, (side * 0.958, 0.37, wz),
-                mats["silver"], parent=robot, axis="x", bevel=0.01,
-            )
-        # Subtle rubber tread lugs along the bottom edge.
-        for i in range(5):
-            lz = -0.42 + i * 0.21
+        # Wheel bodies (dark rubber).
+        cyl(f"WheelFront_{tag}", FRONT_R, TRACK_W, (side * TRACK_X, FRONT_Y, FRONT_Z),
+            mats["rubber"], parent=robot, axis="x", bevel=0.02)
+        cyl(f"WheelRear_{tag}", REAR_R, TRACK_W, (side * TRACK_X, REAR_Y, REAR_Z),
+            mats["rubber"], parent=robot, axis="x", bevel=0.02)
+
+        # Big front hubcap: white disc, three red slots, centre cap with dark ring.
+        hub_x = side * (TRACK_X + TRACK_W / 2 + 0.012)
+        cyl(f"HubFront_{tag}", 0.218, 0.05, (hub_x, FRONT_Y, FRONT_Z),
+            mats["white"], parent=robot, axis="x", bevel=0.018, vertices=40)
+        cyl(f"HubFrontInset_{tag}", 0.175, 0.02, (side * (abs(hub_x) + 0.024), FRONT_Y, FRONT_Z),
+            mats["panel"], parent=robot, axis="x", bevel=0.008, vertices=40)
+        for k, angle in enumerate((90.0, 210.0, 330.0)):
+            a = math.radians(angle)
+            dy, dz = math.sin(a), math.cos(a)
+            phi = math.atan2(dz, dy)
+            r0 = 0.138
             box(
-                f"Lug_{side}_{i}", (0.30, 0.035, 0.10), (side * 0.72, 0.055, lz),
-                mats["rubber"], parent=robot, bevel=0.01, segments=2,
+                f"HubSlot_{tag}_{k}", (0.024, 0.092, 0.082),
+                (side * (abs(hub_x) + 0.040), FRONT_Y + dy * r0, FRONT_Z + dz * r0),
+                mats["red"], parent=robot, bevel=0.022, segments=3, rot=(phi, 0.0, 0.0),
             )
+        cap_x = side * (abs(hub_x) + 0.036)
+        cyl(f"HubCap_{tag}", 0.080, 0.030, (cap_x, FRONT_Y, FRONT_Z),
+            mats["white"], parent=robot, axis="x", bevel=0.010, vertices=32)
+        cyl(f"HubCapRing_{tag}", 0.052, 0.014, (side * (abs(cap_x) + 0.018), FRONT_Y, FRONT_Z),
+            mats["dark"], parent=robot, axis="x", bevel=0.003, vertices=28)
+        cyl(f"HubCapCenter_{tag}", 0.040, 0.020, (side * (abs(cap_x) + 0.024), FRONT_Y, FRONT_Z),
+            mats["white"], parent=robot, axis="x", bevel=0.006, vertices=28)
 
-    # Chassis / body.
-    box("Underbody", (0.86, 0.20, 0.86), (0, 0.57, -0.02), mats["dark"], parent=robot, bevel=0.08, segments=3)
-    box("Body", (1.08, 0.68, 1.06), (0, 0.86, -0.02), mats["white"], parent=robot, bevel=0.22, segments=6)
-    box("ChestPanel", (0.72, 0.32, 0.12), (0, 0.84, 0.51), mats["panel"], parent=robot, bevel=0.08, segments=4)
-    box("ChestRecess", (0.46, 0.20, 0.05), (0, 0.82, 0.565), mats["dark"], parent=robot, bevel=0.045, segments=3)
-    # Small vents on the lower front.
-    for sy in (-0.075, 0.0, 0.075):
-        box(f"Vent_{sy}", (0.34, 0.032, 0.025), (0, 0.65 + sy, 0.512), mats["dark"], parent=robot, bevel=0.01, segments=2)
-    # Rear pack / cap.
-    box("BackPack", (0.86, 0.32, 0.36), (0, 1.05, -0.51), mats["panel"], parent=robot, bevel=0.12, segments=4)
+        # Smaller rear hubcap.
+        rcap_x = side * (TRACK_X + TRACK_W / 2 + 0.012)
+        cyl(f"HubRear_{tag}", 0.168, 0.05, (rcap_x, REAR_Y, REAR_Z),
+            mats["white"], parent=robot, axis="x", bevel=0.016, vertices=36)
+        cyl(f"HubRearInset_{tag}", 0.130, 0.02, (side * (abs(rcap_x) + 0.024), REAR_Y, REAR_Z),
+            mats["panel"], parent=robot, axis="x", bevel=0.008, vertices=32)
+        cyl(f"HubRearCap_{tag}", 0.065, 0.028, (side * (abs(rcap_x) + 0.032), REAR_Y, REAR_Z),
+            mats["white"], parent=robot, axis="x", bevel=0.010, vertices=28)
+        cyl(f"HubRearRing_{tag}", 0.038, 0.012, (side * (abs(rcap_x) + 0.050), REAR_Y, REAR_Z),
+            mats["dark"], parent=robot, axis="x", bevel=0.003, vertices=24)
+        cyl(f"HubRearCenter_{tag}", 0.028, 0.016, (side * (abs(rcap_x) + 0.054), REAR_Y, REAR_Z),
+            mats["white"], parent=robot, axis="x", bevel=0.005, vertices=24)
 
-    # Backpack RGB strips on the rear shoulders.
-    for side in (-1, 1):
-        box(
-            f"BackpackLED_{'L' if side < 0 else 'R'}",
-            (0.20, 0.075, 0.34), (side * 0.42, 1.18, -0.35), mats["led"],
-            parent=robot, bevel=0.03, segments=3,
+        # Grey rocker panel between the wheels on the outer face of the belt.
+        rounded_slab_x(
+            f"Rocker_{tag}", 0.055, 0.25, 0.22, 0.065,
+            (side * (TRACK_X + TRACK_W / 2 + 0.030), 0.34, -0.02),
+            mats["panel"], parent=robot, bevel=0.010,
+        )
+        for vk, vy in enumerate((0.30, 0.34, 0.38)):
+            box(
+                f"RockerVent_{tag}_{vk}", (0.018, 0.018, 0.12),
+                (side * (TRACK_X + TRACK_W / 2 + 0.062), vy, 0.0),
+                mats["chassis"], parent=robot, bevel=0.006, segments=2,
+            )
+        # Grey upper fender strip above the track.
+        rounded_slab_x(
+            f"RearFender_{tag}", 0.06, 0.15, 0.44, 0.07,
+            (side * (TRACK_X + 0.04), 0.585, -0.10),
+            mats["panel"], parent=robot, bevel=0.010,
         )
 
+    # ---------------- Underbody / chassis ----------------
+    box("Underbody", (1.02, 0.26, 0.98), (0.0, 0.38, -0.02), mats["chassis"], parent=robot, bevel=0.10, segments=4)
+    box("Belly", (0.86, 0.14, 0.78), (0.0, 0.27, -0.02), mats["dark"], parent=robot, bevel=0.07, segments=3)
+
+    # ---------------- Torso ----------------
+    box("Torso", (1.04, 0.60, 0.90), (0.0, 0.80, -0.14), mats["white"], parent=robot, bevel=0.24, segments=7)
+    # Warm-grey curved chest shield behind the open fork (like the real Cozmo belly).
+    box("ChestShield", (0.86, 0.56, 0.22), (0.0, 0.68, 0.255), mats["panel"], parent=robot, bevel=0.11, segments=5)
+    box("ChestSlot", (0.085, 0.32, 0.07), (0.0, 0.64, 0.36), mats["dark"], parent=robot, bevel=0.028, segments=3)
+    box("ChestBrow", (0.56, 0.055, 0.07), (0.0, 0.94, 0.325), mats["white"], parent=robot, bevel=0.02, segments=2)
+    # Red collar flashes at the shoulders.
+    for side in (-1, 1):
+        tag = "L" if side < 0 else "R"
+        box(f"CollarRed_{tag}", (0.07, 0.10, 0.34), (side * 0.52, 0.92, 0.0), mats["red"], parent=robot, bevel=0.022, segments=2)
+    # Rear lower shell + red belt-line accents on the flanks.
+    box("RearRump", (0.90, 0.44, 0.46), (0.0, 0.61, -0.46), mats["panel"], parent=robot, bevel=0.18, segments=5)
+    for side in (-1, 1):
+        tag = "L" if side < 0 else "R"
+        box(f"SideTrim_{tag}", (0.04, 0.10, 0.38), (side * 0.52, 0.95, -0.22), mats["red"], parent=robot, bevel=0.018, segments=2)
+        box(f"ShoulderMount_{tag}", (0.12, 0.24, 0.28), (side * 0.55, 0.82, -0.23), mats["panel"], parent=robot, bevel=0.05, segments=3)
+    # Backpack module + RGB LED strips on the upper back.
+    box("Backpack", (0.82, 0.34, 0.26), (0.0, 0.96, -0.57), mats["panel"], parent=robot, bevel=0.12, segments=4)
+    box("BackpackTop", (0.56, 0.10, 0.20), (0.0, 1.11, -0.55), mats["white"], parent=robot, bevel=0.04, segments=3)
+    for side in (-1, 1):
+        tag = "L" if side < 0 else "R"
+        box(
+            f"BackpackLED_{tag}", (0.10, 0.21, 0.07), (side * 0.275, 0.98, -0.725),
+            mats["led"], parent=robot, bevel=0.03, segments=3,
+        )
     # Neck.
-    cyl("Neck", 0.27, 0.26, (0, 1.28, -0.03), mats["dark"], parent=robot, axis="y", bevel=0.03)
+    cyl("Neck", 0.215, 0.18, (0.0, 1.075, -0.02), mats["dark"], parent=robot, axis="y", bevel=0.03)
 
     # ---------------- Head (local coords relative to Head pivot) ----------------
-    box("HeadShell", (1.62, 1.10, 1.22), (0, 0.50, 0.02), mats["white"], parent=head, bevel=0.34, segments=7)
+    box("HeadShell", (1.62, 0.88, 1.00), (0.0, 0.40, 0.05), mats["white"], parent=head, bevel=0.30, segments=7)
+    # Curved black visor shield on the front (rounded rectangle prism).
+    rounded_slab_z(
+        "Visor", 1.44, 0.68, 0.15, 0.16, (0.0, 0.42, 0.555),
+        mats["glass"], parent=head, bevel=0.018, seg=9,
+    )
+    # Dynamic OLED plane is added by twin3d.js at local (0, 0.45, 0.636).
+    # Lower visor "mouth": warm-grey sensor bar with two small lenses.
+    rounded_slab_z(
+        "SensorBar", 0.44, 0.105, 0.035, 0.05, (0.0, 0.165, 0.630),
+        mats["panel"], parent=head, bevel=0.008, seg=6,
+    )
+    for lx in (-0.118, 0.118):
+        cyl(f"SensorLens_{lx}", 0.025, 0.02, (lx, 0.165, 0.652), mats["dark"], parent=head, axis="z", bevel=0.004, vertices=20)
+    # Top crest with red flanks (mohawk ridge).
+    box("HeadCrest", (0.42, 0.085, 0.76), (0.0, 0.865, 0.01), mats["white"], parent=head, bevel=0.04, segments=4)
+    box("HeadCrestTop", (0.19, 0.038, 0.60), (0.0, 0.915, 0.0), mats["panel"], parent=head, bevel=0.016, segments=2)
     for side in (-1, 1):
-        cyl(
-            f"EarRing_{side}", 0.18, 0.075, (side * 0.84, 0.33, 0.02),
-            mats["dark"], parent=head, axis="x", bevel=0.018,
-        )
-        cyl(
-            f"EarHub_{side}", 0.115, 0.09, (side * 0.857, 0.33, 0.02),
-            mats["silver"], parent=head, axis="x", bevel=0.015,
-        )
-        cyl(
-            f"EarCap_{side}", 0.045, 0.105, (side * 0.868, 0.33, 0.02),
-            mats["panel"], parent=head, axis="x", bevel=0.01,
-        )
-    # Crown seam / rear cap.
-    box("HeadCap", (0.74, 0.045, 0.64), (0, 1.06, -0.16), mats["panel"], parent=head, bevel=0.02, segments=3)
-    # Glossy black face screen frame.
-    box("FaceBezel", (1.34, 0.54, 0.12), (0, 0.57, 0.595), mats["glass"], parent=head, bevel=0.115, segments=5)
-    # Dynamic OLED plane is added by twin3d.js at local (0, 0.57, 0.663).
+        tag = "L" if side < 0 else "R"
+        box(f"CrestTrim_{tag}", (0.05, 0.065, 0.72), (side * 0.235, 0.835, -0.01), mats["red"], parent=head, bevel=0.02, segments=2)
+    # Rear red trim band + vents.
+    box("HeadRearBand", (0.90, 0.075, 0.05), (0.0, 0.70, -0.455), mats["red"], parent=head, bevel=0.022, segments=2)
+    for side in (-1, 1):
+        tag = "L" if side < 0 else "R"
+        for vk, vy in enumerate((0.09, 0.15, 0.21)):
+            box(
+                f"HeadRearVent_{tag}_{vk}", (0.03, 0.026, 0.18),
+                (side * 0.80, vy, -0.27), mats["chassis"], parent=head, bevel=0.008, segments=2,
+            )
 
-    # ---------------- Lift fork (local coords relative to Lift pivot) ----------------
-    box("LiftCross", (0.78, 0.16, 0.20), (0, 0.0, 0.08), mats["dark"], parent=lift, bevel=0.055, segments=3)
+    # Red-ringed circular ear hubs on both sides of the head.
     for side in (-1, 1):
-        box(
-            f"LiftArm_{'L' if side < 0 else 'R'}",
-            (0.14, 0.15, 0.62), (side * 0.34, -0.10, 0.39), mats["white"],
-            parent=lift, bevel=0.06, segments=4,
+        tag = "L" if side < 0 else "R"
+        rounded_slab_x(
+            f"EarShield_{tag}", 0.05, 0.68, 0.57, 0.21,
+            (side * 0.805, 0.385, 0.04), mats["red"], parent=head, bevel=0.012,
+        )
+        cyl(
+            f"EarDisc_{tag}", 0.225, 0.07, (side * 0.845, 0.385, 0.04),
+            mats["white"], parent=head, axis="x", bevel=0.020, vertices=40,
+        )
+        cyl(
+            f"EarInset_{tag}", 0.160, 0.026, (side * 0.878, 0.385, 0.04),
+            mats["panel"], parent=head, axis="x", bevel=0.010, vertices=36,
+        )
+        cyl(
+            f"EarRing_{tag}", 0.102, 0.020, (side * 0.890, 0.385, 0.04),
+            mats["dark"], parent=head, axis="x", bevel=0.004, vertices=30,
+        )
+        cyl(
+            f"EarCap_{tag}", 0.088, 0.030, (side * 0.897, 0.385, 0.04),
+            mats["white"], parent=head, axis="x", bevel=0.012, vertices=30,
         )
         box(
-            f"LiftProng_{'L' if side < 0 else 'R'}",
-            (0.12, 0.30, 0.14), (side * 0.34, -0.03, 0.68), mats["white"],
-            parent=lift, bevel=0.045, segments=3,
+            f"EarNotch_{tag}", (0.022, 0.028, 0.048),
+            (side * 0.916, 0.48, 0.04), mats["dark"], parent=head, bevel=0.008, segments=2,
         )
-        box(
-            f"LiftPad_{'L' if side < 0 else 'R'}",
-            (0.065, 0.15, 0.11), (side * 0.268, 0.04, 0.68), mats["rubber"],
-            parent=lift, bevel=0.02, segments=2,
-        )
-    box("LiftBar", (0.84, 0.12, 0.15), (0, -0.22, 0.68), mats["white"], parent=lift, bevel=0.05, segments=4)
-    box("LiftBarTrim", (0.54, 0.045, 0.16), (0, -0.285, 0.68), mats["panel"], parent=lift, bevel=0.018, segments=2)
+
+    # ---------------- Lift: parallel linkage arms + U-shaped fork ----------------
+    # Local coords relative to the rear shoulder pivot.
+    FORK_Z = 1.02
+    for side in (-1, 1):
+        tag = "L" if side < 0 else "R"
+        ax = side * 0.61
+        # Upper and lower slim linkage arms.
+        box(f"LiftArmUpper_{tag}", (0.115, 0.105, 0.94), (ax, 0.05, 0.48), mats["white"], parent=lift, bevel=0.045, segments=4)
+        box(f"LiftArmLower_{tag}", (0.115, 0.105, 0.94), (ax, -0.185, 0.48), mats["white"], parent=lift, bevel=0.045, segments=4)
+        box(f"LiftArmUpperStripe_{tag}", (0.018, 0.040, 0.64), (side * 0.671, 0.05, 0.46), mats["panel"], parent=lift, bevel=0.010, segments=2)
+        box(f"LiftArmLowerStripe_{tag}", (0.018, 0.040, 0.64), (side * 0.671, -0.185, 0.46), mats["panel"], parent=lift, bevel=0.010, segments=2)
+        for vk, vz in enumerate((0.70, 0.76, 0.82)):
+            box(f"LiftArmVentU_{tag}_{vk}", (0.016, 0.030, 0.030), (side * 0.673, 0.05, vz), mats["chassis"], parent=lift, bevel=0.005, segments=2)
+            box(f"LiftArmVentL_{tag}_{vk}", (0.016, 0.030, 0.030), (side * 0.673, -0.185, vz), mats["chassis"], parent=lift, bevel=0.005, segments=2)
+        # Rear circular pivot caps (upper + lower).
+        for pk, py in enumerate((0.05, -0.185)):
+            cyl(f"LiftPivot_{tag}_{pk}", 0.095, 0.070, (side * 0.685, py, 0.015), mats["white"], parent=lift, axis="x", bevel=0.015, vertices=30)
+            cyl(f"LiftPivotRing_{tag}_{pk}", 0.052, 0.014, (side * 0.722, py, 0.015), mats["dark"], parent=lift, axis="x", bevel=0.003, vertices=24)
+            cyl(f"LiftPivotCap_{tag}_{pk}", 0.042, 0.020, (side * 0.727, py, 0.015), mats["panel"], parent=lift, axis="x", bevel=0.006, vertices=24)
+        # Fork prongs (slimmer, leaving the grey chest visible through the U).
+        px = side * 0.525
+        box(f"ForkProng_{tag}", (0.13, 0.50, 0.17), (px, -0.155, FORK_Z), mats["white"], parent=lift, bevel=0.045, segments=4)
+        box(f"ForkProngTrim_{tag}", (0.018, 0.26, 0.11), (side * 0.592, -0.20, FORK_Z), mats["panel"], parent=lift, bevel=0.008, segments=2)
+        box(f"ForkHinge_{tag}", (0.155, 0.10, 0.195), (side * 0.55, 0.095, FORK_Z - 0.01), mats["rubber"], parent=lift, bevel=0.03, segments=3)
+        box(f"ForkHingeClip_{tag}", (0.085, 0.04, 0.11), (side * 0.50, 0.14, FORK_Z + 0.015), mats["rubber"], parent=lift, bevel=0.015, segments=2)
+        # Inner shelf tab pointing into the fork opening.
+        box(f"ForkTab_{tag}", (0.065, 0.12, 0.12), (side * 0.41, -0.21, FORK_Z + 0.01), mats["white"], parent=lift, bevel=0.028, segments=3)
+        box(f"ForkPad_{tag}", (0.04, 0.11, 0.09), (side * 0.365, -0.21, FORK_Z + 0.01), mats["rubber"], parent=lift, bevel=0.016, segments=2)
+    # Fork bottom crossbar + details.
+    box("ForkBar", (1.18, 0.14, 0.17), (0.0, -0.36, FORK_Z), mats["white"], parent=lift, bevel=0.045, segments=4)
+    box("ForkBarLip", (1.06, 0.05, 0.13), (0.0, -0.43, FORK_Z), mats["panel"], parent=lift, bevel=0.02, segments=2)
+    for vk, vy in enumerate((-0.325, -0.352, -0.379)):
+        box(f"ForkVent_{vk}", (0.19, 0.019, 0.018), (0.22, vy, FORK_Z + 0.088), mats["chassis"], parent=lift, bevel=0.005, segments=2)
+    for sx in (-0.38, 0.38):
+        cyl(f"ForkBolt_{sx}", 0.024, 0.028, (sx, -0.315, FORK_Z + 0.090), mats["chassis"], parent=lift, axis="z", bevel=0.004, vertices=20)
+    # Cube carried slot: twin3d.js places the cube at local (0, -0.05, 1.02).
 
     # ---------------- Cozmo cube (top-level, JS places it) ----------------
     cube = empty("Cube")
@@ -339,11 +662,19 @@ def build() -> None:
 
     # ---------------- Charger (top-level, JS hides it when off dock) ----------------
     charger = empty("Charger")
-    box("ChargerBase", (2.12, 0.075, 1.95), (0, 0.037, 0.04), mats["charger"], parent=charger, bevel=0.085, segments=4)
-    box("ChargerPlate", (1.32, 0.022, 1.10), (0, 0.085, 0.0), mats["dark"], parent=charger, bevel=0.03, segments=3)
-    for sx in (-0.28, 0.28):
-        box(f"ChargerPad_{sx}", (0.18, 0.018, 0.34), (sx, 0.101, 0.28), mats["silver"], parent=charger, bevel=0.015, segments=2)
-    box("ChargerLED", (0.62, 0.03, 0.045), (0, 0.085, 0.94), mats["charger_led"], parent=charger, bevel=0.012, segments=2)
+    rounded_slab_y(
+        "ChargerBase", 1.80, 1.68, 0.085, 0.16, (0.0, 0.0425, 0.0),
+        mats["charger"], parent=charger, bevel=0.022, seg=8,
+    )
+    rounded_slab_y(
+        "ChargerPlate", 1.32, 1.16, 0.03, 0.12, (0.0, 0.086, 0.03),
+        mats["chassis"], parent=charger, bevel=0.012, seg=7,
+    )
+    for sx in (-0.27, 0.27):
+        box(f"ChargerPad_{sx}", (0.16, 0.03, 0.34), (sx, 0.104, 0.26), mats["silver"], parent=charger, bevel=0.012, segments=2)
+    box("ChargerLED", (0.62, 0.032, 0.045), (0.0, 0.095, 0.72), mats["charger_led"], parent=charger, bevel=0.012, segments=2)
+    for sx in (-0.52, 0.52):
+        box(f"ChargerFoot_{sx}", (0.22, 0.03, 0.12), (sx, 0.028, -0.80), mats["dark"], parent=charger, bevel=0.012, segments=2)
 
     # Export.
     OUT.parent.mkdir(parents=True, exist_ok=True)

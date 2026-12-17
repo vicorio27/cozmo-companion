@@ -429,17 +429,17 @@ function initTwin3D() {
       throw new Error('GLB is missing expected named nodes');
     }
 
-    // Live OLED plane on the head's glossy screen (local coords relative to Head).
-    const facePlane = new THREE.Mesh(new THREE.PlaneGeometry(1.19, 0.2975), faceMaterial);
-    facePlane.position.set(0, 0.57, 0.663);
+    // Live OLED plane on the head's glossy visor (local coords relative to Head).
+    const facePlane = new THREE.Mesh(new THREE.PlaneGeometry(0.98, 0.245), faceMaterial);
+    facePlane.position.set(0, 0.445, 0.636);
     headGroup.add(facePlane);
 
-    faceLight = new THREE.PointLight(0x3fd0ff, 0.55, 2.0, 2);
-    faceLight.position.set(0, 0.57, 0.92);
+    faceLight = new THREE.PointLight(0x3fd0ff, 0.45, 2.0, 2);
+    faceLight.position.set(0, 0.445, 0.95);
     headGroup.add(faceLight);
 
-    backLight = new THREE.PointLight(0x2ecc71, 0.9, 2.2, 2);
-    backLight.position.set(0, 1.14, -0.58);
+    backLight = new THREE.PointLight(0x2ecc71, 0.45, 1.6, 2);
+    backLight.position.set(0, 0.98, -0.86);
     root.add(backLight);
 
     if (backpackMat) {
@@ -451,9 +451,9 @@ function initTwin3D() {
       chargerLedMat.emissiveIntensity = 0.0;
     }
 
-    // Where the cube sits when carried on the lift fork.
+    // Where the cube sits when carried in the lift fork.
     cubeSlot = new THREE.Object3D();
-    cubeSlot.position.set(0, 0.06, 0.68);
+    cubeSlot.position.set(0, -0.05, 1.02);
     liftGroup.add(cubeSlot);
 
     // Start facing the viewer on the charger.
@@ -543,7 +543,7 @@ function initTwin3D() {
   let lastFrame = 0;
   let idlePhase = 0;
   const tmpVec = new THREE.Vector3();
-  const floorCubePos = new THREE.Vector3(1.12, 0.23, 0.18);
+  const floorCubePos = new THREE.Vector3(1.24, 0.23, 0.16);
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   function loop(timeMs) {
