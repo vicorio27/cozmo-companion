@@ -15,14 +15,11 @@ const canvas = document.getElementById('sim-avatar-3d');
 
 const DEFAULT_LIGHTS = [46, 204, 113];
 const WORLD_SCALE = 0.004; // 250 mm = 1 scene unit
-const VIEW_TARGET_Y = 1.42;
-const VIEW_TARGET_Z = -0.25;
-const VIEW_OFFSET = { x: 4.95, y: 3.45, z: 10.75 };
-// Cozmo + charging dock are drawn slightly bigger inside the big house so his
-// gestures and driving read clearly; while he is off the dock/moving the camera
-// glides into a closer follow framing and pulls back out to the full room later.
-const COZMO_SCALE = 1.15;
-const FOLLOW_ZOOM = 0.66;
+// The house (not Cozmo) grows a little so he has more room to move inside it.
+const HOUSE_SCALE = 1.16;
+const VIEW_TARGET_Y = 1.42 * HOUSE_SCALE;
+const VIEW_TARGET_Z = -0.25 * HOUSE_SCALE;
+const VIEW_OFFSET = { x: 4.95 * HOUSE_SCALE, y: 3.45 * HOUSE_SCALE, z: 10.75 * HOUSE_SCALE };
 const clamp01 = (v) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0.5));
 const lerp = (a, b, t) => a + (b - a) * t;
 
@@ -54,7 +51,7 @@ function initTwin3D() {
   controls.dampingFactor = 0.08;
   controls.enablePan = false;
   controls.minDistance = 3.5;
-  controls.maxDistance = 16.5;
+  controls.maxDistance = 19.0;
   controls.minPolarAngle = 0.32;
   controls.maxPolarAngle = Math.PI * 0.52;
   controls.update();
@@ -466,7 +463,7 @@ function initTwin3D() {
       drop(part);
       part.traverse((o) => { if (o.isMesh) drop(o); });
     }
-    const carriedCube = buildPowerCube(1, 0.452);
+    const carriedCube = buildPowerCube(1, 0.48);
     carriedCube.group.traverse((o) => {
       if (o.isMesh) {
         o.castShadow = true;
@@ -504,18 +501,13 @@ function initTwin3D() {
     cubeSlot.position.set(0, -0.058, 1.02);
     liftGroup.add(cubeSlot);
 
-    // Cozmo and his charging dock are a touch bigger in the diorama; the cube
-    // carried in his lift fork scales with him so it still sits in the fork.
-    root.scale.setScalar(COZMO_SCALE);
-    chargerGroup.scale.setScalar(COZMO_SCALE);
-
     // Start facing the viewer on the charger.
     root.position.set(0, -0.05 + 0.07, 0);
     root.rotation.set(0, 0, 0);
     headGroup.rotation.set(0, 0, 0);
     liftGroup.rotation.x = 0.28 - 0.5 * 0.80;
     cubeGroup.scale.setScalar(0.001);
-    cubeGroup.position.set(1.5, 0.292, 0.18);
+    cubeGroup.position.set(1.12, 0.23, 0.18);
 
     scene.add(modelScene);
   }
@@ -533,14 +525,11 @@ function initTwin3D() {
   function resetView() {
     const sx = -current.posY * WORLD_SCALE;
     const sz = current.posX * WORLD_SCALE;
-    const closeUp = !target.onCharger || target.moving || target.pickedUp;
-    const factor = closeUp ? FOLLOW_ZOOM : 1;
-    followScale = factor;
     controls.target.set(sx, VIEW_TARGET_Y, sz + VIEW_TARGET_Z);
     camera.position.set(
-      sx + VIEW_OFFSET.x * factor,
-      VIEW_TARGET_Y + VIEW_OFFSET.y * factor,
-      sz + VIEW_TARGET_Z + VIEW_OFFSET.z * factor,
+      sx + VIEW_OFFSET.x,
+      VIEW_TARGET_Y + VIEW_OFFSET.y,
+      sz + VIEW_TARGET_Z + VIEW_OFFSET.z,
     );
     controls.update();
   }
@@ -598,10 +587,9 @@ function initTwin3D() {
   /* ---------------- Animation loop ---------------- */
   let lastFrame = 0;
   let idlePhase = 0;
-  let followScale = 1;
   let twinInView = true;
   const tmpVec = new THREE.Vector3();
-  const floorCubePos = new THREE.Vector3(1.5, 0.292, 0.18);
+  const floorCubePos = new THREE.Vector3(1.24, 0.23, 0.16);
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   if ('IntersectionObserver' in window) {
     // Pause rendering while the twin viewer is scrolled away (e.g. while the
@@ -709,27 +697,12 @@ function initTwin3D() {
     controls.target.z = wantedZ;
     camera.position.x += dx;
     camera.position.z += dz;
-    // Glide into a closer follow framing while Cozmo is off the dock / moving
-    // (keeps whatever orbit direction and zoom the user chose), then pull back
-    // out to the full big-house view when he is home again.
-    const closeUp = !target.onCharger || target.moving || target.pickedUp;
-    const wantedFollow = closeUp ? FOLLOW_ZOOM : 1;
-    const prevFollow = followScale;
-    followScale = still ? wantedFollow : lerp(followScale, wantedFollow, 1 - Math.pow(0.045, Math.max(0.001, dt)));
-    if (Math.abs(followScale - prevFollow) > 1e-6) {
-      camera.position.sub(controls.target).multiplyScalar(followScale / prevFollow).add(controls.target);
-    }
-    window.__cozmoTwinView = {
-      followScale: Math.round(followScale * 1000) / 1000,
-      closeUp,
-      cozmoScale: COZMO_SCALE,
-    };
     rimRing.position.set(sceneX, 0.012, sceneZ);
 
     // Charger hides when Cozmo leaves the dock (it stays at world origin).
     chargerGroup.visible = current.charger > 0.02;
     const cs = Math.max(0.001, current.charger);
-    chargerGroup.scale.set(COZMO_SCALE, Math.max(0.001, cs * COZMO_SCALE), COZMO_SCALE);
+    chargerGroup.scale.set(1, cs, 1);
     if (chargerLedMat) {
       chargerLedMat.emissiveIntensity = target.charging
         ? 1.8 + (still ? 0 : Math.sin(idlePhase * 4) * 0.7)
@@ -764,7 +737,7 @@ function initTwin3D() {
 
     // Cube: on the floor next to the dock, or carried on the lift fork.
     current.cube = lerp(current.cube, target.cube ? 1 : 0, smooth);
-    cubeGroup.scale.setScalar(Math.max(0.001, current.cube) * COZMO_SCALE);
+    cubeGroup.scale.setScalar(Math.max(0.001, current.cube));
     if (target.cube && cubeSlot) {
       if (target.carrying) {
         cubeSlot.getWorldPosition(tmpVec);
@@ -892,9 +865,9 @@ function buildPowerCube(kind = 1, size = 0.46) {
   const matShell = houseMat(0xf2f0ea, { roughness: 0.38, metalness: 0.02 });
   const matBumper = houseMat(0x26272b, { roughness: 0.9 });
   const lightMat = new THREE.MeshStandardMaterial({
-    color: 0xa9dcff,
-    emissive: 0x2bb6ff,
-    emissiveIntensity: 0.85,
+    color: 0xff9a90,
+    emissive: 0xff2d2d,
+    emissiveIntensity: 1.0,
     roughness: 0.26,
     metalness: 0.0,
     transparent: true,
@@ -980,6 +953,7 @@ function housePut(obj, x, y, z, rx = 0, ry = 0, rz = 0) {
 function createCozmoHouse(scene, opts = {}) {
   const root = new THREE.Group();
   root.name = 'CozmoHouse';
+  root.scale.setScalar(HOUSE_SCALE);
   scene.add(root);
   const infoKey = opts.infoKey || '__cozmoTwinHouse';
   const burstKey = opts.burstKey || '__cozmoTwinHouseBursts';
@@ -1016,22 +990,25 @@ function createCozmoHouse(scene, opts = {}) {
     return tex;
   }
 
-  /* Materials */
-  const matFloor = houseMat(0xa9774f, { roughness: 0.88 });
-  const matWood = houseMat(0x7a4f2f, { roughness: 0.8 });
-  const matWoodDark = houseMat(0x59361f, { roughness: 0.85 });
-  const matWall = houseMat(0xefe4d0, { roughness: 0.92 });
-  const matWallLow = houseMat(0xf7efe0, { roughness: 0.9 });
-  const matTrim = houseMat(0xfbf6ec, { roughness: 0.55 });
-  const matRoof = houseMat(0xb23a3a, { roughness: 0.62 });
-  const matBrass = houseMat(0xd8a447, { roughness: 0.32, metalness: 0.75 });
-  const matRed = houseMat(0xb84040, { roughness: 0.85 });
-  const matPot = houseMat(0xb8603f, { roughness: 0.8 });
-  const matLeafA = houseMat(0x3f9b4f, { roughness: 0.72 });
-  const matLeafB = houseMat(0x5bbd63, { roughness: 0.72 });
+  /* Materials (tough garage / man-cave palette) */
+  const matFloor = houseMat(0x5a4030, { roughness: 0.86 });
+  const matWood = houseMat(0x3a3f47, { roughness: 0.62, metalness: 0.35 });
+  const matWoodDark = houseMat(0x24272d, { roughness: 0.7, metalness: 0.3 });
+  const matWall = houseMat(0x4b515b, { roughness: 0.94 });
+  const matWallLow = houseMat(0x30343b, { roughness: 0.88 });
+  const matTrim = houseMat(0x7b838f, { roughness: 0.5, metalness: 0.45 });
+  const matRoof = houseMat(0x7a1d1d, { roughness: 0.68 });
+  const matBrass = houseMat(0x9aa1ab, { roughness: 0.36, metalness: 0.8 });
+  const matRed = houseMat(0xb82020, { roughness: 0.72 });
+  const matSteel = houseMat(0x565d67, { roughness: 0.45, metalness: 0.65 });
+  const matSteelDark = houseMat(0x2a2e35, { roughness: 0.55, metalness: 0.55 });
+  const matPot = houseMat(0x4a515b, { roughness: 0.5, metalness: 0.6 });
+  const matLeafA = houseMat(0x2f6b3a, { roughness: 0.78 });
+  const matLeafB = houseMat(0x3f8047, { roughness: 0.78 });
+  const matLeather = houseMat(0x1e2025, { roughness: 0.55 });
 
-  /* Warm interior fill. */
-  const houseFill = new THREE.PointLight(0xffe2b8, 0.58, 19.0, 1.75);
+  /* Interior fill (a little stronger for the darker tough walls). */
+  const houseFill = new THREE.PointLight(0xffd9b0, 0.78, 21.0, 1.7);
   put(houseFill, 0.2, 3.55, 0.5);
   root.add(houseFill);
 
@@ -1065,7 +1042,7 @@ function createCozmoHouse(scene, opts = {}) {
   const floorSlab = rbox(FLOOR_W, 0.05, FLOOR_D, 0.10, matFloor, false, true);
   put(floorSlab, 0, 0.0, FLOOR_Z);
   gBase.add(floorSlab);
-  const plankMat = houseMat(0x8d623f, { roughness: 0.9 });
+  const plankMat = houseMat(0x3a281c, { roughness: 0.9 });
   for (const pz of [-3.98, -3.28, -2.58, -1.88, -1.18, -0.48, 0.22, 0.92, 1.62, 2.32, 3.02]) {
     const line = rbox(FLOOR_W - 0.2, 0.006, 0.020, 0.003, plankMat, false, false);
     put(line, 0, 0.027, pz);
@@ -1122,21 +1099,27 @@ function createCozmoHouse(scene, opts = {}) {
   const roofR = rbox(6.12, 0.16, 1.08, 0.045, matRoof);
   put(roofR, 2.82, 4.32, WALL_Z + 0.17, 0, 0, -roofAngle);
   gBase.add(roofR);
-  const ridge = rbox(0.58, 0.20, 1.14, 0.06, houseMat(0x8e2c2c, { roughness: 0.6 }));
+  const ridge = rbox(0.58, 0.20, 1.14, 0.06, houseMat(0x26292f, { roughness: 0.55, metalness: 0.5 }));
   put(ridge, 0, 5.06, WALL_Z + 0.17);
   gBase.add(ridge);
-  // Wooden "Casa de Cozmo" plaque above the door spot.
-  const plaqueBoard = rbox(1.42, 0.42, 0.06, 0.024, matWoodDark);
+  // Steel "Casa de Cozmo" plaque with red trim and rivets above the door spot.
+  const plaqueBoard = rbox(1.42, 0.42, 0.06, 0.024, matSteelDark);
   put(plaqueBoard, DOOR_X, 2.64, WALL_FRONT + 0.032);
   gBase.add(plaqueBoard);
   const plaqueTex = canvasTex(320, 96, (ctx, w, h) => {
-    ctx.fillStyle = '#6b4326';
+    ctx.fillStyle = '#1d2127';
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#e6c98f';
-    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#c22b2b';
+    ctx.lineWidth = 6;
     ctx.strokeRect(6, 6, w - 12, h - 12);
-    ctx.fillStyle = '#fdf1d8';
-    ctx.font = 'bold 46px "Segoe UI", Arial, sans-serif';
+    ctx.fillStyle = '#7b838f';
+    for (const [rx, ry] of [[18, 18], [w - 18, 18], [18, h - 18], [w - 18, h - 18]]) {
+      ctx.beginPath();
+      ctx.arc(rx, ry, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#f2f2ee';
+    ctx.font = 'bold 44px Impact, "Arial Black", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('Casa de Cozmo', w / 2, h / 2 + 2);
@@ -1155,12 +1138,12 @@ function createCozmoHouse(scene, opts = {}) {
   const DOOR_W = 1.16;
   const DOOR_H = 1.84;
   const DOOR_BOTTOM = 0.03;
-  const doorway = rbox(DOOR_W, DOOR_H, 0.05, 0.016, houseMat(0x2a1c14, { roughness: 0.95 }));
+  const doorway = rbox(DOOR_W, DOOR_H, 0.05, 0.016, houseMat(0x121418, { roughness: 0.95 }));
   put(doorway, DOOR_X, DOOR_BOTTOM + DOOR_H / 2, WALL_FRONT + 0.026);
   gDoor.add(doorway);
   const doorwayGlow = new THREE.Mesh(
     new THREE.PlaneGeometry(DOOR_W - 0.09, DOOR_H - 0.09),
-    new THREE.MeshBasicMaterial({ color: 0xffc978, transparent: true, opacity: 0, toneMapped: false }),
+    new THREE.MeshBasicMaterial({ color: 0xff8a4c, transparent: true, opacity: 0, toneMapped: false }),
   );
   put(doorwayGlow, DOOR_X, DOOR_BOTTOM + DOOR_H / 2, WALL_FRONT + 0.058);
   gDoor.add(doorwayGlow);
@@ -1172,32 +1155,89 @@ function createCozmoHouse(scene, opts = {}) {
   const lintel = rbox(DOOR_W + 0.30, 0.13, 0.15, 0.026, matTrim);
   put(lintel, DOOR_X, DOOR_BOTTOM + DOOR_H + 0.10, WALL_FRONT + 0.092);
   gDoor.add(lintel);
-  const threshold = rbox(DOOR_W + 0.24, 0.065, 0.26, 0.026, matWoodDark);
+  const threshold = rbox(DOOR_W + 0.24, 0.065, 0.26, 0.026, matSteelDark);
   put(threshold, DOOR_X, 0.046, WALL_FRONT + 0.125);
   gDoor.add(threshold);
   const doorPivot = new THREE.Group();
   put(doorPivot, DOOR_X - DOOR_W / 2, 0, WALL_FRONT + 0.105);
   gDoor.add(doorPivot);
-  const doorPanel = rbox(DOOR_W - 0.06, DOOR_H - 0.05, 0.07, 0.026, houseMat(0x9a653c, { roughness: 0.7 }));
+  const doorPanel = rbox(DOOR_W - 0.06, DOOR_H - 0.05, 0.07, 0.026, houseMat(0x3f454e, { roughness: 0.5, metalness: 0.5 }));
   put(doorPanel, DOOR_W / 2 - 0.01, DOOR_BOTTOM + DOOR_H / 2, 0);
   doorPivot.add(doorPanel);
   for (const py of [0.62, 1.40]) {
-    const inset = rbox(0.82, 0.62, 0.024, 0.02, houseMat(0x85542f, { roughness: 0.75 }));
+    const inset = rbox(0.82, 0.62, 0.024, 0.02, houseMat(0x2f343b, { roughness: 0.55, metalness: 0.45 }));
     put(inset, DOOR_W / 2 - 0.01, py, 0.04);
     doorPivot.add(inset);
   }
-  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.064, 14, 10), matBrass);
+  // Steel bands with rivets across the door.
+  for (const py of [0.33, 1.67]) {
+    const band = rbox(DOOR_W - 0.08, 0.09, 0.03, 0.014, matSteelDark);
+    put(band, DOOR_W / 2 - 0.01, py, 0.047);
+    doorPivot.add(band);
+    for (const bx of [-0.40, -0.14, 0.12, 0.38]) {
+      const rivet = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), matTrim);
+      put(rivet, DOOR_W / 2 - 0.01 + bx, py, 0.066);
+      doorPivot.add(rivet);
+    }
+  }
+  const doorSignTex = canvasTex(192, 192, (ctx, w, h) => {
+    ctx.fillStyle = '#1b1e24';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#c22b2b';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(8, 8, w - 16, h - 16);
+    ctx.fillStyle = '#f2f2ee';
+    const sx = w / 2, sy = h * 0.42, s = 30;
+    ctx.beginPath(); ctx.arc(sx, sy, s, 0, Math.PI * 2); ctx.fill();
+    ctx.fillRect(sx - s * 0.62, sy + s * 0.45, s * 1.24, s * 0.72);
+    ctx.fillStyle = '#15171b';
+    ctx.beginPath();
+    ctx.arc(sx - s * 0.4, sy - s * 0.06, s * 0.28, 0, Math.PI * 2);
+    ctx.arc(sx + s * 0.4, sy - s * 0.06, s * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = -1; i <= 1; i++) ctx.fillRect(sx + i * s * 0.3 - 3, sy + s * 0.78, 6, s * 0.36);
+    ctx.fillStyle = '#ff3b2f';
+    ctx.font = 'bold 26px Impact, "Arial Black", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('KEEP OUT', w / 2, h * 0.9);
+  });
+  const doorSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.46, 0.46),
+    new THREE.MeshBasicMaterial({ map: doorSignTex, toneMapped: false }),
+  );
+  put(doorSign, DOOR_W / 2 - 0.01, 1.02, 0.058);
+  doorPivot.add(doorSign);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.064, 14, 10), matSteelDark);
   put(knob, DOOR_W - 0.19, 1.0, 0.075);
   knob.castShadow = true;
   doorPivot.add(knob);
-  const knobPlate = rbox(0.09, 0.24, 0.024, 0.018, matBrass);
+  const knobPlate = rbox(0.09, 0.24, 0.024, 0.018, matSteelDark);
   put(knobPlate, DOOR_W - 0.19, 1.0, 0.05);
   doorPivot.add(knobPlate);
   markAction(doorPivot, 'door', 1);
-  const doormat = rbox(1.36, 0.036, 0.56, 0.075, matRed);
+  const doormat = rbox(1.36, 0.036, 0.56, 0.075, matSteelDark);
   put(doormat, DOOR_X, 0.052, WALL_FRONT + 0.58);
   gDoor.add(doormat);
   clickable(doormat, 'door', 1);
+  const doormatTex = canvasTex(256, 96, (ctx, w, h) => {
+    ctx.fillStyle = '#15171b';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#c22b2b';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(6, 6, w - 12, h - 12);
+    ctx.fillStyle = '#f2f2ee';
+    ctx.font = 'bold 40px Impact, "Arial Black", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('KEEP OUT', w / 2, h / 2 + 2);
+  });
+  const doormatFace = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.26, 0.47),
+    new THREE.MeshBasicMaterial({ map: doormatTex, toneMapped: false }),
+  );
+  put(doormatFace, DOOR_X, 0.073, WALL_FRONT + 0.58, -Math.PI / 2, 0, 0);
+  gDoor.add(doormatFace);
+  clickable(doormatFace, 'door', 1);
 
   /* ---------------- Level 2: window + curtains ---------------- */
   const gWindow = new THREE.Group();
@@ -1208,28 +1248,50 @@ function createCozmoHouse(scene, opts = {}) {
   const WIN_H = 1.36;
   const skyTex = canvasTex(160, 140, (ctx, w, h) => {
     const grd = ctx.createLinearGradient(0, 0, 0, h);
-    grd.addColorStop(0, '#0b1a3a');
-    grd.addColorStop(0.58, '#274b88');
-    grd.addColorStop(1, '#f0a25e');
+    grd.addColorStop(0, '#070910');
+    grd.addColorStop(0.5, '#281a33');
+    grd.addColorStop(0.8, '#6e2430');
+    grd.addColorStop(1, '#c25a24');
     ctx.fillStyle = grd;
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#fff6d8';
-    for (const [sx, sy, sr] of [[24, 22, 1.6], [52, 40, 1.1], [88, 18, 1.5], [118, 48, 1.2], [140, 26, 1.6], [70, 62, 1.1], [30, 74, 1.3], [108, 82, 1.0]]) {
+    // heavy storm clouds
+    ctx.fillStyle = 'rgba(16, 18, 26, 0.88)';
+    for (const [cx, cy, cw, chh] of [[0, 14, 70, 22], [40, 22, 70, 20], [90, 12, 70, 24], [124, 26, 50, 18]]) {
       ctx.beginPath();
-      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy, cw, chh, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.fillStyle = '#ffe6a0';
+    // blood-orange moon
+    ctx.fillStyle = '#ff7a3c';
     ctx.beginPath();
-    ctx.arc(122, 34, 15, 0, Math.PI * 2);
+    ctx.arc(120, 44, 14, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#274b88';
+    ctx.fillStyle = '#2a1a22';
     ctx.beginPath();
-    ctx.arc(116, 29, 13, 0, Math.PI * 2);
+    ctx.arc(124, 41, 11, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#1b2e4d';
-    ctx.fillRect(0, h - 34, w, 34);
-    ctx.fillStyle = '#3f6b4a';
+    // lightning bolt
+    ctx.fillStyle = '#ffe46b';
+    ctx.beginPath();
+    ctx.moveTo(52, 18);
+    ctx.lineTo(38, 62);
+    ctx.lineTo(52, 62);
+    ctx.lineTo(40, 108);
+    ctx.lineTo(74, 54);
+    ctx.lineTo(58, 54);
+    ctx.lineTo(70, 18);
+    ctx.closePath();
+    ctx.fill();
+    // rain streaks
+    ctx.strokeStyle = 'rgba(200,220,255,0.28)';
+    ctx.lineWidth = 1;
+    for (const [rx, ry] of [[16, 40], [32, 30], [96, 52], [142, 62], [20, 78], [84, 88], [134, 36]]) {
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx - 6, ry + 12);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#101218';
     ctx.fillRect(0, h - 26, w, 26);
   });
   const sky = new THREE.Mesh(
@@ -1257,16 +1319,16 @@ function createCozmoHouse(scene, opts = {}) {
   const sill = rbox(WIN_W + 0.32, 0.09, 0.26, 0.026, matTrim);
   put(sill, WIN_X, WIN_Y - WIN_H / 2 - 0.085, WALL_FRONT + 0.108);
   gWindow.add(sill);
-  const rod = rbox(2.42, 0.05, 0.05, 0.02, matBrass);
+  const rod = rbox(2.42, 0.05, 0.05, 0.02, matSteelDark);
   put(rod, WIN_X, WIN_Y + WIN_H / 2 + 0.19, WALL_FRONT + 0.15);
   gWindow.add(rod);
   for (const sx of [-1, 1]) {
-    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.066, 10, 8), matBrass);
+    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.066, 10, 8), matSteelDark);
     put(finial, WIN_X + sx * 1.26, WIN_Y + WIN_H / 2 + 0.19, WALL_FRONT + 0.15);
     gWindow.add(finial);
   }
-  const curtainMatA = houseMat(0xd9978b, { roughness: 0.96 });
-  const curtainMatB = houseMat(0xc98679, { roughness: 0.96 });
+  const curtainMatA = houseMat(0x262a31, { roughness: 0.95 });
+  const curtainMatB = houseMat(0x1f2329, { roughness: 0.95 });
   const curtainL = new THREE.Mesh(new RoundedBoxGeometry(0.72, 1.50, 0.06, 3, 0.026), curtainMatA);
   const curtainR = new THREE.Mesh(new RoundedBoxGeometry(0.72, 1.50, 0.06, 3, 0.026), curtainMatB);
   for (const cur of [curtainL, curtainR]) {
@@ -1285,29 +1347,40 @@ function createCozmoHouse(scene, opts = {}) {
   root.add(gLamp);
   const lampBase = new THREE.Mesh(
     new THREE.CylinderGeometry(0.27, 0.31, 0.075, 24),
-    houseMat(0x3f352c, { roughness: 0.5, metalness: 0.5 }),
+    matSteelDark,
   );
   put(lampBase, LAMP_X, 0.066, LAMP_Z);
   lampBase.castShadow = true;
   gLamp.add(lampBase);
-  const lampPole = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 2.24, 12), matBrass);
+  const lampPole = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 2.24, 12), matSteel);
   put(lampPole, LAMP_X, 1.20, LAMP_Z);
   lampPole.castShadow = true;
   gLamp.add(lampPole);
-  const lampShadeMat = houseMat(0xf5d7a1, {
-    roughness: 0.85, emissive: 0xffb65c, emissiveIntensity: 0.08, side: THREE.DoubleSide,
+  const lampShadeMat = houseMat(0x3a3f47, {
+    roughness: 0.55, metalness: 0.55, emissive: 0xff7a1a, emissiveIntensity: 0.06, side: THREE.DoubleSide,
   });
-  const lampShade = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.44, 0.50, 24, 1, true), lampShadeMat);
-  put(lampShade, LAMP_X, 2.58, LAMP_Z);
+  const lampShade = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.44, 0.34, 24, 1, true), lampShadeMat);
+  put(lampShade, LAMP_X, 2.66, LAMP_Z);
   gLamp.add(lampShade);
-  const lampTopCap = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.028, 24), matBrass);
-  put(lampTopCap, LAMP_X, 2.84, LAMP_Z);
+  const lampTopCap = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.30, 0.05, 24), matSteelDark);
+  put(lampTopCap, LAMP_X, 2.85, LAMP_Z);
   gLamp.add(lampTopCap);
-  const lampBulbMat = new THREE.MeshBasicMaterial({ color: 0xfff1c9, transparent: true, opacity: 0.25, toneMapped: false });
+  // protective cage bars around the amber bulb
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.44, 6), matSteelDark);
+    put(bar, LAMP_X + Math.cos(a) * 0.26, 2.40, LAMP_Z + Math.sin(a) * 0.26);
+    gLamp.add(bar);
+  }
+  const cageRing = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.014, 6, 24), matSteelDark);
+  cageRing.rotation.x = Math.PI / 2;
+  put(cageRing, LAMP_X, 2.20, LAMP_Z);
+  gLamp.add(cageRing);
+  const lampBulbMat = new THREE.MeshBasicMaterial({ color: 0xffc36b, transparent: true, opacity: 0.25, toneMapped: false });
   const lampBulb = new THREE.Mesh(new THREE.SphereGeometry(0.125, 16, 12), lampBulbMat);
-  put(lampBulb, LAMP_X, 2.40, LAMP_Z);
+  put(lampBulb, LAMP_X, 2.44, LAMP_Z);
   gLamp.add(lampBulb);
-  const lampLight = new THREE.PointLight(0xffb86b, 0, 12.5, 1.6);
+  const lampLight = new THREE.PointLight(0xff9a3c, 0, 13.5, 1.6);
   put(lampLight, LAMP_X, 2.45, LAMP_Z);
   gLamp.add(lampLight);
   markAction(lampPole, 'lamp', 3);
@@ -1318,21 +1391,21 @@ function createCozmoHouse(scene, opts = {}) {
   const gReading = new THREE.Group();
   groups[4] = gReading;
   root.add(gReading);
-  const rug = new THREE.Mesh(new THREE.CircleGeometry(3.0, 72), houseMat(0xe6d6bd, { roughness: 0.96 }));
+  const rug = new THREE.Mesh(new THREE.CircleGeometry(3.0, 72), houseMat(0x24272d, { roughness: 0.97 }));
   rug.rotation.x = -Math.PI / 2;
   rug.position.set(0.05, 0.0295, -0.20);
   rug.receiveShadow = true;
   gReading.add(rug);
-  const rugBorder = new THREE.Mesh(new THREE.RingGeometry(3.0, 3.26, 80), houseMat(0xb54242, { roughness: 0.9 }));
+  const rugBorder = new THREE.Mesh(new THREE.RingGeometry(3.0, 3.26, 80), houseMat(0xa81f1f, { roughness: 0.9 }));
   rugBorder.rotation.x = -Math.PI / 2;
   rugBorder.position.set(0.05, 0.0282, -0.20);
   gReading.add(rugBorder);
-  const rugInner = new THREE.Mesh(new THREE.RingGeometry(2.05, 2.15, 72), houseMat(0xc9b596, { roughness: 0.95 }));
+  const rugInner = new THREE.Mesh(new THREE.RingGeometry(2.05, 2.15, 72), houseMat(0x3a3f47, { roughness: 0.95 }));
   rugInner.rotation.x = -Math.PI / 2;
   rugInner.position.set(0.05, 0.031, -0.20);
   gReading.add(rugInner);
   const SHELF_Z = WALL_FRONT + 0.27;
-  const shelfBack = rbox(1.95, 2.08, 0.05, 0.014, houseMat(0x5b3b24, { roughness: 0.85 }));
+  const shelfBack = rbox(1.95, 2.08, 0.05, 0.014, houseMat(0x24272d, { roughness: 0.6, metalness: 0.45 }));
   put(shelfBack, SHELF_X, 1.07, WALL_FRONT + 0.045);
   gReading.add(shelfBack);
   markAction(shelfBack, 'books', 4);
@@ -1354,7 +1427,7 @@ function createCozmoHouse(scene, opts = {}) {
     gReading.add(board);
     markAction(board, 'books', 4);
   }
-  const bookPalette = ['#c0392b', '#2980b9', '#27ae60', '#f1c40f', '#e67e22', '#8e44ad', '#ecf0f1', '#16a085', '#d35400', '#7f8c8d'];
+  const bookPalette = ['#8e1b1b', '#1f2328', '#3b4a2f', '#8a6a1e', '#4a4f57', '#5b2a2a', '#2b3a4a', '#6a6d72', '#9a2f1f', '#2e342b'];
   const bookMats = bookPalette.map((c) => houseMat(c, { roughness: 0.8 }));
   const bookMeshes = [];
   let bookSeed = 17;
@@ -1384,16 +1457,23 @@ function createCozmoHouse(scene, opts = {}) {
   const cushionGroup = new THREE.Group();
   put(cushionGroup, CUSHION_X, 0.03, CUSHION_Z);
   gReading.add(cushionGroup);
-  const cushionMesh = new THREE.Mesh(new THREE.SphereGeometry(0.68, 24, 14), houseMat(0xc24b4b, { roughness: 0.95 }));
+  const cushionMesh = new THREE.Mesh(new THREE.SphereGeometry(0.68, 24, 14), matLeather);
   cushionMesh.scale.set(1, 0.36, 1);
   cushionMesh.position.y = 0.245;
   cushionMesh.castShadow = true;
   cushionMesh.receiveShadow = true;
   cushionGroup.add(cushionMesh);
-  const cushionButton = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), houseMat(0xf2dfc1, { roughness: 0.9 }));
+  const cushionButton = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), matRed);
   cushionButton.scale.set(1, 0.45, 1);
   cushionButton.position.y = 0.49;
   cushionGroup.add(cushionButton);
+  // metal studs around the leather pouf
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const stud = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), matTrim);
+    put(stud, Math.cos(a) * 0.54, 0.40, Math.sin(a) * 0.54);
+    cushionGroup.add(stud);
+  }
   markAction(cushionGroup, 'cushion', 4);
 
   /* ---------------- Level 5: potted plant ---------------- */
@@ -1408,31 +1488,55 @@ function createCozmoHouse(scene, opts = {}) {
   put(potRim, PLANT_X, 0.51, PLANT_Z);
   potRim.castShadow = true;
   gPlant.add(potRim);
+  // riveted steel band around the pot
+  const potBand = new THREE.Mesh(new THREE.CylinderGeometry(0.355, 0.325, 0.09, 22, 1, true), matSteelDark);
+  put(potBand, PLANT_X, 0.31, PLANT_Z);
+  gPlant.add(potBand);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const rv = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 5), matTrim);
+    put(rv, PLANT_X + Math.cos(a) * 0.345, 0.31, PLANT_Z + Math.sin(a) * 0.345);
+    gPlant.add(rv);
+  }
   const soil = new THREE.Mesh(
     new THREE.CylinderGeometry(0.30, 0.30, 0.036, 22),
-    houseMat(0x3b2a1e, { roughness: 0.98 }),
+    houseMat(0x1a1612, { roughness: 0.98 }),
   );
   put(soil, PLANT_X, 0.545, PLANT_Z);
   gPlant.add(soil);
   const plantLeaves = new THREE.Group();
   put(plantLeaves, PLANT_X, 0.57, PLANT_Z);
   gPlant.add(plantLeaves);
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.044, 0.46, 8), matLeafA);
-  put(stem, 0, 0.22, 0);
-  stem.castShadow = true;
-  plantLeaves.add(stem);
-  for (let i = 0; i < 8; i++) {
-    const pivot = new THREE.Group();
-    pivot.rotation.y = (i / 8) * Math.PI * 2;
-    const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 9), i % 2 ? matLeafA : matLeafB);
-    leaf.scale.set(0.52, 1.35, 0.2);
-    leaf.position.set(0.225, 0.12 + (i % 3) * 0.04, 0);
-    leaf.rotation.z = -0.62 - (i % 2) * 0.12;
-    leaf.castShadow = true;
-    pivot.add(leaf);
-    pivot.position.y = 0.34 + (i % 2) * 0.055;
-    plantLeaves.add(pivot);
+  // spiky armoured cactus
+  const cactusMatA = houseMat(0x2f6b3a, { roughness: 0.8 });
+  const cactusMatB = houseMat(0x3a7d46, { roughness: 0.8 });
+  const trunk = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.42, 6, 14), cactusMatA);
+  put(trunk, 0, 0.36, 0);
+  trunk.castShadow = true;
+  plantLeaves.add(trunk);
+  for (const [sx, sy, rz] of [[-0.27, 0.36, 0.35], [0.3, 0.46, -0.3]]) {
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.2, 5, 10), cactusMatB);
+    put(arm, sx, sy, 0.02, 0, 0, rz);
+    arm.castShadow = true;
+    plantLeaves.add(arm);
   }
+  const thornMat = houseMat(0xe8ddb5, { roughness: 0.7 });
+  for (let i = 0; i < 28; i++) {
+    const a = (i / 28) * Math.PI * 2 * 3.1;
+    const onTrunk = i < 20;
+    const rad = onTrunk ? 0.158 : 0.088;
+    const cx = onTrunk ? 0 : (i % 2 ? -0.27 : 0.3);
+    const cy = onTrunk ? (0.10 + (i % 10) / 10 * 0.52) : (0.36 + (i % 3) * 0.07);
+    const ox = Math.cos(a) * rad;
+    const oz = Math.sin(a) * rad;
+    const thorn = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.13, 5), thornMat);
+    put(thorn, cx + ox, cy, 0.02 + oz, Math.sin(a) * 1.15, 0, -Math.cos(a) * 1.15);
+    plantLeaves.add(thorn);
+  }
+  // red danger tag on the pot
+  const potTag = rbox(0.22, 0.12, 0.02, 0.01, matRed);
+  put(potTag, PLANT_X + 0.18, 0.31, PLANT_Z + 0.26, 0, 0.55, -0.12);
+  gPlant.add(potTag);
   markAction(pot, 'plant', 5);
   markAction(potRim, 'plant', 5);
   markAction(plantLeaves, 'plant', 5);
@@ -1454,71 +1558,92 @@ function createCozmoHouse(scene, opts = {}) {
   root.add(gGarden);
   const fairyGroup = new THREE.Group();
   gGarden.add(fairyGroup);
-  const bulbColors = [0xffd166, 0xff8fa3, 0x7ce8ff, 0xb8f28c, 0xffb86b, 0xd4a5ff];
   const bulbs = [];
-  const curvePts = [];
-  for (let i = 0; i <= 24; i++) {
-    const u = i / 24;
-    curvePts.push(new THREE.Vector3(-4.78 + u * 9.66, WALL_TOP - 0.12 - 0.24 * Math.sin(Math.PI * u), WALL_FRONT + 0.32));
+  // industrial red neon strip in a dark steel conduit along the top of the wall
+  const neonMat = new THREE.MeshBasicMaterial({ color: 0xff3b2f, transparent: true, opacity: 0.55, toneMapped: false });
+  const conduit = rbox(9.6, 0.11, 0.12, 0.035, matSteelDark);
+  put(conduit, 0, WALL_TOP - 0.16, WALL_FRONT + 0.30);
+  fairyGroup.add(conduit);
+  clickable(conduit, 'fairy', 6);
+  const neonBar = rbox(9.2, 0.05, 0.05, 0.02, neonMat, false, false);
+  put(neonBar, 0, WALL_TOP - 0.16, WALL_FRONT + 0.372);
+  fairyGroup.add(neonBar);
+  clickable(neonBar, 'fairy', 6);
+  bulbs.push({ mesh: neonBar, mat: neonMat, phase: 0 });
+  for (const bx of [-4.4, -2.2, 0, 2.2, 4.4]) {
+    const bracket = rbox(0.10, 0.18, 0.16, 0.03, matSteel);
+    put(bracket, bx, WALL_TOP - 0.16, WALL_FRONT + 0.27);
+    fairyGroup.add(bracket);
   }
-  const wire = new THREE.Mesh(
-    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(curvePts), 96, 0.017, 6, false),
-    houseMat(0x2f2a24, { roughness: 0.7 }),
-  );
-  fairyGroup.add(wire);
-  clickable(wire, 'fairy', 6);
-  const bulbSamples = [];
-  for (let i = 1; i < 24; i++) bulbSamples.push(curvePts[i]);
-  for (let i = 1; i < 24; i++) {
-    const p = curvePts[i];
-    if (Math.abs(p.x - PIC_X) < 0.90) continue; // leave room for the picture frame
-    if (Math.abs(p.x - TX) < 0.92) continue;   // leave room for the TV poster
-    // Interpolate extra points so the longer wire still has a bulb every ~0.5 units.
-    for (const frac of [0, 0.5]) {
-      const a = p;
-      const b = curvePts[Math.min(curvePts.length - 1, i + 1)];
-      const bx = a.x + (b.x - a.x) * frac;
-      const by = a.y + (b.y - a.y) * frac;
-      const bz = a.z + (b.z - a.z) * frac;
-      if (Math.abs(bx - PIC_X) < 0.90 || Math.abs(bx - TX) < 0.92) continue;
-      const matBulb = new THREE.MeshBasicMaterial({
-        color: bulbColors[bulbs.length % bulbColors.length], transparent: true, opacity: 0.25, toneMapped: false,
-      });
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), matBulb);
-      put(bulb, bx, by - 0.05, bz + 0.035);
-      fairyGroup.add(bulb);
-      bulbs.push({ mesh: bulb, mat: matBulb, phase: bulbs.length * 0.8 });
-      clickable(bulb, 'fairy', 6);
-    }
+  // zigzag red/orange neon lightning bolt on the right side of the wall
+  const boltPts = [[2.95, 3.06], [3.25, 2.70], [3.06, 2.70], [3.38, 2.28], [3.10, 2.62], [3.30, 2.62], [3.02, 3.06]];
+  for (let i = 0; i < boltPts.length - 1; i++) {
+    const [x1, y1] = boltPts[i];
+    const [x2, y2] = boltPts[i + 1];
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    const segMat = new THREE.MeshBasicMaterial({ color: i % 2 ? 0xff7a1a : 0xff2d2d, transparent: true, opacity: 0.55, toneMapped: false });
+    const seg = rbox(0.07, len, 0.06, 0.02, segMat, false, false);
+    put(seg, (x1 + x2) / 2, (y1 + y2) / 2, WALL_FRONT + 0.30, 0, 0, -Math.atan2(x2 - x1, y2 - y1));
+    fairyGroup.add(seg);
+    bulbs.push({ mesh: seg, mat: segMat, phase: i * 0.7 });
+    clickable(seg, 'fairy', 6);
   }
-  const fairyLight = new THREE.PointLight(0xffd27a, 0, 13.0, 1.5);
-  put(fairyLight, 0, 2.95, WALL_FRONT + 0.85);
+  const fairyLight = new THREE.PointLight(0xff4a2a, 0, 15.0, 1.5);
+  put(fairyLight, 0, 3.0, WALL_FRONT + 1.0);
   fairyGroup.add(fairyLight);
   const PIC_Y = 2.86;
-  const frame = rbox(1.22, 0.94, 0.08, 0.04, matBrass);
+  const frame = rbox(1.22, 0.94, 0.08, 0.04, matSteelDark);
   put(frame, PIC_X, PIC_Y, WALL_FRONT + 0.042);
   gGarden.add(frame);
-  const picTex = canvasTex(224, 168, (ctx, w, h) => {
-    const g = ctx.createLinearGradient(0, 0, w, h);
-    g.addColorStop(0, '#10233d');
-    g.addColorStop(1, '#1d3c5c');
+  markAction(frame, 'fairy', 6);
+  const picTex = canvasTex(256, 192, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#16181d');
+    g.addColorStop(1, '#090a0d');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#e2535a';
-    ctx.beginPath();
-    ctx.moveTo(w * 0.5, h * 0.46);
-    ctx.bezierCurveTo(w * 0.31, h * 0.25, w * 0.22, h * 0.46, w * 0.5, h * 0.72);
-    ctx.bezierCurveTo(w * 0.78, h * 0.46, w * 0.69, h * 0.25, w * 0.5, h * 0.46);
-    ctx.fill();
-    ctx.strokeStyle = '#5fe0ff';
+    ctx.strokeStyle = '#c22b2b';
     ctx.lineWidth = 8;
-    ctx.lineCap = 'round';
+    ctx.strokeRect(8, 8, w - 16, h - 16);
+    // lightning bolt
+    ctx.fillStyle = '#ffd23f';
     ctx.beginPath();
-    ctx.arc(w * 0.32, h * 0.82, 15, Math.PI * 1.1, Math.PI * 1.9);
-    ctx.stroke();
+    ctx.moveTo(w * 0.56, h * 0.16);
+    ctx.lineTo(w * 0.42, h * 0.50);
+    ctx.lineTo(w * 0.54, h * 0.50);
+    ctx.lineTo(w * 0.43, h * 0.82);
+    ctx.lineTo(w * 0.68, h * 0.44);
+    ctx.lineTo(w * 0.56, h * 0.44);
+    ctx.lineTo(w * 0.67, h * 0.16);
+    ctx.closePath();
+    ctx.fill();
+    // skull
+    const sx = w * 0.36, sy = h * 0.42, s = 26;
+    ctx.fillStyle = '#f2f2ee';
     ctx.beginPath();
-    ctx.arc(w * 0.68, h * 0.82, 15, Math.PI * 1.1, Math.PI * 1.9);
-    ctx.stroke();
+    ctx.arc(sx, sy, s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(sx - s * 0.62, sy + s * 0.45, s * 1.24, s * 0.72);
+    ctx.fillStyle = '#121317';
+    ctx.beginPath();
+    ctx.arc(sx - s * 0.4, sy - s * 0.06, s * 0.28, 0, Math.PI * 2);
+    ctx.arc(sx + s * 0.4, sy - s * 0.06, s * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(sx, sy + s * 0.16);
+    ctx.lineTo(sx - s * 0.13, sy + s * 0.42);
+    ctx.lineTo(sx + s * 0.13, sy + s * 0.42);
+    ctx.closePath();
+    ctx.fill();
+    for (let i = -1; i <= 1; i++) ctx.fillRect(sx + i * s * 0.3 - 3, sy + s * 0.78, 6, s * 0.36);
+    // text + red corner bars
+    ctx.fillStyle = '#f2f2ee';
+    ctx.font = 'bold 34px Impact, "Arial Black", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('NO FEAR', w / 2, h * 0.90);
+    ctx.fillStyle = '#ff3b2f';
+    ctx.fillRect(14, 14, 32, 7);
+    ctx.fillRect(w - 46, 14, 32, 7);
   });
   const picInner = new THREE.Mesh(
     new THREE.PlaneGeometry(1.04, 0.78),
@@ -1526,18 +1651,22 @@ function createCozmoHouse(scene, opts = {}) {
   );
   put(picInner, PIC_X, PIC_Y, WALL_FRONT + 0.086);
   gGarden.add(picInner);
+  clickable(picInner, 'fairy', 6);
 
   /* ---------------- Level 7: his three real Power Cubes ---------------- */
   const gCubes = new THREE.Group();
   groups[7] = gCubes;
   root.add(gCubes);
-  const playMat = rbox(2.10, 0.034, 1.52, 0.08, houseMat(0x23547a, { roughness: 0.94 }));
+  const playMatBase = rbox(2.24, 0.03, 1.66, 0.09, matRed);
+  put(playMatBase, CUBES_X, 0.046, CUBES_Z);
+  gCubes.add(playMatBase);
+  const playMat = rbox(2.10, 0.034, 1.52, 0.08, houseMat(0x1c1f24, { roughness: 0.94 }));
   put(playMat, CUBES_X, 0.048, CUBES_Z);
   gCubes.add(playMat);
-  const playMatInset = rbox(1.86, 0.016, 1.28, 0.05, houseMat(0x31709f, { roughness: 0.92 }));
+  const playMatInset = rbox(1.86, 0.016, 1.28, 0.05, houseMat(0x2c3036, { roughness: 0.92 }));
   put(playMatInset, CUBES_X, 0.068, CUBES_Z);
   gCubes.add(playMatInset);
-  const padMat = houseMat(0x3f86b8, { roughness: 0.9 });
+  const padMat = houseMat(0x3c4149, { roughness: 0.86 });
   const cubeSpecs = [
     [1, -0.62, -0.10, 0.42, 0],
     [2, 0.00, 0.28, -0.35, 1],
@@ -1552,7 +1681,7 @@ function createCozmoHouse(scene, opts = {}) {
   }
   const CUBE_BASE_Y = 0.083 + CUBE_SIZE / 2;
   const cubeList = [];
-  const cubePulseColors = [0x36b9ff, 0x7dff4d, 0xff4dd2, 0xffb84d, 0xff5a5a];
+  const cubePulseColors = [0xff3b30, 0xff9f0a, 0xffd60a, 0xffffff, 0x40c8ff];
   function makeTwinCube(kind, x, z, rotY, phase) {
     const cube = buildPowerCube(kind, CUBE_SIZE);
     const cg = cube.group;
@@ -1574,6 +1703,7 @@ function createCozmoHouse(scene, opts = {}) {
     makeTwinCube(kind, CUBES_X + dx, CUBES_Z + dz, rotY, phase);
   }
   // The mat and landing pads also count as "tap my cubes".
+  markAction(playMatBase, 'cubes', 7);
   markAction(playMat, 'cubes', 7);
   markAction(playMatInset, 'cubes', 7);
   for (const pad of cubePads) clickable(pad, 'cubes', 7);
@@ -1604,12 +1734,12 @@ function createCozmoHouse(scene, opts = {}) {
   });
   const tvOnTex = canvasTex(320, 176, (ctx, w, h) => {
     const g = ctx.createLinearGradient(0, 0, w, h);
-    g.addColorStop(0, '#1b0a3a');
-    g.addColorStop(1, '#3b0f63');
+    g.addColorStop(0, '#2a0707');
+    g.addColorStop(1, '#12030a');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
-    // neon horizon grid
-    ctx.strokeStyle = 'rgba(80,230,255,0.75)';
+    // blazing red/orange horizon grid
+    ctx.strokeStyle = 'rgba(255, 110, 50, 0.8)';
     ctx.lineWidth = 2;
     for (let i = 0; i < 5; i++) {
       const y = 112 + i * 14;
@@ -1625,17 +1755,17 @@ function createCozmoHouse(scene, opts = {}) {
       ctx.stroke();
     }
     // neon title
-    ctx.fillStyle = '#ff6bcb';
+    ctx.fillStyle = '#ffd23f';
     ctx.font = 'bold 38px "Courier New", monospace';
     ctx.textAlign = 'center';
     ctx.fillText('COZMO', w / 2, 48);
-    ctx.fillStyle = '#52e8ff';
+    ctx.fillStyle = '#ff3b2f';
     ctx.fillText('RAGE', w / 2, 88);
-    // pixel hearts / blocks
-    ctx.fillStyle = '#ffd166';
+    // hazard blocks
+    ctx.fillStyle = '#ff3b2f';
     ctx.fillRect(32, 30, 15, 15);
     ctx.fillRect(52, 50, 15, 15);
-    ctx.fillStyle = '#7dff4d';
+    ctx.fillStyle = '#ffd23f';
     ctx.fillRect(w - 58, 36, 20, 10);
     ctx.fillRect(w - 58, 52, 20, 10);
   });
@@ -1644,58 +1774,65 @@ function createCozmoHouse(scene, opts = {}) {
   put(tvScreen, TX, 1.98, WALL_FRONT + 0.126);
   gTeen.add(tvScreen);
   clickable(tvScreen, 'gamer', 8);
-  const tvGlow = new THREE.PointLight(0x9b6bff, 0, 11.0, 1.6);
+  const tvGlow = new THREE.PointLight(0xff4a2a, 0, 11.0, 1.6);
   put(tvGlow, TX + 0.3, 2.0, WALL_FRONT + 0.95);
   gTeen.add(tvGlow);
   // Low gaming cabinet / desk
-  const cabinetMat = houseMat(0x6d4c33, { roughness: 0.75 });
+  const cabinetMat = houseMat(0x23262c, { roughness: 0.55, metalness: 0.45 });
   const cabinet = rbox(1.86, 0.72, 0.58, 0.08, cabinetMat);
   put(cabinet, TX, 0.40, WALL_FRONT + 0.42);
   gTeen.add(cabinet);
   markAction(cabinet, 'gamer', 8);
-  const cabinetTop = rbox(1.74, 0.05, 0.52, 0.03, houseMat(0x553922, { roughness: 0.8 }));
+  const cabinetTop = rbox(1.74, 0.05, 0.52, 0.03, houseMat(0x17191d, { roughness: 0.6, metalness: 0.4 }));
   put(cabinetTop, TX, 0.785, WALL_FRONT + 0.42);
   gTeen.add(cabinetTop);
   clickable(cabinetTop, 'gamer', 8);
   // Console + LED strip
-  const consoleBody = rbox(0.84, 0.15, 0.46, 0.045, houseMat(0xf2f0ea, { roughness: 0.4 }));
+  const consoleBody = rbox(0.84, 0.15, 0.46, 0.045, houseMat(0x1d2026, { roughness: 0.4, metalness: 0.35 }));
   put(consoleBody, TX - 0.20, 0.885, WALL_FRONT + 0.44);
   gTeen.add(consoleBody);
   markAction(consoleBody, 'gamer', 8);
-  const consoleBase = rbox(0.76, 0.045, 0.40, 0.016, houseMat(0x14161d, { roughness: 0.5 }));
+  const consoleBase = rbox(0.76, 0.045, 0.40, 0.016, houseMat(0x0f1114, { roughness: 0.5 }));
   put(consoleBase, TX - 0.20, 0.815, WALL_FRONT + 0.44);
   gTeen.add(consoleBase);
   markAction(consoleBase, 'gamer', 8);
-  const consoleLedMat = houseMat(0x39e6ff, { roughness: 0.3, emissive: 0x39e6ff, emissiveIntensity: 0.15 });
+  const consoleLedMat = houseMat(0xff3b30, { roughness: 0.3, emissive: 0xff3b30, emissiveIntensity: 0.15 });
   const consoleLed = rbox(0.62, 0.028, 0.036, 0.012, consoleLedMat);
   put(consoleLed, TX - 0.20, 0.912, WALL_FRONT + 0.676);
   gTeen.add(consoleLed);
   clickable(consoleLed, 'gamer', 8);
   // Controllers
   for (const [dx, dz, ry] of [[0.46, 0.40, 0.25], [0.66, 0.50, -0.3]]) {
-    const pad = rbox(0.22, 0.07, 0.15, 0.055, houseMat(0x262a33, { roughness: 0.55 }));
+    const pad = rbox(0.22, 0.07, 0.15, 0.055, houseMat(0x181b20, { roughness: 0.55 }));
     put(pad, TX + dx, 0.845, WALL_FRONT + dz, 0, ry, 0);
     gTeen.add(pad);
     markAction(pad, 'gamer', 8);
+    const btn = new THREE.Mesh(
+      new THREE.SphereGeometry(0.024, 8, 6),
+      houseMat(0xff3b30, { roughness: 0.35, emissive: 0xff3b30, emissiveIntensity: 0.4 }),
+    );
+    put(btn, TX + dx + 0.04, 0.886, WALL_FRONT + dz + 0.02);
+    gTeen.add(btn);
+    clickable(btn, 'gamer', 8);
   }
   // Headphones hanging on a wall hook beside the TV
   const hpGroup = new THREE.Group();
   put(hpGroup, TX + 1.22, 2.32, WALL_FRONT + 0.12, 0, 0.12, 0);
-  const hpArch = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.034, 10, 24, Math.PI), houseMat(0x2a2d36, { roughness: 0.5 }));
+  const hpArch = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.034, 10, 24, Math.PI), houseMat(0x1a1c20, { roughness: 0.5 }));
   hpArch.position.y = 0.07;
   hpGroup.add(hpArch);
   for (const sx of [-1, 1]) {
-    const cup = rbox(0.095, 0.19, 0.14, 0.04, houseMat(0xd85445, { roughness: 0.55 }));
+    const cup = rbox(0.095, 0.19, 0.14, 0.04, houseMat(0xc22b2b, { roughness: 0.55 }));
     put(cup, sx * 0.19, -0.06, 0.02);
     hpGroup.add(cup);
   }
   gTeen.add(hpGroup);
   markAction(hpGroup, 'gamer', 8);
-  // Soda cans (teen clutter)
+  // Energy drink cans (teen clutter)
   for (const [cx, cy, cz, col] of [
-    [TX + 0.84, 0.915, WALL_FRONT + 0.60, 0x7dff4d],
-    [1.38, 0.135, 2.86, 0x7dff4d],
-    [3.92, 0.135, 2.58, 0xff4dd2],
+    [TX + 0.84, 0.915, WALL_FRONT + 0.60, 0xc22b2b],
+    [1.38, 0.135, 2.86, 0x2e7d32],
+    [3.92, 0.135, 2.58, 0x1c1e22],
   ]) {
     const canMat = houseMat(col, { roughness: 0.3, metallic: 0.6, emissive: col, emissiveIntensity: 0.25 });
     const can = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.21, 14), canMat);
@@ -1706,12 +1843,12 @@ function createCozmoHouse(scene, opts = {}) {
   }
   // Posters
   const posterTexA = canvasTex(256, 168, (ctx, w, h) => {
-    ctx.fillStyle = '#11131c';
+    ctx.fillStyle = '#0d0f13';
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#ffd166';
+    ctx.strokeStyle = '#c22b2b';
     ctx.lineWidth = 6;
     ctx.strokeRect(8, 8, w - 16, h - 16);
-    ctx.fillStyle = '#ff4d6d';
+    ctx.fillStyle = '#ff3b2f';
     ctx.beginPath();
     ctx.moveTo(146, 34);
     ctx.lineTo(104, 94);
@@ -1721,13 +1858,13 @@ function createCozmoHouse(scene, opts = {}) {
     ctx.lineTo(141, 76);
     ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = '#52e8ff';
-    ctx.font = 'bold 31px "Segoe UI", Arial, sans-serif';
+    ctx.fillStyle = '#ffd23f';
+    ctx.font = 'bold 31px Impact, "Arial Black", sans-serif';
     ctx.textAlign = 'left';
     ctx.fillText('NO RULES', 20, 54);
-    ctx.fillStyle = '#f5f0e6';
-    ctx.font = 'bold 20px "Segoe UI", Arial, sans-serif';
-    ctx.fillText('SKATE • GAME • ROAST', 20, 142);
+    ctx.fillStyle = '#f2f2ee';
+    ctx.font = 'bold 20px Impact, "Arial Black", sans-serif';
+    ctx.fillText('SKATE ? LIFT ? ROAST', 20, 142);
   });
   const posterA = new THREE.Mesh(
     new THREE.PlaneGeometry(1.38, 0.90),
@@ -1738,28 +1875,40 @@ function createCozmoHouse(scene, opts = {}) {
   clickable(posterA, 'gamer', 8);
   const posterTexB = canvasTex(200, 240, (ctx, w, h) => {
     const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#0f3b2e');
-    g.addColorStop(1, '#091620');
+    g.addColorStop(0, '#1c0c0c');
+    g.addColorStop(1, '#0a0b0f');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#b8f28c';
+    ctx.strokeStyle = '#c22b2b';
     ctx.lineWidth = 6;
     ctx.strokeRect(8, 8, w - 16, h - 16);
-    ctx.fillStyle = '#f1c40f';
+    // angry robot face
+    ctx.fillStyle = '#c22b2b';
     ctx.beginPath();
-    ctx.arc(w / 2, 80, 35, 0, Math.PI * 2);
+    ctx.arc(w / 2, 82, 38, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#091620';
+    ctx.fillStyle = '#0a0b0f';
+    ctx.fillRect(w / 2 - 39, 56, 78, 16);
+    ctx.fillStyle = '#ffd23f';
     ctx.beginPath();
-    ctx.arc(w / 2 - 12, 72, 6, 0, Math.PI * 2);
-    ctx.arc(w / 2 + 12, 72, 6, 0, Math.PI * 2);
+    ctx.moveTo(w / 2 - 28, 70);
+    ctx.lineTo(w / 2 - 8, 80);
+    ctx.lineTo(w / 2 - 28, 86);
+    ctx.closePath();
     ctx.fill();
-    ctx.fillRect(w / 2 - 15, 92, 30, 6);
-    ctx.fillStyle = '#ff6bcb';
-    ctx.font = 'bold 29px "Segoe UI", Arial, sans-serif';
+    ctx.beginPath();
+    ctx.moveTo(w / 2 + 28, 70);
+    ctx.lineTo(w / 2 + 8, 80);
+    ctx.lineTo(w / 2 + 28, 86);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#f2f2ee';
+    for (let i = -2; i <= 2; i++) ctx.fillRect(w / 2 + i * 13 - 4, 100, 8, 10);
+    ctx.font = 'bold 29px Impact, "Arial Black", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('ROBOT', w / 2, 168);
-    ctx.fillText('RIOT', w / 2, 202);
+    ctx.fillText('ROBOT', w / 2, 172);
+    ctx.fillStyle = '#ff3b2f';
+    ctx.fillText('RIOT', w / 2, 206);
   });
   const posterB = new THREE.Mesh(
     new THREE.PlaneGeometry(1.06, 1.28),
@@ -1771,27 +1920,27 @@ function createCozmoHouse(scene, opts = {}) {
   // Skateboard leaning on the left wall
   const skate = new THREE.Group();
   put(skate, -4.82, 0.82, 0.15, 0, 0, 0.13);
-  const deckBoard = rbox(0.09, 1.28, 0.38, 0.17, houseMat(0x18a999, { roughness: 0.55 }));
+  const deckBoard = rbox(0.09, 1.28, 0.38, 0.17, houseMat(0x1b1d22, { roughness: 0.55 }));
   skate.add(deckBoard);
-  const deckStripe = rbox(0.024, 0.96, 0.12, 0.045, houseMat(0xffd166, { roughness: 0.6 }));
+  const deckStripe = rbox(0.024, 0.96, 0.12, 0.045, houseMat(0xc22b2b, { roughness: 0.6 }));
   put(deckStripe, 0.05, 0, 0);
   skate.add(deckStripe);
   for (const wy of [-0.40, 0.40]) {
     for (const wz of [-0.135, 0.135]) {
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.075, 14), houseMat(0xf2eee4, { roughness: 0.5 }));
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.075, 14), houseMat(0xb82020, { roughness: 0.5 }));
       wheel.rotation.z = Math.PI / 2;
       wheel.position.set(0.12, wy, wz);
       wheel.castShadow = true;
       skate.add(wheel);
     }
-    const truck = rbox(0.07, 0.065, 0.32, 0.018, houseMat(0x2a2d36, { roughness: 0.5 }));
+    const truck = rbox(0.07, 0.065, 0.32, 0.018, houseMat(0x15171b, { roughness: 0.5 }));
     put(truck, 0.065, wy, 0);
     skate.add(truck);
   }
   gTeen.add(skate);
   markAction(skate, 'gamer', 8);
   // Hoodie hanging on the left wall
-  const hoodieMat = houseMat(0x6c4bd1, { roughness: 0.92 });
+  const hoodieMat = houseMat(0x22252b, { roughness: 0.92 });
   const hoodie = new THREE.Group();
   put(hoodie, LEFT_INNER_X + 0.09, 2.12, 1.65);
   const hoodBody = rbox(0.14, 0.74, 0.60, 0.085, hoodieMat);
@@ -1799,32 +1948,78 @@ function createCozmoHouse(scene, opts = {}) {
   const hoodCap = rbox(0.18, 0.30, 0.38, 0.10, hoodieMat);
   put(hoodCap, 0.03, 0.48, 0);
   hoodie.add(hoodCap);
-  const hoodPocket = rbox(0.035, 0.16, 0.34, 0.04, houseMat(0x5336a8, { roughness: 0.92 }));
+  const hoodPocket = rbox(0.035, 0.16, 0.34, 0.04, houseMat(0x15171b, { roughness: 0.92 }));
   put(hoodPocket, 0.075, -0.16, 0);
   hoodie.add(hoodPocket);
   for (const sz of [-0.085, 0.085]) {
-    const string1 = rbox(0.028, 0.26, 0.024, 0.009, houseMat(0xf5f0e6, { roughness: 0.7 }));
+    const string1 = rbox(0.028, 0.26, 0.024, 0.009, matRed);
     put(string1, 0.085, 0.19, sz);
     hoodie.add(string1);
   }
+  const hoodPatch = rbox(0.018, 0.15, 0.15, 0.02, matRed);
+  put(hoodPatch, 0.078, 0.05, 0, Math.PI / 4, 0, 0);
+  hoodie.add(hoodPatch);
   gTeen.add(hoodie);
   markAction(hoodie, 'gamer', 8);
-  // Sneakers near the front
+  // Armoured black boots near the front
   for (const [sx, sz, sry] of [[2.30, 2.62, 0.25], [2.72, 2.49, -0.15]]) {
     const shoe = new THREE.Group();
     put(shoe, sx, 0.115, sz, 0, sry, 0);
-    const sole = rbox(0.28, 0.07, 0.48, 0.035, houseMat(0x2a2d36, { roughness: 0.6 }));
+    const sole = rbox(0.28, 0.075, 0.48, 0.035, houseMat(0x121316, { roughness: 0.6 }));
     put(sole, 0, -0.045, 0);
     shoe.add(sole);
-    const upper = rbox(0.24, 0.16, 0.43, 0.07, houseMat(0xf4f1e9, { roughness: 0.55 }));
+    const upper = rbox(0.24, 0.17, 0.43, 0.07, houseMat(0x262a31, { roughness: 0.55 }));
     put(upper, 0, 0.045, 0);
     shoe.add(upper);
-    const stripe = rbox(0.25, 0.055, 0.19, 0.025, houseMat(0xe2535a, { roughness: 0.5 }));
-    put(stripe, 0, 0.07, 0.02);
+    const toe = rbox(0.25, 0.11, 0.13, 0.05, matSteel);
+    put(toe, 0, 0.025, 0.175);
+    shoe.add(toe);
+    const stripe = rbox(0.25, 0.055, 0.19, 0.025, matRed);
+    put(stripe, 0, 0.08, 0.0);
     shoe.add(stripe);
     gTeen.add(shoe);
     markAction(shoe, 'gamer', 8);
   }
+  // Dumbbell on the rug
+  const dumbbell = new THREE.Group();
+  put(dumbbell, 0.62, 0.185, 2.62, 0, 0.5, 0);
+  const dbBar = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.62, 10), matSteel);
+  dbBar.rotation.z = Math.PI / 2;
+  dumbbell.add(dbBar);
+  for (const sx of [-1, 1]) {
+    const big = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.09, 18), matSteelDark);
+    big.rotation.z = Math.PI / 2;
+    big.position.x = sx * 0.33;
+    big.castShadow = true;
+    dumbbell.add(big);
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.11, 18), matRed);
+    ring.rotation.z = Math.PI / 2;
+    ring.position.x = sx * 0.33;
+    dumbbell.add(ring);
+    const small = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.165, 0.035, 18), matSteelDark);
+    small.rotation.z = Math.PI / 2;
+    small.position.x = sx * 0.40;
+    dumbbell.add(small);
+  }
+  gTeen.add(dumbbell);
+  markAction(dumbbell, 'gamer', 8);
+  // Black motorbike helmet on the floor near the gamer corner
+  const helmet = new THREE.Group();
+  put(helmet, TX + 0.52, 0.23, WALL_FRONT + 1.32, 0, -0.4, 0);
+  const shell = new THREE.Mesh(new THREE.SphereGeometry(0.21, 20, 14), houseMat(0x1b1d22, { roughness: 0.35 }));
+  shell.scale.set(1, 0.95, 1.05);
+  shell.castShadow = true;
+  helmet.add(shell);
+  const visor = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 10), houseMat(0x0c0e12, { roughness: 0.12, metalness: 0.7 }));
+  visor.scale.set(1.12, 0.52, 0.5);
+  visor.position.set(0, 0.0, 0.13);
+  helmet.add(visor);
+  const helmetStripe = new THREE.Mesh(new THREE.TorusGeometry(0.214, 0.018, 8, 28), matRed);
+  helmetStripe.rotation.x = Math.PI / 2;
+  helmetStripe.position.y = 0.015;
+  helmet.add(helmetStripe);
+  gTeen.add(helmet);
+  markAction(helmet, 'gamer', 8);
 
   /* ---------------- Build sparkles ---------------- */
   const sparkCount = 48;
@@ -1941,7 +2136,14 @@ function createCozmoHouse(scene, opts = {}) {
       cubeKinds: cubeList.map((c) => c.kind),
       cubeMarkers: ['paperclip', 'anglepoise-lamp', 'deli-slicer'],
       cubeSize: CUBE_SIZE,
-      room: { width: FLOOR_W, depth: FLOOR_D, wallWidth: WALL_W, wallHeight: WALL_H, gable: 1.26 },
+      room: {
+        width: Math.round(FLOOR_W * HOUSE_SCALE * 100) / 100,
+        depth: Math.round(FLOOR_D * HOUSE_SCALE * 100) / 100,
+        wallWidth: Math.round(WALL_W * HOUSE_SCALE * 100) / 100,
+        wallHeight: Math.round(WALL_H * HOUSE_SCALE * 100) / 100,
+        gable: Math.round(1.26 * HOUSE_SCALE * 100) / 100,
+        scale: HOUSE_SCALE,
+      },
     };
     window[infoKey] = info;
   }
@@ -1973,7 +2175,7 @@ function createCozmoHouse(scene, opts = {}) {
       const sc = 0.85 + animState.fairy * 0.25 * (still ? 0.8 : tw);
       b.mesh.scale.setScalar(sc);
     }
-    fairyLight.intensity = animState.fairy * 1.55;
+    fairyLight.intensity = animState.fairy * 1.85;
     // Gamer TV/console glow
     const tvOn = animState.gamer > 0.5;
     if (tvOn !== tvOnState) {
@@ -2004,7 +2206,7 @@ function createCozmoHouse(scene, opts = {}) {
       } else {
         cb.group.position.y = cb.baseY;
         cb.group.rotation.y = cb.baseRot;
-        cb.lightMat.emissive.setHex(0x2bb6ff);
+        cb.lightMat.emissive.setHex(0xff2d2d);
         cb.lightMat.emissiveIntensity = 0.85 + (still ? 0 : 0.14 * Math.sin(houseTime * 2.4 + i * 2.1));
       }
     }
@@ -2113,8 +2315,8 @@ function initHousePreview3D() {
   const canvasEl = document.getElementById('house-preview-3d');
   if (!card || !panel || !stageEl || !canvasEl) return;
 
-  const HOME_TARGET = new THREE.Vector3(0, 1.36, -0.30);
-  const HOME_OFFSET = new THREE.Vector3(5.6, 3.9, 12.15);
+  const HOME_TARGET = new THREE.Vector3(0, 1.36 * HOUSE_SCALE, -0.30 * HOUSE_SCALE);
+  const HOME_OFFSET = new THREE.Vector3(5.6 * HOUSE_SCALE, 3.9 * HOUSE_SCALE, 12.15 * HOUSE_SCALE);
   let renderer = null;
   let scene = null;
   let camera = null;
@@ -2126,6 +2328,7 @@ function initHousePreview3D() {
   let inView = true;
   let lastT = 0;
   let hoverT = 0;
+  let interactUntil = 0;
   let down = null;
   let raycaster = null;
   const ndc = new THREE.Vector2();
@@ -2185,6 +2388,7 @@ function initHousePreview3D() {
 
   function setPreviewExpanded(next) {
     expanded = !!next;
+    interactUntil = performance.now() + 1200;
     panel.classList.toggle('expanded', expanded);
     document.body.classList.toggle('house-preview-lock', expanded);
     const btn = document.getElementById('btn-house-3d-expand');
@@ -2226,7 +2430,7 @@ function initHousePreview3D() {
       controls.dampingFactor = 0.08;
       controls.enablePan = false;
       controls.minDistance = 4.0;
-      controls.maxDistance = 20.0;
+      controls.maxDistance = 36.0;
       controls.minPolarAngle = 0.32;
       controls.maxPolarAngle = Math.PI * 0.52;
       controls.update();
@@ -2262,7 +2466,11 @@ function initHousePreview3D() {
       canvasEl.addEventListener('dblclick', resetPreviewView);
       canvasEl.addEventListener('pointerdown', (e) => {
         down = { x: e.clientX, y: e.clientY, t: performance.now() };
+        interactUntil = performance.now() + 1500;
       });
+      canvasEl.addEventListener('wheel', () => {
+        interactUntil = performance.now() + 1500;
+      }, { passive: true });
       canvasEl.addEventListener('pointerup', (e) => {
         if (!down) return;
         const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
@@ -2279,6 +2487,7 @@ function initHousePreview3D() {
       canvasEl.addEventListener('pointermove', (e) => {
         if (e.buttons) {
           canvasEl.style.cursor = 'grabbing';
+          interactUntil = performance.now() + 1500;
           return;
         }
         const now = performance.now();
@@ -2293,7 +2502,11 @@ function initHousePreview3D() {
       resizePreview();
       renderer.setAnimationLoop((timeMs) => {
         const t = timeMs || 0;
-        if (lastT && t - lastT < 40) return; // ~25 fps is plenty for this secondary view
+        // Smooth while Cozmo builds something, the user orbits/interacts or in
+        // fullscreen; otherwise just a light ~4 fps idle so the main twin viewer
+        // and animation audio keep plenty of headroom.
+        const minGap = (expanded || performance.now() < interactUntil) ? 33 : 250;
+        if (lastT && t - lastT < minGap) return;
         const dt = Math.min(0.05, Math.max(0.001, (t - lastT) / 1000 || 0.016));
         lastT = t;
         if (document.hidden) return;
@@ -2327,6 +2540,7 @@ function initHousePreview3D() {
       pending = h;
       if (!ensurePreview()) return;
       h3d.setState(pending);
+      interactUntil = performance.now() + 1800;
     },
     housePoint: previewHousePoint,
     resetView: resetPreviewView,
@@ -2382,12 +2596,12 @@ function setupLights(scene) {
   key.position.set(4.5, 7.0, 5.5);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
-  key.shadow.camera.left = -5.8;
-  key.shadow.camera.right = 5.8;
-  key.shadow.camera.top = 5.4;
-  key.shadow.camera.bottom = -4.0;
+  key.shadow.camera.left = -6.8;
+  key.shadow.camera.right = 6.8;
+  key.shadow.camera.top = 6.6;
+  key.shadow.camera.bottom = -4.4;
   key.shadow.camera.near = 1;
-  key.shadow.camera.far = 24;
+  key.shadow.camera.far = 28;
   key.shadow.bias = -0.0005;
   scene.add(key);
   const fill = new THREE.DirectionalLight(0x6ab6ff, 1.0);

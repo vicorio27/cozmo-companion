@@ -143,7 +143,7 @@ class TestSoulServerIntegration(unittest.TestCase):
                 hub._begin_twin_session()
                 res_door = {
                     "ok": True,
-                    "built": {"id": "door", "name": {"es": "Puerta y felpudo", "en": "Door and doormat"}},
+                    "built": {"id": "door", "name": {"es": "Puerta blindada", "en": "Armoured door"}},
                 }
                 asyncio.run(hub._house_publish(res_door, "line", "es", speak=False))
                 res_cubes = {

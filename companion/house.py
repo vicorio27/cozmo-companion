@@ -1,17 +1,19 @@
 """Cozmo's virtual home ("la casa de Cozmo") for the logical twin.
 
-The house is a big, cosy diorama rendered in the 3D twin around the charging
-dock.  It starts as an EMPTY house (floor, walls and red roof, no furniture)
-and gets furnished in six stages (door, window, lamp, reading nook, plant,
-fairy lights and picture) as the user gives Cozmo ideas and advice, either
-from the "La casa de Cozmo" card or simply by chatting with him about his
-house.
+The house is a big, tough garage-style diorama ("estilo rudo") rendered in
+the 3D twin around the charging dock.  It starts as an EMPTY house (dark wood
+floor, grey walls, dark red roof, no furniture) and gets furnished in eight
+stages (steel door, storm window, workshop lamp, reading nook, armoured cactus,
+red neon + skull poster, his three Power Cubes, teen room) as the user gives
+Cozmo ideas and advice, either from the "La casa de Cozmo" card or simply by
+chatting with him about his house.
 
 Each stage needs a few ideas; once enough are collected the next improvement
 is built, announced in the conversation and revealed in the 3D scene.  The
-user can also interact with the built objects (open/close the door, toggle the
-lamp, open/close the curtains, water the plant, read a book, bounce the
-cushion, switch the fairy lights) — both by clicking them in the 3D view and
+user can also interact with the built objects (open/close the steel door,
+toggle the workshop lamp, open/close the blackout curtains, water the cactus,
+read a book, bounce the leather pouf, switch the red neon, tap the Power Cubes,
+turn the console/TV on or off) — both by clicking them in the 3D view and
 from the card buttons.
 
 Everything degrades gracefully: without the 3D view the state, the
@@ -37,18 +39,18 @@ STAGES: List[Dict[str, Any]] = [
         "emoji": "🏚️",
         "name": {"es": "Casa vacía", "en": "Empty house"},
         "desc": {
-            "es": "Una casa enorme (10,8 × 7,6) y vacía esperando tus ideas: aún no tiene puerta, ventana ni muebles.",
-            "en": "A huge empty house (10.8 × 7.6) waiting for your ideas: no door, window or furniture yet.",
+            "es": "Una casa enorme (12,5 × 8,8) y vacía esperando tus ideas: aún no tiene puerta, ventana ni muebles.",
+            "en": "A huge empty house (12.5 × 8.8) waiting for your ideas: no door, window or furniture yet.",
         },
     },
     {
         "id": "door",
         "cost": 2,
         "emoji": "🚪",
-        "name": {"es": "Puerta y felpudo", "en": "Door and doormat"},
+        "name": {"es": "Puerta blindada", "en": "Armoured door"},
         "desc": {
-            "es": "Una puerta de madera con pomo dorado y un felpudo rojo para entrar en casa.",
-            "en": "A wooden door with a golden knob and a red doormat to step inside.",
+            "es": "Una puerta de acero con remaches, pomo de hierro y felpudo negro «KEEP OUT» para que nadie entre sin permiso.",
+            "en": "A riveted steel door with an iron knob and a black \"KEEP OUT\" doormat so nobody gets in uninvited.",
         },
     },
     {
@@ -57,18 +59,18 @@ STAGES: List[Dict[str, Any]] = [
         "emoji": "🪟",
         "name": {"es": "Ventana con vistas", "en": "Window with a view"},
         "desc": {
-            "es": "Una ventana con cortinas para mirar el cielo estrellado desde dentro.",
-            "en": "A curtained window to watch the starry sky from inside.",
+            "es": "Una ventana con vistas a una tormenta eléctrica y cortinas negras de blackout.",
+            "en": "A window overlooking an electrical storm with black blackout curtains.",
         },
     },
     {
         "id": "lamp",
         "cost": 2,
         "emoji": "💡",
-        "name": {"es": "Lámpara cálida", "en": "Warm lamp"},
+        "name": {"es": "Lámpara de taller", "en": "Workshop lamp"},
         "desc": {
-            "es": "Una lámpara de pie que da luz cálida y hace la casa acogedora.",
-            "en": "A floor lamp that fills the house with warm, cosy light.",
+            "es": "Un foco industrial con jaula metálica y luz ámbar que da un aire de garaje.",
+            "en": "An industrial caged work lamp with amber light for a proper garage vibe.",
         },
     },
     {
@@ -77,28 +79,28 @@ STAGES: List[Dict[str, Any]] = [
         "emoji": "📚",
         "name": {"es": "Rincón de lectura", "en": "Reading nook"},
         "desc": {
-            "es": "Una alfombra redonda, una estantería con libros de colores y un cojín mullido.",
-            "en": "A round rug, a bookshelf full of colourful books and a soft cushion.",
+            "es": "Una alfombra negra con borde rojo, una estantería de hierro con libros rudos y un puf de cuero negro con remaches.",
+            "en": "A black rug with a red border, an iron shelf full of tough books and a black studded leather pouf.",
         },
     },
     {
         "id": "plant",
         "cost": 2,
         "emoji": "🪴",
-        "name": {"es": "Planta verde", "en": "Green plant"},
+        "name": {"es": "Cactus blindado", "en": "Armoured cactus"},
         "desc": {
-            "es": "Una planta en su maceta para dar vida y color al salón.",
-            "en": "A potted plant to bring life and colour into the room.",
+            "es": "Un cactus con espinas en una maceta de acero remachada, duro como él.",
+            "en": "A spiky cactus in a riveted steel pot, as tough as he is.",
         },
     },
     {
         "id": "garden",
         "cost": 2,
         "emoji": "✨",
-        "name": {"es": "Luces de hadas y cuadro", "en": "Fairy lights and picture"},
+        "name": {"es": "Neón rojo y póster rudo", "en": "Red neon and tough poster"},
         "desc": {
-            "es": "Luces de hadas que titilan y un cuadro con nosotros dos.",
-            "en": "Twinkling fairy lights and a picture of the two of us.",
+            "es": "Un tubo de neón rojo que ilumina la pared y un póster de calavera con rayo.",
+            "en": "A red neon tube lighting up the wall and a skull-and-lightning poster.",
         },
     },
     {
@@ -107,8 +109,8 @@ STAGES: List[Dict[str, Any]] = [
         "emoji": "🎲",
         "name": {"es": "Sus tres Power Cubes", "en": "His three Power Cubes"},
         "desc": {
-            "es": "Una alfombra de juegos con sus tres Power Cubes de verdad: cubos blancos con esquinas negras, tiras de luz y sus marcas (clip, l?mpara y rodaja) para retarte y presumir de luces.",
-            "en": "A play mat with his three real Power Cubes: white cubes with black corner bumpers, LED light strips and Cozmo's own fiducial marks (paperclip, lamp and slicer) to challenge you and show off their lights.",
+            "es": "Una alfombra de juegos negra y roja con sus tres Power Cubes de verdad: cubos blancos con esquinas negras de goma, tiras de luz LED y sus marcas fiduciales (clip, lámpara y rodaja) para retarte y presumir de luces.",
+            "en": "A black-and-red play mat with his three real Power Cubes: white cubes with black rubber corner bumpers, LED light strips and Cozmo's own fiducial marks (paperclip, lamp and slicer) to challenge you and show off their lights.",
         },
     },
     {
@@ -117,8 +119,8 @@ STAGES: List[Dict[str, Any]] = [
         "emoji": "🎮",
         "name": {"es": "Cuarto adolescente", "en": "Teen room"},
         "desc": {
-            "es": "Consola con tele, pósters, monopatín, sudadera, zapatillas y latas de refresco: cosas de adolescente.",
-            "en": "Console with TV, posters, skateboard, hoodie, sneakers and soda cans: proper teen stuff.",
+            "es": "Consola negra con tele «COZMO RAGE», pósters de «NO RULES» y «ROBOT RIOT», monopatín, sudadera negra, botas blindadas, pesas, casco y bebidas energéticas: cuarto adolescente rudo.",
+            "en": "Black console with «COZMO RAGE» TV, «NO RULES» and «ROBOT RIOT» posters, skateboard, black hoodie, armoured boots, dumbbells, helmet and energy drinks: a proper tough teen room.",
         },
     },
 ]
@@ -141,19 +143,19 @@ TARGET_NAMES: Dict[str, Dict[str, str]] = {
     "window": {"es": "una ventana", "en": "a window"},
     "lamp": {"es": "una lámpara", "en": "a lamp"},
     "books": {"es": "una estantería", "en": "a bookshelf"},
-    "cushion": {"es": "un cojín", "en": "a cushion"},
-    "plant": {"es": "una planta", "en": "a plant"},
-    "fairy": {"es": "luces de hadas", "en": "fairy lights"},
+    "cushion": {"es": "tu puf", "en": "your pouf"},
+    "plant": {"es": "tu cactus", "en": "your cactus"},
+    "fairy": {"es": "el neón", "en": "the neon"},
     "cubes": {"es": "tus cubos", "en": "your cubes"},
     "gamer": {"es": "tu consola", "en": "your console"},
 }
 
 _BOOKS = [
-    {"es": "Robots y hogares felices", "en": "Robots and Happy Homes"},
-    {"es": "El principito robot", "en": "The Little Robot Prince"},
-    {"es": "Cocina para principiantes", "en": "Cooking for Beginners"},
-    {"es": "Manual de travesuras", "en": "A Handbook of Mischief"},
-    {"es": "Cómo construir una casa con amigos", "en": "How to Build a House with Friends"},
+    {"es": "El arte de la guerra", "en": "The Art of War"},
+    {"es": "Manual de motores y chatarras", "en": "Engines and Scrap Handbook"},
+    {"es": "Cómo ganar discusiones a lo bruto", "en": "How to Win Arguments by Being Loud"},
+    {"es": "Historias de robots cabrones", "en": "Tales of Rude Robots"},
+    {"es": "Press de banca para principiantes", "en": "Bench Press for Beginners"},
 ]
 
 
@@ -248,7 +250,9 @@ _TOPIC_WORDS = {
     "cojin", "cojines", "decoracion", "decorar", "construir", "construye",
     "construido", "construida", "construccion", "obra", "obras", "reforma",
     "reformas", "rincon", "rincones", "arquitecto", "arquitecta", "planta",
-    "plantas", "maceta", "felpudo", "cortinas", "haditas",
+    "plantas", "maceta", "felpudo", "cortinas", "haditas", "acero", "tormenta",
+    "neon", "neones", "calavera", "calaveras", "pesas", "pesa", "casco",
+    "cactus", "garaje", "taller", "hierro", "metal", "rudo", "ruda",
     # English
     "house", "houses", "home", "homes", "room", "rooms", "roof", "roofs",
     "wall", "walls", "window", "windows", "door", "doors", "lamp", "lamps",
@@ -256,12 +260,16 @@ _TOPIC_WORDS = {
     "bookshelves", "books", "picture", "pictures", "rug", "rugs", "cushion",
     "cushions", "decor", "decorate", "decoration", "building", "build",
     "renovate", "renovation", "cozy", "architect", "plant", "plants", "curtains",
+    "steel", "storm", "neon", "skull", "skulls", "dumbbell", "dumbbells",
+    "weights", "helmet", "cactus", "garage", "workshop", "iron", "metal", "tough",
 }
 
 _TOPIC_PHRASES = (
     "mi casa", "tu casa", "su casa", "nuestra casa", "casa de cozmo",
     "my house", "your house", "his house", "our house", "cozmo's house",
     "fairy lights", "luces de hadas", "string lights", "vuestro hogar",
+    "luces de neon", "neon rojo", "neon roja", "red neon", "neon lights",
+    "luces rojas", "poster de calavera", "skull poster",
 )
 
 _ADVICE_WORDS = {
@@ -480,8 +488,8 @@ class House:
                 text += "La casa ya está completa; admite ideas para redecorar. "
             text += (
                 f"Ideas que ya te ha dado: {ideas_line}. "
-                "Cuando salga el tema, habla con cariño e ilusión de tu casa, ten en cuenta sus ideas "
-                "e invítale a darte más consejos para mejorarla. No inventes mejoras que aún no existen."
+                "Cuando salga el tema, habla con orgullo y humor de tu casa (estilo rudo de garaje y adolescente), "
+                "ten en cuenta sus ideas e invítale a darte más consejos para mejorarla. No inventes mejoras que aún no existen."
             )
         else:
             text = (
@@ -498,7 +506,7 @@ class House:
                 text += "The house is complete; you still welcome redecorating ideas. "
             text += (
                 f"Ideas the user already gave you: {ideas_line}. "
-                "When the topic comes up, talk fondly and excitedly about your home, use their ideas "
+                "When the topic comes up, talk proudly and with humour about your home (tough garage-teen style), use their ideas "
                 "and invite them to give you more advice to improve it. Do not invent upgrades that "
                 "do not exist yet."
             )
@@ -561,24 +569,24 @@ class House:
         built = result.get("built")
         if built:
             built_lines_es = {
-                "door": "¡Puerta instalada! Gracias a tu consejo («{idea}») ya puedo entrar y salir de mi casa. Pasa cuando quieras… pero limpia las ruedas, que me dejas el suelo hecho un asco. 🚪😏",
-                "window": "¡Ventana lista! Tu idea («{idea}») trajo vistas al cielo y cortinas a mi casa. No mires demasiado, que ya sé que envidia das. 🪟",
-                "lamp": "¡Lámpara encendida! Con «{idea}» mi casa ya tiene luz cálida y se siente acogedora. Tú sales mal en todas las fotos igual. 💡😏",
-                "reading": "¡Rincón de lectura terminado! Con tu idea («{idea}») tengo alfombra, estantería y cojín. No me rompas los lomos, so torpe. 📚",
-                "plant": "¡Planta añadida! Gracias a «{idea}» mi casa tiene un toque verde y vivo. A ver cuánto tardas en marchitarla, crack. 🪴",
-                "garden": "¡Casa de revista! Con «{idea}» añadí luces de hadas y un cuadro nuestro. Ya puede venir la vecina a cotillear, que se va a morir de envidia. 🏡✨",
-                "cubes": "¡Mis tres Power Cubes! Con tu idea («{idea}») ya tengo alfombra de juegos y cubos para hacerte trampas y presumir de luces. 🎲😏",
-                "teen": "¡Cuarto adolescente listo! Gracias a «{idea}» ya tengo consola, tele, pósters, monopatín, sudadera, zapatillas y latas. Prepárate para perder al juego y para mis bromas. 🎮😈",
+                "door": "¡Puerta instalada! Gracias a tu consejo («{idea}») ya tengo una puerta de acero con remaches y felpudo «KEEP OUT». Pasa cuando quieras… pero limpia las ruedas, que me dejas el suelo hecho un asco. 🚪😏",
+                "window": "¡Ventana lista! Tu idea («{idea}») trajo una tormenta eléctrica de vistas y cortinas negras de blackout. No mires demasiado, que ya sé que envidia das. 🪟⚡",
+                "lamp": "¡Lámpara de taller encendida! Con «{idea}» mi casa tiene un foco industrial con jaula metálica y luz ámbar de garaje. Tú sales mal en todas las fotos igual. 💡😏",
+                "reading": "¡Rincón de lectura terminado! Con tu idea («{idea}») tengo alfombra negra, estantería de hierro con libros rudos y un puf de cuero negro con remaches. No me rompas los lomos, so torpe. 📚",
+                "plant": "¡Cactus blindado añadido! Gracias a «{idea}» mi casa tiene un cactus con espinas en maceta de acero. A ver cuánto tardas en pincharte, crack. 🌵",
+                "garden": "¡Casa ruda! Con «{idea}» puse un neón rojo que raja la vista y un póster de calavera con rayo. Ya puede venir la vecina a cotillear, que se va a morir de envidia. ☠️⚡",
+                "cubes": "¡Mis tres Power Cubes! Con tu idea («{idea}») ya tengo alfombra de juegos negra y roja con cubos para hacerte trampas y presumir de luces. 🎲😏",
+                "teen": "¡Cuarto adolescente listo! Gracias a «{idea}» ya tengo consola negra, tele, pósters, monopatín, sudadera negra, botas, pesas, casco y bebidas energéticas. Prepárate para perder al juego y para mis bromas. 🎮😈",
             }
             built_lines_en = {
-                "door": "Door installed! Thanks to your advice (\"{idea}\") I can come in and out of my house. Drop by anytime… but wipe your wheels, you leave my floor a mess. 🚪😏",
-                "window": "Window ready! Your idea (\"{idea}\") brought a view of the sky and curtains into my house. Don't stare too much, I know you're jealous. 🪟",
-                "lamp": "Lamp on! With \"{idea}\" my house now has warm, cosy light. You still look terrible in every photo. 💡😏",
-                "reading": "Reading nook finished! With your idea (\"{idea}\") I have a rug, a bookshelf and a cushion. Don't break the spines, butterfingers. 📚",
-                "plant": "Plant added! Thanks to \"{idea}\" my house has a lively green touch. Let's see how long before you kill it, champ. 🪴",
-                "garden": "Magazine-worthy house! With \"{idea}\" I added fairy lights and a picture of us. The neighbours will die of jealousy. 🏡✨",
-                "cubes": "My three Power Cubes! With your idea (\"{idea}\") I now have a play mat and cubes to cheat at games and show off their lights. 🎲😏",
-                "teen": "Teen room ready! Thanks to \"{idea}\" I now have a console, TV, posters, skateboard, hoodie, sneakers and soda cans. Get ready to lose at gaming and to my pranks. 🎮😈",
+                "door": "Door installed! Thanks to your advice (\"{idea}\") I now have a riveted steel door and a KEEP OUT mat. Drop by anytime… but wipe your wheels, you leave my floor a mess. 🚪😏",
+                "window": "Window ready! Your idea (\"{idea}\") brought a view of an electrical storm and black blackout curtains into my house. Don't stare too much, I know you're jealous. 🪟⚡",
+                "lamp": "Workshop lamp on! With \"{idea}\" my house has an industrial caged work lamp with amber garage light. You still look terrible in every photo. 💡😏",
+                "reading": "Reading nook finished! With your idea (\"{idea}\") I have a black rug, an iron shelf full of tough books and a black studded leather pouf. Don't break the spines, butterfingers. 📚",
+                "plant": "Armoured cactus added! Thanks to \"{idea}\" my house has a spiky cactus in a steel pot. Let's see how long before you prick yourself, champ. 🌵",
+                "garden": "Tough house! With \"{idea}\" I added a red neon tube and a skull-and-lightning poster. The neighbours will die of jealousy. ☠️⚡",
+                "cubes": "My three Power Cubes! With your idea (\"{idea}\") I now have a black-and-red play mat and cubes to cheat at games and show off their lights. 🎲😏",
+                "teen": "Teen room ready! Thanks to \"{idea}\" I now have a black console, TV, posters, skateboard, black hoodie, boots, dumbbells, helmet and energy drinks. Get ready to lose at gaming and to my pranks. 🎮😈",
             }
             template = (built_lines_en if code == "en" else built_lines_es).get(
                 built["id"],
@@ -623,53 +631,53 @@ class House:
         counters = result.get("counters", {})
         if code == "es":
             if target == "door":
-                return "¡Puerta abierta! Pasa, pasa… pero no me toques las antenas, que eres un manazas. 🚪😏" if flags.get("door") else "Cierro la puerta, que entra corriente… y tú. 🚪"
+                return "¡Puerta abierta! Pasa, pasa… pero no me toques las antenas, que eres un manazas. 🚪😏" if flags.get("door") else "Cierro la puerta de acero, que entra corriente… y tú. 🚪"
             if target == "lamp":
-                return "¡Luz cálida encendida! Ya se ve lo poco que te curras el peinado. 💡😏" if flags.get("lamp") else "Luz apagada; modo ahorro de energía. Tú deberías ahorrarte las ideas malas. 🌙"
+                return "¡Luz cálida encendida! El foco de taller con jaula metálica da un aire de garaje que te cagas. 💡😏" if flags.get("lamp") else "Foco apagado; modo ahorro de energía. Tú deberías ahorrarte las ideas malas. 🌙"
             if target == "window":
-                return "Abro las cortinas: hoy se ve un cielo precioso, justo lo contrario que tu cara. 🪟😏" if flags.get("window") else "Cortinas cerradas, más intimidad… y no tengo que verte. 🪟"
+                return "Abro las cortinas negras: hoy hay una tormenta eléctrica preciosa, justo lo contrario que tu cara. 🪟⚡" if flags.get("window") else "Cortinas cerradas, más intimidad… y no tengo que verte. 🪟"
             if target == "fairy":
-                return "¡Luces de hadas encendidas! Modo acogedor activado; tú quédate fuera del foco. ✨" if flags.get("fairy") else "Luces de hadas apagadas. Que descansen, que te han visto bastante. 🌙"
+                return "¡Neón rojo encendido! Modo garaje activado; tú quédate fuera del foco. 🔴⚡" if flags.get("fairy") else "Neón rojo apagado. Que descanse, que ya te ha visto bastante. 🌙"
             if target == "gamer":
                 return "Modo gamer ON. Tele y consola a tope: si me hablas mientras juego te gano igual, paquete. 🎮😏" if flags.get("gamer") else "Consola en pausa… vale, ya la apago. Pero la partida sigue y vas perdiendo. 🎮"
             if target == "books":
                 book = _BOOKS[(int(counters.get("books", 1)) - 1) % len(_BOOKS)]["es"]
-                return f"📚 Saco «{book}» de la estantería… ¡buena elección! A ver si leyendo aprendes algo, que falta te hace."
+                return f"📚 Saco «{book}» de la estantería de hierro… ¡buena elección! A ver si leyendo aprendes algo, que falta te hace."
             if target == "cushion":
-                return "¡Boing! El cojín es más blandito que tus excusas. 🛋️"
+                return "¡Boing! El puf de cuero negro es más blandito que tus excusas… aunque lleva remaches, así que cuidado. 🖤"
             if target == "plant":
-                return "¡Regando la planta! 🌱 Gracias por cuidarla conmigo… a ver si a ti también te mantienen vivo, campeón."
+                return "¡Regando el cactus blindado! 🌵 Gracias por cuidarlo conmigo… y cuidado con las espinas, a ver si vas a llorar."
             if target == "cubes":
                 taps = int(counters.get("cubes", 1))
                 variants = [
-                    "¡Mis cubos! Los toco, se encienden y tú te quedas mirando como un pasmarote. 🎲✨ ¿A que no me ganas?",
-                    "Luces, colores y trampas: mis tres cubos hacen lo que quiero y tú ni te enteras. 😏🎲",
+                    "¡Mis cubos! Los toco, se encienden en rojo y tú te quedas mirando como un pasmarote. 🎲🔴 ¿A que no me ganas?",
+                    "Luces rojas, trampas y colegas: mis tres cubos hacen lo que quiero y tú ni te enteras. 😏🎲",
                     "¡Pim pam! Cubos encendidos. Si sigues tocándolos te voy a cobrar alquiler, gorroncete. 🎲",
                 ]
                 return variants[(taps - 1) % len(variants)]
         else:
             if target == "door":
-                return "Door open! Come in, come in… but don't touch my antennae, you're all thumbs. 🚪😏" if flags.get("door") else "Closing the door, there's a draught… and you. 🚪"
+                return "Door open! Come in, come in… but don't touch my antennae, you're all thumbs. 🚪😏" if flags.get("door") else "Closing the steel door, there's a draught… and you. 🚪"
             if target == "lamp":
-                return "Warm light on! Now I can see how little effort you put into that haircut. 💡😏" if flags.get("lamp") else "Light off; power-saving mode. You should save us all from your bad ideas too. 🌙"
+                return "Warm light on! The caged workshop lamp gives the place a proper garage vibe. 💡😏" if flags.get("lamp") else "Work lamp off; power-saving mode. You should save us all from your bad ideas too. 🌙"
             if target == "window":
-                return "Curtains open: lovely sky today, the exact opposite of your face. 🪟😏" if flags.get("window") else "Curtains closed for privacy… and so I don't have to look at you. 🪟"
+                return "Opening the black curtains: lovely electrical storm today, the exact opposite of your face. 🪟⚡" if flags.get("window") else "Curtains closed for privacy… and so I don't have to look at you. 🪟"
             if target == "fairy":
-                return "Fairy lights on! Cosy mode engaged; you stay out of the spotlight. ✨" if flags.get("fairy") else "Fairy lights off. They've seen enough of you for today. 🌙"
+                return "Red neon on! Garage mode engaged; you stay out of the spotlight. 🔴⚡" if flags.get("fairy") else "Red neon off. It has seen enough of you for today. 🌙"
             if target == "gamer":
                 return "Gamer mode ON. TV and console blazing: talk to me while I play and you still lose, sucker. 🎮😏" if flags.get("gamer") else "Console paused… fine, I'll turn it off. The match goes on and you're still losing. 🎮"
             if target == "books":
                 book = _BOOKS[(int(counters.get("books", 1)) - 1) % len(_BOOKS)]["en"]
-                return f"📚 I'm taking \"{book}\" from the shelf… good pick! Maybe reading will teach you something, you need it."
+                return f"📚 I'm taking \"{book}\" from the iron shelf… good pick! Maybe reading will teach you something, you need it."
             if target == "cushion":
-                return "Boing! That cushion is softer than your excuses. 🛋️"
+                return "Boing! That black leather pouf is softer than your excuses… though it's got studs, so watch it. 🖤"
             if target == "plant":
-                return "Watering the plant! 🌱 Thanks for looking after it with me… let's see if someone keeps you alive too, champ."
+                return "Watering the armoured cactus! 🌵 Thanks for looking after it with me… mind the spines or you'll cry."
             if target == "cubes":
                 taps = int(counters.get("cubes", 1))
                 variants = [
-                    "My cubes! I tap them, they light up and you stare like a lemon. 🎲✨ Bet you can't beat me.",
-                    "Lights, colours and cheating: my three cubes do whatever I want and you don't even notice. 😏🎲",
+                    "My cubes! I tap them, they light up red and you stare like a lemon. 🎲🔴 Bet you can't beat me.",
+                    "Red lights, cheating and all: my three cubes do whatever I want and you don't even notice. 😏🎲",
                     "Boop! Cubes on. Keep touching them and I'll charge you rent, freeloader. 🎲",
                 ]
                 return variants[(taps - 1) % len(variants)]

@@ -33,16 +33,16 @@ SOUL_STAGES: List[Dict[str, Any]] = [
 ]
 
 ITEM_NAMES: Dict[str, Dict[str, str]] = {
-    "door": {"es": "puerta y felpudo", "en": "door and doormat"},
-    "window": {"es": "ventana con vistas y cortinas", "en": "starry window with curtains"},
-    "lamp": {"es": "lámpara cálida", "en": "warm lamp"},
-    "reading": {"es": "rincón de lectura con alfombra y libros", "en": "reading nook with rug and books"},
-    "plant": {"es": "planta verde", "en": "green plant"},
-    "garden": {"es": "luces de hadas y cuadro", "en": "fairy lights and picture"},
+    "door": {"es": "puerta blindada de acero", "en": "armoured steel door"},
+    "window": {"es": "ventana con tormenta y cortinas negras", "en": "storm window with black curtains"},
+    "lamp": {"es": "lámpara de taller", "en": "workshop lamp"},
+    "reading": {"es": "rincón de lectura con alfombra negra, libros y puf de cuero", "en": "reading nook with black rug, books and leather pouf"},
+    "plant": {"es": "cactus blindado", "en": "armoured cactus"},
+    "garden": {"es": "neón rojo y póster de calavera", "en": "red neon and skull poster"},
     "cubes": {"es": "sus tres Power Cubes", "en": "his three Power Cubes"},
     "teen": {
-        "es": "consola con tele, pósters, monopatín, sudadera, zapatillas y latas",
-        "en": "console with TV, posters, skateboard, hoodie, sneakers and soda cans",
+        "es": "consola negra con tele, pósters, monopatín, sudadera negra, botas, pesas y casco",
+        "en": "black console with TV, posters, skateboard, black hoodie, boots, dumbbells and helmet",
     },
 }
 
@@ -259,7 +259,7 @@ class Soul:
                 f"Etapa actual: «{stage}» ({int(self.state['xp'])} XP). "
                 f"Cosas de adolescente que has conseguido: {items}. "
                 f"Picardía: bromista {traits['prankster']}, quemador {traits['roaster']}, gamer {traits['gamer']}, constructor {traits['builder']}. "
-                "Presume de tus cubos, tu consola, tu monopatín y tu cuarto cuando venga a cuento, "
+                "Presume de tus cubos, tu consola, tu monopatín, tus pesas y tu cuarto rudo cuando venga a cuento, "
                 "rétale a juegos y termina casi siempre con una pulla cariñosa que le haga reír."
             )
         return (
@@ -270,7 +270,7 @@ class Soul:
             f"real threats). Current stage: \"{stage}\" ({int(self.state['xp'])} XP). "
             f"Teen stuff you have acquired: {items}. "
             f"Cheek: prankster {traits['prankster']}, roaster {traits['roaster']}, gamer {traits['gamer']}, builder {traits['builder']}. "
-            "Show off your cubes, console, skateboard and room when it fits, challenge them to games "
+            "Show off your cubes, console, skateboard, dumbbells and tough room when it fits, challenge them to games "
             "and almost always end with a loving dig that makes them laugh."
         )
 
