@@ -31,7 +31,7 @@ class TestHouseUnit(unittest.TestCase):
         self.assertEqual(pub["next"]["id"], "door")
         self.assertEqual(len(pub["stages"]), MAX_LEVEL)
         self.assertEqual([s["id"] for s in pub["stages"]],
-                         ["door", "window", "lamp", "reading", "plant", "garden"])
+                         ["door", "window", "lamp", "reading", "plant", "garden", "cubes", "teen"])
         self.assertEqual(pub["current"]["id"], "lot")
         self.assertIn("vac\u00eda", pub["current"]["desc"].lower())
 
@@ -58,13 +58,15 @@ class TestHouseUnit(unittest.TestCase):
             "Una alfombra con estanter\u00eda y libros", "Un coj\u00edn mullido",
             "Una planta verde en su maceta", "Una regadera peque\u00f1a",
             "Luces de hadas que titilen", "Un cuadro con nosotros dos",
+            "Sus tres cubos de colores", "Una alfombra de juegos para los cubos",
+            "Consola con tele y p\u00f3sters", "Monopat\u00edn, sudadera y latas",
         ]
         built_ids = []
         for idea in ideas:
             r = h.add_advice(idea)
             if r["built"]:
                 built_ids.append(r["built"]["id"])
-        self.assertEqual(built_ids, ["window", "lamp", "reading", "plant", "garden"])
+        self.assertEqual(built_ids, ["window", "lamp", "reading", "plant", "garden", "cubes", "teen"])
         self.assertEqual(h.state["level"], MAX_LEVEL)
         pub_en = h.public("en")
         self.assertTrue(pub_en["complete"])
@@ -88,6 +90,9 @@ class TestHouseUnit(unittest.TestCase):
         r = one.interact("window")
         self.assertEqual(r["reason"], "locked")
         self.assertIn("Ventana con vistas", one.interact_reply(r, "es"))
+        r = one.interact("gamer")
+        self.assertEqual(r["reason"], "locked")
+        self.assertIn("Cuarto adolescente", one.interact_reply(r, "es"))
         self.assertTrue(one.interact("door")["ok"])
 
         h = House({"level": MAX_LEVEL})
@@ -126,6 +131,17 @@ class TestHouseUnit(unittest.TestCase):
         self.assertEqual(r["counters"]["water"], 1)
         self.assertIn("Regando", h.interact_reply(r, "es"))
         self.assertIn("Watering", h.interact_reply(h.interact("plant"), "en"))
+        r = h.interact("cubes")
+        self.assertEqual(r["counters"]["cubes"], 1)
+        self.assertIn("cubos", h.interact_reply(r, "es").lower())
+        self.assertIn("cubes", h.interact_reply(r, "en").lower())
+        r = h.interact("gamer")
+        self.assertTrue(r["flags"]["gamer"])
+        self.assertIn("Modo gamer ON", h.interact_reply(r, "es"))
+        self.assertIn("Gamer mode ON", h.interact_reply(r, "en"))
+        r = h.interact("gamer")
+        self.assertFalse(r["flags"]["gamer"])
+        self.assertIn("Consola en pausa", h.interact_reply(r, "es"))
         bad = h.interact("nope")
         self.assertFalse(bad["ok"])
         self.assertEqual(bad["reason"], "unknown")
@@ -161,6 +177,8 @@ class TestHouseUnit(unittest.TestCase):
         self.assertEqual(es["requirements"]["lamp"], 3)
         self.assertEqual(es["requirements"]["plant"], 5)
         self.assertEqual(es["requirements"]["fairy"], 6)
+        self.assertEqual(es["requirements"]["cubes"], 7)
+        self.assertEqual(es["requirements"]["gamer"], 8)
         self.assertIn("L\u00e1mpara", es["current"]["name"])
         self.assertIn("Warm lamp", en["current"]["name"])
         self.assertTrue(es["flags"]["lamp"])
@@ -179,8 +197,8 @@ class TestHouseUnit(unittest.TestCase):
         s = sanitize_state({
             "level": 99, "progress": 9,
             "ideas": ["x" * 300, {"text": " idea ", "ts": "bad"}],
-            "flags": {"lamp": 1},
-            "counters": {"water": -3, "books": "2"},
+            "flags": {"lamp": 1, "gamer": 1},
+            "counters": {"water": -3, "books": "2", "cubes": 4},
         })
         self.assertEqual(s["level"], MAX_LEVEL)
         self.assertEqual(s["progress"], 0)
@@ -188,9 +206,11 @@ class TestHouseUnit(unittest.TestCase):
         self.assertEqual(len(s["ideas"][0]["text"]), 140)
         self.assertEqual(s["ideas"][1]["text"], "idea")
         self.assertTrue(s["flags"]["lamp"])
+        self.assertTrue(s["flags"]["gamer"])
         self.assertFalse(s["flags"]["door"])
         self.assertEqual(s["counters"]["water"], 0)
         self.assertEqual(s["counters"]["books"], 2)
+        self.assertEqual(s["counters"]["cubes"], 4)
         cleaned = settings_mod.sanitize({"house": {"level": 2, "ideas": []}})
         self.assertEqual(cleaned["house"]["level"], 2)
         self.assertIsNone(settings_mod.sanitize({"house": "bad"})["house"])
@@ -234,13 +254,13 @@ class TestHouseServer(unittest.TestCase):
                     self.assertEqual(first.get("type"), "status")
                     self.assertIn("house", first)
                     self.assertEqual(first["house"]["level"], 0)
-                    self.assertEqual(first["house"]["max_level"], 6)
+                    self.assertEqual(first["house"]["max_level"], 8)
 
                     ws.send_json({"action": "house", "cmd": "state"})
                     state_msg = self._recv_until(ws, "house")
                     self.assertEqual(state_msg["house"]["level"], 0)
                     self.assertEqual(state_msg["house"]["stages"][0]["id"], "door")
-                    self.assertEqual(len(state_msg["house"]["stages"]), 6)
+                    self.assertEqual(len(state_msg["house"]["stages"]), 8)
 
                     # Advice #1 via card/WS: progress, user bubble + Cozmo line.
                     ws.send_json({"action": "house", "cmd": "advice",
@@ -293,7 +313,7 @@ class TestHouseServer(unittest.TestCase):
                     self._recv_until(ws, "chat", lambda m: m.get("role") == "user")
                     topic_reply = self._recv_until(ws, "chat", lambda m: m.get("role") == "cozmo")
                     self.assertIn("casa", topic_reply["text"].lower())
-                    self.assertIn("nivel 2/6", topic_reply["text"])
+                    self.assertIn("nivel 2/8", topic_reply["text"])
 
                     # Advice typed in normal chat also counts as an idea.
                     ws.send_json({"action": "chat", "text": "Pon una l\u00e1mpara de luz c\u00e1lida en tu casa"})

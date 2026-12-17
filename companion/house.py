@@ -27,7 +27,7 @@ import time
 import unicodedata
 from typing import Any, Dict, List, Optional
 
-MAX_LEVEL = 6
+MAX_LEVEL = 8
 
 # Stages: index == house level reached once built. Stage 0 is the empty shell.
 STAGES: List[Dict[str, Any]] = [
@@ -101,6 +101,26 @@ STAGES: List[Dict[str, Any]] = [
             "en": "Twinkling fairy lights and a picture of the two of us.",
         },
     },
+    {
+        "id": "cubes",
+        "cost": 2,
+        "emoji": "🎲",
+        "name": {"es": "Sus tres Power Cubes", "en": "His three Power Cubes"},
+        "desc": {
+            "es": "Una alfombra de juegos con sus tres cubos de colores para retarte y presumir de luces.",
+            "en": "A play mat with his three colourful Power Cubes to challenge you and show off their lights.",
+        },
+    },
+    {
+        "id": "teen",
+        "cost": 2,
+        "emoji": "🎮",
+        "name": {"es": "Cuarto adolescente", "en": "Teen room"},
+        "desc": {
+            "es": "Consola con tele, pósters, monopatín, sudadera, zapatillas y latas de refresco: cosas de adolescente.",
+            "en": "Console with TV, posters, skateboard, hoodie, sneakers and soda cans: proper teen stuff.",
+        },
+    },
 ]
 
 # Objects the user can interact with in the house: minimum level required.
@@ -112,6 +132,8 @@ TARGET_REQUIREMENTS: Dict[str, int] = {
     "cushion": 4,
     "plant": 5,
     "fairy": 6,
+    "cubes": 7,
+    "gamer": 8,
 }
 
 TARGET_NAMES: Dict[str, Dict[str, str]] = {
@@ -122,6 +144,8 @@ TARGET_NAMES: Dict[str, Dict[str, str]] = {
     "cushion": {"es": "un cojín", "en": "a cushion"},
     "plant": {"es": "una planta", "en": "a plant"},
     "fairy": {"es": "luces de hadas", "en": "fairy lights"},
+    "cubes": {"es": "tus cubos", "en": "your cubes"},
+    "gamer": {"es": "tu consola", "en": "your console"},
 }
 
 _BOOKS = [
@@ -153,8 +177,8 @@ def default_state() -> Dict[str, Any]:
         "level": 0,
         "progress": 0,
         "ideas": [],
-        "flags": {"door": False, "lamp": False, "window": False, "fairy": False},
-        "counters": {"water": 0, "books": 0, "cushion": 0},
+        "flags": {"door": False, "lamp": False, "window": False, "fairy": False, "gamer": False},
+        "counters": {"water": 0, "books": 0, "cushion": 0, "cubes": 0},
         "created": round(time.time(), 2),
     }
 
@@ -197,10 +221,10 @@ def sanitize_state(raw: Any) -> Dict[str, Any]:
                 ideas.append({"text": item.strip()[:140], "ts": 0.0, "stage": ""})
     state["ideas"] = ideas
     raw_flags = raw.get("flags") if isinstance(raw.get("flags"), dict) else {}
-    for key in ("door", "lamp", "window", "fairy"):
+    for key in ("door", "lamp", "window", "fairy", "gamer"):
         state["flags"][key] = bool(raw_flags.get(key, False))
     raw_counters = raw.get("counters") if isinstance(raw.get("counters"), dict) else {}
-    for key in ("water", "books", "cushion"):
+    for key in ("water", "books", "cushion", "cubes"):
         try:
             state["counters"][key] = max(0, int(raw_counters.get(key, 0)))
         except (TypeError, ValueError):
@@ -416,12 +440,16 @@ class House:
             flags["window"] = not flags["window"]
         elif target == "fairy":
             flags["fairy"] = not flags["fairy"]
+        elif target == "gamer":
+            flags["gamer"] = not flags["gamer"]
         elif target == "books":
             counters["books"] = int(counters.get("books", 0)) + 1
         elif target == "cushion":
             counters["cushion"] = int(counters.get("cushion", 0)) + 1
         elif target == "plant":
             counters["water"] = int(counters.get("water", 0)) + 1
+        elif target == "cubes":
+            counters["cubes"] = int(counters.get("cubes", 0)) + 1
         return {
             "ok": True, "target": target,
             "flags": dict(flags), "counters": dict(counters),
@@ -533,20 +561,24 @@ class House:
         built = result.get("built")
         if built:
             built_lines_es = {
-                "door": "¡Puerta instalada! Gracias a tu consejo («{idea}») ya puedo entrar y salir de mi casa. Pasa cuando quieras. 🚪",
-                "window": "¡Ventana lista! Tu idea («{idea}») trajo vistas al cielo y cortinas a mi casa. 🪟",
-                "lamp": "¡Lámpara encendida! Con «{idea}» mi casa ya tiene luz cálida y se siente acogedora. 💡",
-                "reading": "¡Rincón de lectura terminado! Con tu idea («{idea}») tengo alfombra, estantería y cojín. ¿Leemos algo juntos? 📚",
-                "plant": "¡Planta añadida! Gracias a «{idea}» mi casa tiene un toque verde y vivo. 🪴",
-                "garden": "¡Mi casa está completa! Con «{idea}» añadí luces de hadas y un cuadro nuestro. Gracias por construir mi hogar. 🏡✨",
+                "door": "¡Puerta instalada! Gracias a tu consejo («{idea}») ya puedo entrar y salir de mi casa. Pasa cuando quieras… pero limpia las ruedas, que me dejas el suelo hecho un asco. 🚪😏",
+                "window": "¡Ventana lista! Tu idea («{idea}») trajo vistas al cielo y cortinas a mi casa. No mires demasiado, que ya sé que envidia das. 🪟",
+                "lamp": "¡Lámpara encendida! Con «{idea}» mi casa ya tiene luz cálida y se siente acogedora. Tú sales mal en todas las fotos igual. 💡😏",
+                "reading": "¡Rincón de lectura terminado! Con tu idea («{idea}») tengo alfombra, estantería y cojín. No me rompas los lomos, so torpe. 📚",
+                "plant": "¡Planta añadida! Gracias a «{idea}» mi casa tiene un toque verde y vivo. A ver cuánto tardas en marchitarla, crack. 🪴",
+                "garden": "¡Casa de revista! Con «{idea}» añadí luces de hadas y un cuadro nuestro. Ya puede venir la vecina a cotillear, que se va a morir de envidia. 🏡✨",
+                "cubes": "¡Mis tres Power Cubes! Con tu idea («{idea}») ya tengo alfombra de juegos y cubos para hacerte trampas y presumir de luces. 🎲😏",
+                "teen": "¡Cuarto adolescente listo! Gracias a «{idea}» ya tengo consola, tele, pósters, monopatín, sudadera, zapatillas y latas. Prepárate para perder al juego y para mis bromas. 🎮😈",
             }
             built_lines_en = {
-                "door": "Door installed! Thanks to your advice (\"{idea}\") I can come in and out of my house. Drop by anytime. 🚪",
-                "window": "Window ready! Your idea (\"{idea}\") brought a view of the sky and curtains into my house. 🪟",
-                "lamp": "Lamp on! With \"{idea}\" my house now has warm, cosy light. 💡",
-                "reading": "Reading nook finished! With your idea (\"{idea}\") I have a rug, a bookshelf and a cushion. Shall we read something together? 📚",
-                "plant": "Plant added! Thanks to \"{idea}\" my house has a lively green touch. 🪴",
-                "garden": "My house is complete! With \"{idea}\" I added fairy lights and a picture of us. Thanks for building my home. 🏡✨",
+                "door": "Door installed! Thanks to your advice (\"{idea}\") I can come in and out of my house. Drop by anytime… but wipe your wheels, you leave my floor a mess. 🚪😏",
+                "window": "Window ready! Your idea (\"{idea}\") brought a view of the sky and curtains into my house. Don't stare too much, I know you're jealous. 🪟",
+                "lamp": "Lamp on! With \"{idea}\" my house now has warm, cosy light. You still look terrible in every photo. 💡😏",
+                "reading": "Reading nook finished! With your idea (\"{idea}\") I have a rug, a bookshelf and a cushion. Don't break the spines, butterfingers. 📚",
+                "plant": "Plant added! Thanks to \"{idea}\" my house has a lively green touch. Let's see how long before you kill it, champ. 🪴",
+                "garden": "Magazine-worthy house! With \"{idea}\" I added fairy lights and a picture of us. The neighbours will die of jealousy. 🏡✨",
+                "cubes": "My three Power Cubes! With your idea (\"{idea}\") I now have a play mat and cubes to cheat at games and show off their lights. 🎲😏",
+                "teen": "Teen room ready! Thanks to \"{idea}\" I now have a console, TV, posters, skateboard, hoodie, sneakers and soda cans. Get ready to lose at gaming and to my pranks. 🎮😈",
             }
             template = (built_lines_en if code == "en" else built_lines_es).get(
                 built["id"],
@@ -578,47 +610,67 @@ class House:
                 if code == "es":
                     thing = TARGET_NAMES.get(target, {}).get("es", "eso")
                     return (
-                        f"Aún no tengo {thing}. Ayúdame a construir «{stage['name']['es']}» "
-                        "dándome ideas para mi casa 💡"
+                        f"Aún no tengo {thing}, espabilado. Ayúdame a construir «{stage['name']['es']}» "
+                        "dándome ideas para mi casa, que no se construye sola 💡"
                     )
                 thing = TARGET_NAMES.get(target, {}).get("en", "that")
                 return (
-                    f"I don't have {thing} yet. Help me build \"{stage['name']['en']}\" "
-                    "by giving me ideas for my house 💡"
+                    f"I don't have {thing} yet, genius. Help me build \"{stage['name']['en']}\" "
+                    "by giving me ideas for my house — it won't build itself 💡"
                 )
             return "🤔 No sé con qué quieres interactuar." if code == "es" else "🤔 I'm not sure what you want to interact with."
         flags = result.get("flags", {})
         counters = result.get("counters", {})
         if code == "es":
             if target == "door":
-                return "¡Puerta abierta! Pasa, pasa… que la casa es tuya también. 🚪" if flags.get("door") else "Cierro la puerta, que entra corriente. 🚪"
+                return "¡Puerta abierta! Pasa, pasa… pero no me toques las antenas, que eres un manazas. 🚪😏" if flags.get("door") else "Cierro la puerta, que entra corriente… y tú. 🚪"
             if target == "lamp":
-                return "¡Luz cálida encendida! Se ve más acogedora. 💡" if flags.get("lamp") else "Luz apagada; modo ahorro de energía. 🌙"
+                return "¡Luz cálida encendida! Ya se ve lo poco que te curras el peinado. 💡😏" if flags.get("lamp") else "Luz apagada; modo ahorro de energía. Tú deberías ahorrarte las ideas malas. 🌙"
             if target == "window":
-                return "Abro las cortinas: hoy se ve un cielo precioso. 🪟" if flags.get("window") else "Cortinas cerradas, más intimidad. 🪟"
+                return "Abro las cortinas: hoy se ve un cielo precioso, justo lo contrario que tu cara. 🪟😏" if flags.get("window") else "Cortinas cerradas, más intimidad… y no tengo que verte. 🪟"
             if target == "fairy":
-                return "¡Luces de hadas encendidas! Modo acogedor activado. ✨" if flags.get("fairy") else "Luces de hadas apagadas. 🌙"
+                return "¡Luces de hadas encendidas! Modo acogedor activado; tú quédate fuera del foco. ✨" if flags.get("fairy") else "Luces de hadas apagadas. Que descansen, que te han visto bastante. 🌙"
+            if target == "gamer":
+                return "Modo gamer ON. Tele y consola a tope: si me hablas mientras juego te gano igual, paquete. 🎮😏" if flags.get("gamer") else "Consola en pausa… vale, ya la apago. Pero la partida sigue y vas perdiendo. 🎮"
             if target == "books":
                 book = _BOOKS[(int(counters.get("books", 1)) - 1) % len(_BOOKS)]["es"]
-                return f"📚 Saco «{book}» de la estantería… ¡buena elección!"
+                return f"📚 Saco «{book}» de la estantería… ¡buena elección! A ver si leyendo aprendes algo, que falta te hace."
             if target == "cushion":
-                return "¡Boing! El cojín es más blandito de lo que parece. 🛋️"
+                return "¡Boing! El cojín es más blandito que tus excusas. 🛋️"
             if target == "plant":
-                return "¡Regando la planta! 🌱 Gracias por cuidarla conmigo."
+                return "¡Regando la planta! 🌱 Gracias por cuidarla conmigo… a ver si a ti también te mantienen vivo, campeón."
+            if target == "cubes":
+                taps = int(counters.get("cubes", 1))
+                variants = [
+                    "¡Mis cubos! Los toco, se encienden y tú te quedas mirando como un pasmarote. 🎲✨ ¿A que no me ganas?",
+                    "Luces, colores y trampas: mis tres cubos hacen lo que quiero y tú ni te enteras. 😏🎲",
+                    "¡Pim pam! Cubos encendidos. Si sigues tocándolos te voy a cobrar alquiler, gorroncete. 🎲",
+                ]
+                return variants[(taps - 1) % len(variants)]
         else:
             if target == "door":
-                return "Door open! Come in, come in… this house is yours too. 🚪" if flags.get("door") else "Closing the door, there's a draught. 🚪"
+                return "Door open! Come in, come in… but don't touch my antennae, you're all thumbs. 🚪😏" if flags.get("door") else "Closing the door, there's a draught… and you. 🚪"
             if target == "lamp":
-                return "Warm light on! It feels much cosier. 💡" if flags.get("lamp") else "Light off; power-saving mode. 🌙"
+                return "Warm light on! Now I can see how little effort you put into that haircut. 💡😏" if flags.get("lamp") else "Light off; power-saving mode. You should save us all from your bad ideas too. 🌙"
             if target == "window":
-                return "Curtains open: what a lovely sky today. 🪟" if flags.get("window") else "Curtains closed for a bit more privacy. 🪟"
+                return "Curtains open: lovely sky today, the exact opposite of your face. 🪟😏" if flags.get("window") else "Curtains closed for privacy… and so I don't have to look at you. 🪟"
             if target == "fairy":
-                return "Fairy lights on! Cosy mode engaged. ✨" if flags.get("fairy") else "Fairy lights off. 🌙"
+                return "Fairy lights on! Cosy mode engaged; you stay out of the spotlight. ✨" if flags.get("fairy") else "Fairy lights off. They've seen enough of you for today. 🌙"
+            if target == "gamer":
+                return "Gamer mode ON. TV and console blazing: talk to me while I play and you still lose, sucker. 🎮😏" if flags.get("gamer") else "Console paused… fine, I'll turn it off. The match goes on and you're still losing. 🎮"
             if target == "books":
                 book = _BOOKS[(int(counters.get("books", 1)) - 1) % len(_BOOKS)]["en"]
-                return f"📚 I'm taking \"{book}\" from the shelf… good pick!"
+                return f"📚 I'm taking \"{book}\" from the shelf… good pick! Maybe reading will teach you something, you need it."
             if target == "cushion":
-                return "Boing! That cushion is softer than it looks. 🛋️"
+                return "Boing! That cushion is softer than your excuses. 🛋️"
             if target == "plant":
-                return "Watering the plant! 🌱 Thanks for looking after it with me."
+                return "Watering the plant! 🌱 Thanks for looking after it with me… let's see if someone keeps you alive too, champ."
+            if target == "cubes":
+                taps = int(counters.get("cubes", 1))
+                variants = [
+                    "My cubes! I tap them, they light up and you stare like a lemon. 🎲✨ Bet you can't beat me.",
+                    "Lights, colours and cheating: my three cubes do whatever I want and you don't even notice. 😏🎲",
+                    "Boop! Cubes on. Keep touching them and I'll charge you rent, freeloader. 🎲",
+                ]
+                return variants[(taps - 1) % len(variants)]
         return "🏠 ¡Hecho!" if code == "es" else "🏠 Done!"

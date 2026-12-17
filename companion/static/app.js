@@ -144,19 +144,24 @@ const I18N = {
     house_advice_ph: "Dale una idea para su casa…", house_advice_aria: "Idea para la casa de Cozmo",
     house_advice_btn: "💡 Consejo",
     house_talk_btn: "💬 Hablar de su casa", house_home_btn: "🏠 Llamarle a casa",
-    house_tip: "También cuenta en el chat: «pon una ventana…», «añade una lámpara…». Cada 2 ideas buenas construye la siguiente mejora.",
+    house_tip: "También cuenta en el chat: «pon una puerta…», «añade una lámpara…». Cada 2 ideas buenas construye la siguiente mejora; su alma adolescente se sincroniza con el hardware al encenderlo.",
     house_ideas_title: "Ideas que le has dado", house_ideas_none: "Aún no le has dado ideas. ¡Cuéntale cómo mejorar su casa!",
     house_progress: "{p}/{n} ideas para «{name}»", house_maxed: "¡Mi casa está completa! Sigue dándome ideas para redecorar.",
     house_built_badge: "Hecho", house_stage_next: "Siguiente", house_stage_pending: "Pendiente",
     house_act_door: "Puerta", house_act_lamp: "Lámpara", house_act_window: "Ventana",
     house_act_books: "Leer", house_act_cushion: "Cojín", house_act_plant: "Regar planta", house_act_fairy: "Luces de hadas",
+    house_act_cubes: "Cubos", house_act_gamer: "Consola",
     house_locked_title: "Aún no construido: consigue «{name}»",
     house_state_on: "ON", house_state_off: "OFF",
     house_chip_1: "Pon una puerta de madera con felpudo", house_chip_2: "Una ventana para ver las estrellas",
     house_chip_3: "Una lámpara de luz cálida", house_chip_4: "Una alfombra con estantería y libros",
     house_chip_5: "Una planta verde en su maceta", house_chip_6: "Luces de hadas y un cuadro nuestro",
+    house_chip_7: "Sus tres cubos de colores", house_chip_8: "Consola, pósters y monopatín",
     house_ask_text: "¿Cómo va tu casa, Cozmo? Cuéntame y te doy ideas.",
     house_empty_idea: "Escribe o elige una idea para su casa 💡",
+    soul_line: "🧬 Alma adolescente: {stage} · {n} cosas conseguidas · {sync}",
+    soul_sync_pending: "pendiente de encender el hardware",
+    soul_sync_done: "sincronizada con el hardware",
     dev_tab: "Desarrollo",
     photos_refresh: "Recargar galería",
     photos_empty: "Sin fotos todavía. Pulsa 📸 y aparecerán aquí.",
@@ -298,19 +303,24 @@ const I18N = {
     house_advice_ph: "Give him an idea for his house…", house_advice_aria: "Idea for Cozmo's house",
     house_advice_btn: "💡 Advice",
     house_talk_btn: "💬 Talk about his house", house_home_btn: "🏠 Call him home",
-    house_tip: "It also works in chat: \"put a window…\", \"add a lamp…\". Every 2 good ideas he builds the next upgrade.",
+    house_tip: "It also works in chat: \"put a door…\", \"add a lamp…\". Every 2 good ideas he builds the next upgrade; his teen soul syncs to the hardware when it powers on.",
     house_ideas_title: "Ideas you've given him", house_ideas_none: "No ideas yet. Tell him how to improve his house!",
     house_progress: "{p}/{n} ideas for \"{name}\"", house_maxed: "My house is complete! Keep the redecorating ideas coming.",
     house_built_badge: "Done", house_stage_next: "Next", house_stage_pending: "Pending",
     house_act_door: "Door", house_act_lamp: "Lamp", house_act_window: "Window",
     house_act_books: "Read", house_act_cushion: "Cushion", house_act_plant: "Water plant", house_act_fairy: "Fairy lights",
+    house_act_cubes: "Cubes", house_act_gamer: "Console",
     house_locked_title: "Not built yet: unlock \"{name}\"",
     house_state_on: "ON", house_state_off: "OFF",
     house_chip_1: "Put in a wooden door with a doormat", house_chip_2: "A window to watch the stars",
     house_chip_3: "A warm floor lamp", house_chip_4: "A rug with a bookshelf and books",
     house_chip_5: "A green potted plant", house_chip_6: "Fairy lights and a picture of us",
+    house_chip_7: "His three colourful cubes", house_chip_8: "Console, posters and skateboard",
     house_ask_text: "How's your house doing, Cozmo? Tell me and I'll give you ideas.",
     house_empty_idea: "Type or pick an idea for his house 💡",
+    soul_line: "🧬 Teen soul: {stage} · {n} things acquired · {sync}",
+    soul_sync_pending: "pending hardware power-up",
+    soul_sync_done: "synced to the hardware",
     dev_tab: "Developer",
     photos_refresh: "Reload gallery",
     photos_empty: "No photos yet. Press 📸 and they'll appear here.",
@@ -700,6 +710,7 @@ function handleMessage(msg) {
     case "sim_anim": onSimAnim(msg); break;
     case "sim_anim_end": onSimAnimEnd(msg); break;
     case "house": onHouse(msg); break;
+    case "soul": onSoul(msg); break;
     case "pong": break;
   }
 }
@@ -772,9 +783,31 @@ function onHouse(msg) {
   if (!msg || !msg.house) return;
   state.house = msg.house;
   renderHouse(msg.house);
+  if (msg.soul) {
+    state.soul = msg.soul;
+    renderSoul(msg.soul);
+  }
 }
 
-const HOUSE_TOGGLES = new Set(["door", "lamp", "window", "fairy"]);
+function onSoul(msg) {
+  if (!msg || !msg.soul) return;
+  state.soul = msg.soul;
+  renderSoul(msg.soul);
+}
+
+function renderSoul(soul) {
+  const el = $("house-soul");
+  if (!el || !soul) return;
+  state.soul = soul;
+  el.textContent = tf("soul_line", {
+    stage: soul.stage || "—",
+    n: (soul.acquired || []).length,
+    sync: soul.pending_hardware ? t("soul_sync_pending") : t("soul_sync_done"),
+  });
+  el.title = (soul.acquired || []).map((i) => i.name).join(", ");
+}
+
+const HOUSE_TOGGLES = new Set(["door", "lamp", "window", "fairy", "gamer"]);
 
 function renderHouse(h) {
   if (!h) return;
@@ -836,7 +869,7 @@ function renderHouse(h) {
   const chips = $("house-idea-chips");
   if (chips) {
     chips.innerHTML = "";
-    for (let i = 1; i <= 6; i++) {
+    for (let i = 1; i <= 8; i++) {
       const txt = t("house_chip_" + i);
       const b = document.createElement("button");
       b.type = "button";
@@ -895,7 +928,7 @@ function renderHouse(h) {
       if (stEl) stEl.textContent = built ? (on ? t("house_state_on") : t("house_state_off")) : "";
     } else {
       btn.classList.remove("active");
-      const n = target === "books" ? counters.books : target === "cushion" ? counters.cushion : counters.water;
+      const n = target === "books" ? counters.books : target === "cushion" ? counters.cushion : target === "cubes" ? counters.cubes : counters.water;
       if (stEl) stEl.textContent = built && n ? "×" + n : "";
     }
   });
@@ -1052,6 +1085,7 @@ function onStatus(s) {
   const houseCard = $("card-house");
   if (houseCard) houseCard.style.display = s.sim_mode ? "" : "none";
   if (s.house) renderHouse(s.house);
+  if (s.soul) renderSoul(s.soul);
 
   // Telemetry + animation picker
   renderTelemetry(s.telemetry);

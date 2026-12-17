@@ -1003,3 +1003,9 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; gap: 5
 .house-actions .btn { display: inline-flex; align-items: center; gap: 4px; }
 .house-act-state { font-size: 0.68rem; font-weight: 700; opacity: 0.85; }
 .house-nav { margin-top: 4px; }
+.house-soul {
+  font-size: 0.8rem; color: #bfe3ff; background: rgba(77, 163, 255, 0.10);
+  border: 1px solid rgba(77, 163, 255, 0.35); border-radius: 8px;
+  padding: 6px 9px; line-height: 1.35;
+}
+.house-soul:empty { display: none; }

@@ -68,6 +68,7 @@ from .pet_mode import OBJECT_NAMES, SEARCH_LINES, PetMode, object_query
 from .recorder import VideoRecorder
 from .robot import AUTO_RETURN_VOLTAGE, HEARTBEAT_TIMEOUT_SECS, Robot, dock_staging_pose, same_pose_origin, should_auto_return
 from .settings import DEFAULT_PROFILE, load_settings, save_settings
+from .soul import Soul, load_soul, save_soul
 from .sim_robot import SimRobot
 from .social import bollos_setup, is_placating, is_user_down, parse_spoken_number, pick_angry, pick_checkin_line, pick_friend_support, pick_greeting, pick_grudge, pick_grudge_forgive, pick_joke, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock, pick_soft_angry, pick_song, random_bollos_target
 from .stt import VoskListener, stt_available
@@ -523,6 +524,9 @@ class Hub:
         # Cozmo's virtual home (twin 3D): persisted in settings["house"] so it
         # follows the transactional twin session (Discard restores it).
         self.house = House(self.settings.get("house"))
+        # Canonical growing teen soul: personality growth in the twin syncs to
+        # data/twin_soul.json and wakes up with the physical Cozmo.
+        self.soul = Soul(load_soul(config.data_dir))
         saved_lang = self.settings.get("lang")
         if saved_lang in LOG_STRINGS:
             self.lang = saved_lang
@@ -1223,6 +1227,7 @@ class Hub:
             "face_text": getattr(self.robot, "face_text", ""),
             "face_expressions": expression_list(self.lang),
             "house": self.house.public(self.lang),
+            "soul": self.soul.public(self.lang),
             "lang": self.lang,
             "version": __version__,
         }
@@ -2266,6 +2271,8 @@ class Hub:
                 else:
                     face = "sad"
                 self.robot.submit(self._safe(self.robot.set_face, face))
+            if acid:
+                self._soul_record_roast_ts()
             self.memory.add(
                 KIND_COZMO, reply, lang=reply_lang, emotion=reply_emotion, person_id=person_id
             )
@@ -2310,6 +2317,9 @@ class Hub:
             house_ctx = self.house.prompt_context(reply_lang)
             if house_ctx:
                 knowledge = f"{knowledge}\n{house_ctx}"
+            soul_ctx = self.soul.prompt_context(reply_lang)
+            if soul_ctx:
+                knowledge = f"{knowledge}\n{soul_ctx}"
         except Exception:  # noqa: BLE001
             pass
         llm_started = time.perf_counter()
@@ -2393,7 +2403,12 @@ class Hub:
     ) -> None:
         """Broadcast a house change/reply and make Cozmo react on the robot."""
         if changed:
-            await self.broadcast({"type": "house", "house": self.house.public(self.lang)})
+            self._soul_record_house(res)
+            await self.broadcast({
+                "type": "house",
+                "house": self.house.public(self.lang),
+                "soul": self.soul.public(self.lang),
+            })
         await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
         self.memory.add(KIND_COZMO, line, lang=reply_lang, emotion="happy")
         built = res.get("built") if isinstance(res, dict) else None
@@ -2416,12 +2431,12 @@ class Hub:
             self._speak_async(line, lang=reply_lang)
 
     async def _handle_house_action(self, msg: dict, ws: WebSocket) -> None:
-        """WebSocket action ``house``: state, advice, interact, go_home, reset."""
         cmd = str(msg.get("cmd") or "state").strip().lower()
         es = self.lang == "es"
         if cmd == "state":
             await ws.send_text(json.dumps(
-                {"type": "house", "house": self.house.public(self.lang)},
+                {"type": "house", "house": self.house.public(self.lang),
+                 "soul": self.soul.public(self.lang)},
                 ensure_ascii=False,
             ))
             return
@@ -2492,7 +2507,11 @@ class Hub:
         if cmd == "reset":
             self.house.reset()
             self._save_settings(house=self.house.to_dict())
-            await self.broadcast({"type": "house", "house": self.house.public(self.lang)})
+            await self.broadcast({
+                "type": "house",
+                "house": self.house.public(self.lang),
+                "soul": self.soul.public(self.lang),
+            })
             await self.log_to_ui(
                 "🏗️ Casa de Cozmo reiniciada." if es else "🏗️ Cozmo's house reset.",
                 "info",
@@ -5522,6 +5541,80 @@ class Hub:
         await self.broadcast(self.status())
         return had
 
+    # ------------------------------------------------------------------
+    # Growing teen soul (personality growth synced twin <-> hardware)
+    # ------------------------------------------------------------------
+
+    def _save_soul(self) -> None:
+        try:
+            self.soul.state = save_soul(self.config.data_dir, self.soul.to_dict())
+        except Exception:  # noqa: BLE001
+            log.exception("Could not save twin soul")
+
+    def _soul_record_house(self, res: dict) -> None:
+        """Feed house builds/interactions into the growing teen soul."""
+        try:
+            if not isinstance(res, dict):
+                return
+            built = res.get("built")
+            if built and built.get("id"):
+                self.soul.record_build(str(built["id"]), int(self.house.state.get("level", 0)))
+                self._save_soul()
+                return
+            target = res.get("target")
+            if res.get("ok") and target in (
+                "door", "window", "lamp", "books", "cushion", "plant",
+                "fairy", "cubes", "gamer",
+            ):
+                self.soul.record_interaction(str(target))
+                self._save_soul()
+        except Exception:  # noqa: BLE001
+            log.exception("Could not record twin soul growth from house")
+
+    def _soul_record_roast_ts(self) -> None:
+        """Record a roast exchange (acid banter) in the growing teen soul."""
+        try:
+            self.soul.record_roast()
+            self._save_soul()
+            self.broadcast_ts({"type": "soul", "soul": self.soul.public(self.lang)})
+        except Exception:  # noqa: BLE001
+            log.exception("Could not record twin soul roast")
+
+    async def _sync_twin_soul_hardware(self, announce: bool = True) -> bool:
+        """Hardware Cozmo powers on with the canonical growing twin soul.
+
+        The twin writes its personality growth to ``data/twin_soul.json`` even
+        before/without "Accept": that soul (teen stage, acquired things, cheek)
+        is loaded here when the real robot connects and becomes part of his
+        way of being (LLM prompt, greeting line, memory of his stuff).
+        """
+        if isinstance(self.robot, SimRobot):
+            return False
+        fresh = Soul(load_soul(self.config.data_dir))
+        changed = bool(fresh.state.get("pending_hardware"))
+        self.soul = fresh
+        if not changed:
+            return False
+        fresh.state["pending_hardware"] = False
+        fresh.state["updated_at"] = round(time.time(), 2)
+        self._save_soul()
+        es = self.lang == "es"
+        if announce:
+            line = fresh.connect_line(self.lang)
+            await self.broadcast({"type": "soul", "soul": fresh.public(self.lang)})
+            await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
+            self.memory.add(KIND_COZMO, line, lang=self.lang, emotion="smug")
+            await self.log_to_ui(
+                f"🧬 Alma adolescente sincronizada al encender el hardware: {fresh.stage_name(self.lang)}."
+                if es else
+                f"🧬 Teen soul synced on hardware power-up: {fresh.stage_name(self.lang)}.",
+                "ok",
+            )
+            if self.robot.connected:
+                self.robot.submit(self._safe(self.robot.set_face, "smug"))
+                self._speak_async(line)
+        return True
+
     async def _maybe_twin_soul_notice(self) -> bool:
         """Hardware Cozmo notices changes accepted from his twin while offline."""
         if isinstance(self.robot, SimRobot):
@@ -5629,6 +5722,10 @@ class Hub:
         except Exception:  # noqa: BLE001
             pass
         self.robot = new_robot
+        if not want_sim:
+            # Hardware Cozmo inherits the canonical growing twin soul at boot;
+            # it is announced when the physical robot actually connects.
+            self.soul = Soul(load_soul(self.config.data_dir))
         self._camera_manual_off = False
         self._face_present = False
         self._last_faces_info = {"faces": 0, "ts": 0.0}
@@ -5759,10 +5856,15 @@ class Hub:
                 self._safe(self.robot.set_face, EMOTION_FACE.get("happy", "happy"))
             )
             self.robot.submit(self._safe(self.robot.move_head, 0.5))
+            noticed = False
             try:
-                await self._maybe_twin_soul_notice()
+                noticed = await self._maybe_twin_soul_notice()
             except Exception:  # noqa: BLE001
                 log.exception("Twin soul notice failed")
+            try:
+                await self._sync_twin_soul_hardware(announce=not noticed)
+            except Exception:  # noqa: BLE001
+                log.exception("Twin soul hardware sync failed")
         else:
             await self.log_to_ui(f"{self.t('connect_failed')} ({message})", "error")
         await self.broadcast(self.status())
