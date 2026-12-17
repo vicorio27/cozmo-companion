@@ -127,7 +127,54 @@ STAGES: List[Dict[str, Any]] = [
     },
 ]
 
-# Objects the user can interact with in the house: minimum level required.
+TARGET_STAGE: Dict[str, str] = {
+    "door": "door",
+    "window": "window",
+    "lamp": "lamp",
+    "books": "reading",
+    "cushion": "reading",
+    "plant": "plant",
+    "fairy": "garden",
+    "cubes": "cubes",
+    "gamer": "teen",
+}
+STAGE_IDS: List[str] = [st["id"] for st in STAGES[1:]]
+STAGES_BY_ID: Dict[str, Dict[str, Any]] = {st["id"]: st for st in STAGES}
+
+# Soul tier -> how the house aspect evolves (seen in the 3D decorations).
+TIER_INFO: Dict[str, Dict[str, Dict[str, str]]] = {
+    "rookie": {
+        "name": {"es": "Casa ruda de garaje", "en": "Tough garage house"},
+        "desc": {
+            "es": "Paredes grises, suelo de madera oscura y estilo rudo sin adornos extra.",
+            "en": "Grey walls, dark wood floor and a bare tough look with no extras yet.",
+        },
+    },
+    "sassy": {
+        "name": {"es": "Casa burlona", "en": "Sassy house"},
+        "desc": {
+            "es": "Neón LED rojo bajo la pared y cartel «COZMO'S GARAGE» sobre la ventana.",
+            "en": "Red LED underglow and a \"COZMO'S GARAGE\" banner above the window.",
+        },
+    },
+    "rebel": {
+        "name": {"es": "Casa rebelde", "en": "Rebellious house"},
+        "desc": {
+            "es": "Altavoces apilados en el garaje y grafiti «RIOT» en la pared.",
+            "en": "Stacked speakers in the garage and a \"RIOT\" graffiti on the wall.",
+        },
+    },
+    "legend": {
+        "name": {"es": "Casa legendaria", "en": "Legendary house"},
+        "desc": {
+            "es": "Corona dorada en el tejado, molduras doradas y cartel «LEGEND».",
+            "en": "Golden crown on the roof, gold trim and a \"LEGEND\" sign.",
+        },
+    },
+}
+
+# Canonical requirements kept for the public view/UI (actual unlocking uses
+# the built stage set, so the build order can follow the user's personality).
 TARGET_REQUIREMENTS: Dict[str, int] = {
     "door": 1,
     "window": 2,
@@ -191,6 +238,7 @@ def _norm_idea(text: str) -> str:
 def default_state() -> Dict[str, Any]:
     return {
         "level": 0,
+        "built": [],
         "progress": 0,
         "ideas": [],
         "flags": {"door": False, "lamp": False, "window": False, "fairy": False, "gamer": False},
@@ -204,20 +252,30 @@ def sanitize_state(raw: Any) -> Dict[str, Any]:
     state = default_state()
     if not isinstance(raw, dict):
         return state
-    try:
-        level = int(raw.get("level", 0))
-    except (TypeError, ValueError):
-        level = 0
-    level = max(0, min(MAX_LEVEL, level))
-    state["level"] = level
+    built: List[str] = []
+    raw_built = raw.get("built")
+    if isinstance(raw_built, list):
+        for item in raw_built:
+            sid = str(item or "").strip().lower()
+            if sid in STAGE_IDS and sid not in built:
+                built.append(sid)
+    else:
+        try:
+            level_in = int(raw.get("level", 0))
+        except (TypeError, ValueError):
+            level_in = 0
+        level_in = max(0, min(MAX_LEVEL, level_in))
+        built = STAGE_IDS[:level_in]
+    state["built"] = built
+    state["level"] = len(built)
     try:
         progress = int(raw.get("progress", 0))
     except (TypeError, ValueError):
         progress = 0
-    if level >= MAX_LEVEL:
+    if len(built) >= MAX_LEVEL:
         progress = 0
     else:
-        cost = STAGES[level + 1]["cost"]
+        cost = max(int(st["cost"]) for st in STAGES[1:])
         progress = max(0, min(cost - 1, progress))
     state["progress"] = progress
     ideas: List[Dict[str, Any]] = []
@@ -344,8 +402,10 @@ def looks_like_advice(text: str) -> bool:
 class House:
     """Mutable house state with all the conversation/interaction rules."""
 
-    def __init__(self, raw: Optional[dict] = None) -> None:
+    def __init__(self, raw: Optional[dict] = None, order: Optional[List[str]] = None) -> None:
         self.state = sanitize_state(raw)
+        self.order = _user_profile._clean_order(order or _user_profile.CANONICAL_ORDER)
+        self.tier = "rookie"
 
     # -- persistence -------------------------------------------------------
 
@@ -355,26 +415,70 @@ class House:
     def reset(self) -> None:
         self.state = default_state()
 
+    # -- personality-driven order / tier -----------------------------------
+
+    def set_order(self, order: Optional[List[str]]) -> None:
+        self.order = _user_profile._clean_order(order or _user_profile.CANONICAL_ORDER)
+
+    def set_tier(self, stage_id: Any) -> None:
+        key = str(stage_id or "rookie").strip().lower()
+        self.tier = key if key in ("rookie", "sassy", "rebel", "legend") else "rookie"
+
+    def built_ids(self) -> List[str]:
+        return list(self.state.get("built") or [])
+
+    def next_stage(self) -> Optional[Dict[str, Any]]:
+        built = set(self.state.get("built") or [])
+        for sid in self.order:
+            if sid not in built:
+                return STAGES_BY_ID[sid]
+        return None
+
+    def current_stage(self) -> Dict[str, Any]:
+        built = self.state.get("built") or []
+        if not built:
+            return STAGES[0]
+        return STAGES_BY_ID.get(built[-1], STAGES[0])
+
+    def _advance(self) -> Optional[Dict[str, Any]]:
+        state = self.state
+        nxt = self.next_stage()
+        if nxt is None:
+            return None
+        state["progress"] = int(state.get("progress", 0)) + 1
+        if state["progress"] >= int(nxt["cost"]):
+            state["progress"] = 0
+            built = list(state.get("built") or [])
+            if nxt["id"] not in built:
+                built.append(nxt["id"])
+            state["built"] = built
+            state["level"] = len(built)
+            return nxt
+        return None
+
     # -- public view -------------------------------------------------------
 
     def public(self, lang: str = "es") -> Dict[str, Any]:
         code = _lang_code(lang)
         state = self.state
-        level = int(state["level"])
-        current = STAGES[level]
-        nxt = STAGES[level + 1] if level < MAX_LEVEL else None
+        built = list(state.get("built") or [])
+        built_set = set(built)
+        level = len(built)
+        current = self.current_stage()
+        nxt = self.next_stage()
         stages_out = []
         for idx, stage in enumerate(STAGES):
             if idx == 0:
                 continue
+            sid = stage["id"]
             stages_out.append({
-                "id": stage["id"],
+                "id": sid,
                 "level": idx,
                 "emoji": stage["emoji"],
                 "name": stage["name"][code],
                 "desc": stage["desc"][code],
-                "built": level >= idx,
-                "active": level == idx,
+                "built": sid in built_set,
+                "active": sid == current["id"],
                 "cost": int(stage["cost"]),
             })
         next_out = None
@@ -415,6 +519,12 @@ class House:
             "flags": dict(state["flags"]),
             "counters": dict(state["counters"]),
             "requirements": dict(TARGET_REQUIREMENTS),
+            "target_stages": dict(TARGET_STAGE),
+            "built": built,
+            "order": list(self.order),
+            "tier": self.tier,
+            "tier_name": TIER_INFO[self.tier]["name"][code],
+            "tier_desc": TIER_INFO[self.tier]["desc"][code],
         }
 
     # -- mutations ---------------------------------------------------------
@@ -434,15 +544,9 @@ class House:
         state["ideas"].append({"text": clean, "ts": round(time.time(), 2), "stage": ""})
         if len(state["ideas"]) > 40:
             state["ideas"] = state["ideas"][-40:]
-        level = int(state["level"])
-        if level < MAX_LEVEL:
-            state["progress"] = int(state["progress"]) + 1
-            cost = int(STAGES[level + 1]["cost"])
-            if state["progress"] >= cost:
-                state["level"] = level + 1
-                state["progress"] = 0
-                built = STAGES[level + 1]
-                state["ideas"][-1]["stage"] = built["id"]
+        built = self._advance()
+        if built:
+            state["ideas"][-1]["stage"] = built["id"]
         return {"ok": True, "text": clean, "counted": True, "duplicate": False,
                 "built": built}
 
@@ -453,22 +557,16 @@ class House:
             return {"ok": False, "reason": "empty", "text": "", "counted": False,
                     "duplicate": False, "built": None, "self": True}
         state = self.state
-        level = int(state["level"])
-        if level >= MAX_LEVEL:
+        if self.next_stage() is None:
             return {"ok": True, "text": clean, "counted": False, "duplicate": False,
                     "built": None, "self": True, "complete": True}
-        built = None
         state["ideas"].append({
             "text": clean, "ts": round(time.time(), 2), "stage": "", "source": "cozmo",
         })
         if len(state["ideas"]) > 40:
             state["ideas"] = state["ideas"][-40:]
-        state["progress"] = int(state["progress"]) + 1
-        cost = int(STAGES[level + 1]["cost"])
-        if state["progress"] >= cost:
-            state["level"] = level + 1
-            state["progress"] = 0
-            built = STAGES[level + 1]
+        built = self._advance()
+        if built:
             state["ideas"][-1]["stage"] = built["id"]
         return {"ok": True, "text": clean, "counted": True, "duplicate": False,
                 "built": built, "self": True}
@@ -507,10 +605,14 @@ class House:
         if target not in TARGET_REQUIREMENTS:
             return {"ok": False, "reason": "unknown", "target": target}
         required = TARGET_REQUIREMENTS[target]
-        if int(self.state["level"]) < required:
+        required_stage = TARGET_STAGE.get(target, "")
+        built_set = set(self.state.get("built") or [])
+        if required_stage not in built_set:
             return {
                 "ok": False, "reason": "locked", "target": target,
                 "required_level": required,
+                "required_stage": required_stage,
+                "required_name": STAGES_BY_ID[required_stage]["name"] if required_stage in STAGES_BY_ID else {},
             }
         flags = self.state["flags"]
         counters = self.state["counters"]
@@ -687,18 +789,20 @@ class House:
         target = str(result.get("target") or "")
         if not result.get("ok"):
             if result.get("reason") == "locked":
-                req = int(result.get("required_level") or 1)
-                stage = STAGES[max(0, min(MAX_LEVEL, req))]
+                stage = STAGES_BY_ID.get(str(result.get("required_stage") or ""))
+                if stage is None:
+                    req = int(result.get("required_level") or 1)
+                    stage = STAGES[max(0, min(MAX_LEVEL, req))]
                 if code == "es":
                     thing = TARGET_NAMES.get(target, {}).get("es", "eso")
                     return (
-                        f"Aún no tengo {thing}, espabilado. Ayúdame a construir «{stage['name']['es']}» "
-                        "dándome ideas para mi casa, que no se construye sola 💡"
+                        f"Aún no tengo {thing}, espabilado. Necesito construir «{stage['name']['es']}» "
+                        "primero; sigue hablando conmigo o dame ideas para mi casa 💡"
                     )
                 thing = TARGET_NAMES.get(target, {}).get("en", "that")
                 return (
-                    f"I don't have {thing} yet, genius. Help me build \"{stage['name']['en']}\" "
-                    "by giving me ideas for my house — it won't build itself 💡"
+                    f"I don't have {thing} yet, genius. I need to build \"{stage['name']['en']}\" "
+                    "first — keep chatting with me or give me ideas for my house 💡"
                 )
             return "🤔 No sé con qué quieres interactuar." if code == "es" else "🤔 I'm not sure what you want to interact with."
         flags = result.get("flags", {})

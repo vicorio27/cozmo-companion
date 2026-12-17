@@ -349,7 +349,7 @@ function initTwin3D() {
   function houseScreenPoint(action) {
     if (!root) return null;
     const el = house.clickables.find((m) => m.userData.houseAction === action
-      && (m.userData.houseMinLevel || 0) <= house.getLevel());
+      && house.isMinLevelBuilt(m.userData.houseMinLevel || 0));
     if (!el) return null;
     const v = new THREE.Vector3();
     el.getWorldPosition(v);
@@ -363,6 +363,8 @@ function initTwin3D() {
   window.CozmoTwin3D = {
     setState,
     setHouse,
+    setSoulTier: (stageId) => house.setSoulTier(stageId),
+    setPersonality: (profile) => house.setPersonality(profile),
     housePoint: houseScreenPoint,
     resetView: () => {},
     playAnimation,
@@ -393,6 +395,8 @@ function initTwin3D() {
         window.CozmoTwin3D = {
           setState,
           setHouse,
+          setSoulTier: (stageId) => house.setSoulTier(stageId),
+          setPersonality: (profile) => house.setPersonality(profile),
           housePoint: houseScreenPoint,
           resetView,
           playAnimation,
@@ -415,6 +419,8 @@ function initTwin3D() {
       window.CozmoTwin3D = {
         setState,
         setHouse,
+        setSoulTier: (stageId) => house.setSoulTier(stageId),
+        setPersonality: (profile) => house.setPersonality(profile),
         housePoint: houseScreenPoint,
         resetView: () => {},
         playAnimation: () => {},
@@ -776,7 +782,7 @@ function initTwin3D() {
     const hit = hits.find((h) => {
       const minLevel = h.object && h.object.userData ? h.object.userData.houseMinLevel : undefined;
       const action = h.object && h.object.userData ? h.object.userData.houseAction : undefined;
-      return !!action && (minLevel === undefined || house.getLevel() >= minLevel);
+      return !!action && house.isMinLevelBuilt(minLevel || 0);
     });
     if (!hit) return;
     // Ignore clicks that actually landed on Cozmo in front of a house object.
@@ -2022,6 +2028,230 @@ function createCozmoHouse(scene, opts = {}) {
   gTeen.add(helmet);
   markAction(helmet, 'gamer', 8);
 
+  /* ---------------- Soul tier decorations (the house evolves with his personality) ---------------- */
+  const goldMat = houseMat(0xffc94d, { roughness: 0.28, metalness: 0.85, emissive: 0x8a5a00, emissiveIntensity: 0.35 });
+  const tierGroups = { sassy: new THREE.Group(), rebel: new THREE.Group(), legend: new THREE.Group() };
+  Object.values(tierGroups).forEach((g) => { g.visible = false; root.add(g); });
+
+  // Sassy: red LED underglow + "COZMO'S GARAGE" banner above the window.
+  {
+    const g = tierGroups.sassy;
+    const ledMat = new THREE.MeshBasicMaterial({ color: 0xff2d2d, toneMapped: false });
+    const ledBack = rbox(9.7, 0.045, 0.05, 0.02, ledMat, false, false);
+    put(ledBack, 0, 0.215, WALL_FRONT + 0.088);
+    g.add(ledBack);
+    const ledLeft = rbox(0.05, 0.045, LEFT_WALL_D - 0.3, 0.02, ledMat, false, false);
+    put(ledLeft, LEFT_INNER_X + 0.088, 0.215, LEFT_WALL_CZ);
+    g.add(ledLeft);
+    const bannerTex = canvasTex(320, 96, (ctx, w, h) => {
+      ctx.fillStyle = '#14161b';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#c22b2b';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(6, 6, w - 12, h - 12);
+      ctx.fillStyle = '#f2f2ee';
+      ctx.font = 'bold 36px Impact, "Arial Black", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText("COZMO'S GARAGE", w / 2, h / 2 + 2);
+      ctx.fillStyle = '#ff3b2f';
+      ctx.fillRect(14, h / 2 - 3, 24, 6);
+      ctx.fillRect(w - 38, h / 2 - 3, 24, 6);
+    });
+    const banner = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.42, 0.40),
+      new THREE.MeshBasicMaterial({ map: bannerTex, toneMapped: false }),
+    );
+    put(banner, WIN_X, 3.0, WALL_FRONT + 0.055);
+    g.add(banner);
+  }
+
+  // Rebel: speaker stack in the corner + RIOT graffiti on the wall.
+  {
+    const g = tierGroups.rebel;
+    const sp = new THREE.Group();
+    put(sp, 4.5, 0, WALL_FRONT + 0.46);
+    const cabMat = houseMat(0x1b1d22, { roughness: 0.55, metalness: 0.25 });
+    const coneMat = houseMat(0x101114, { roughness: 0.6 });
+    for (const [cy, cw, ch, cr, cz] of [[0.31, 0.62, 0.56, 0.17, 0.27], [0.83, 0.50, 0.42, 0.13, 0.23]]) {
+      const box = rbox(cw, ch, 0.48, 0.04, cabMat);
+      put(box, 0, cy, 0);
+      sp.add(box);
+      const cone = new THREE.Mesh(new THREE.CylinderGeometry(cr * 0.72, cr, 0.05, 20), coneMat);
+      cone.rotation.x = Math.PI / 2;
+      put(cone, 0, cy, cz);
+      sp.add(cone);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(cr, 0.024, 8, 22), matRed);
+      put(ring, 0, cy, cz + 0.03);
+      sp.add(ring);
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(cr * 0.22, 10, 8), matTrim);
+      put(dot, 0, cy, cz + 0.05);
+      sp.add(dot);
+    }
+    const spLed = rbox(0.46, 0.03, 0.03, 0.01, new THREE.MeshBasicMaterial({ color: 0xff2d2d, toneMapped: false }), false, false);
+    put(spLed, 0, 0.60, 0.245);
+    sp.add(spLed);
+    g.add(sp);
+
+    const riotTex = canvasTex(320, 128, (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      ctx.save();
+      ctx.translate(w / 2, h / 2);
+      ctx.rotate(-0.06);
+      ctx.font = 'italic 900 92px Impact, "Arial Black", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = '#f2f2ee';
+      ctx.strokeText('RIOT', 0, 0);
+      ctx.fillStyle = '#e02a2a';
+      ctx.fillText('RIOT', 0, 0);
+      ctx.strokeStyle = '#ffd23f';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(-118, 34);
+      ctx.lineTo(122, -32);
+      ctx.stroke();
+      ctx.restore();
+    });
+    const riot = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.45, 0.58),
+      new THREE.MeshBasicMaterial({ map: riotTex, transparent: true, toneMapped: false }),
+    );
+    put(riot, 4.4, 2.42, WALL_FRONT + 0.052);
+    g.add(riot);
+  }
+
+  // Legend: golden crown on the roof ridge + gold roof trim + gold LEGEND sign.
+  {
+    const g = tierGroups.legend;
+    const crown = new THREE.Group();
+    put(crown, 0, 4.95, WALL_Z + 0.17);
+    const base = rbox(0.68, 0.13, 0.46, 0.045, goldMat);
+    crown.add(base);
+    for (const cx of [-0.26, -0.13, 0, 0.13, 0.26]) {
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.068, cx === 0 ? 0.26 : 0.22, 8), goldMat);
+      put(spike, cx, cx === 0 ? 0.215 : 0.185, 0);
+      spike.castShadow = true;
+      crown.add(spike);
+      const gem = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), matRed);
+      put(gem, cx, cx === 0 ? 0.085 : 0.07, 0.235);
+      crown.add(gem);
+    }
+    g.add(crown);
+    for (const side of [-1, 1]) {
+      const trim = rbox(6.14, 0.06, 0.07, 0.025, goldMat);
+      put(trim, side * 2.82, 4.40, WALL_Z + 0.72, 0, 0, -side * roofAngle);
+      g.add(trim);
+    }
+    const legendTex = canvasTex(320, 96, (ctx, w, h) => {
+      ctx.fillStyle = '#14120c';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#ffc94d';
+      ctx.lineWidth = 7;
+      ctx.strokeRect(6, 6, w - 12, h - 12);
+      ctx.fillStyle = '#ffd76a';
+      ctx.font = 'bold 46px Impact, "Arial Black", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('LEGEND', w / 2, h / 2 + 2);
+      ctx.fillStyle = '#ffc94d';
+      ctx.fillRect(24, h / 2 - 4, 9, 9);
+      ctx.fillRect(w - 33, h / 2 - 4, 9, 9);
+    });
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.30, 0.36),
+      new THREE.MeshBasicMaterial({ map: legendTex, toneMapped: false }),
+    );
+    put(sign, DOOR_X, 3.12, WALL_FRONT + 0.055);
+    g.add(sign);
+  }
+
+  /* ---------------- Personality accent (forged from the user's profile) ---------------- */
+  const ACCENT_SIGNS = {
+    gaming: { text: 'PLAY', sub: 'LEVEL UP', bg: '#0d1117', fg: '#ff3b2f', accent: '#ffd23f' },
+    sport: { text: 'NO PAIN', sub: 'NO GAIN', bg: '#140d0d', fg: '#ff3b2f', accent: '#f2f2ee' },
+    humor: { text: 'HA HA', sub: 'LOL', bg: '#141018', fg: '#ffd23f', accent: '#ff3b2f' },
+    music: { text: 'ROCK', sub: 'LOUD', bg: '#0f1115', fg: '#ff3b2f', accent: '#7df0ff' },
+    tech: { text: 'BUILD IT', sub: 'ROBOT LAB', bg: '#0c1214', fg: '#ffd23f', accent: '#ff3b2f' },
+    sarcastic: { text: 'MEH', sub: 'WHATEVER', bg: '#101114', fg: '#f2f2ee', accent: '#ff3b2f' },
+    gentle: { text: 'CHILL', sub: 'BE NICE', bg: '#101418', fg: '#8fe3ff', accent: '#ffd23f' },
+    chaotic: { text: 'MAYHEM', sub: 'NO RULES', bg: '#140c0c', fg: '#ff3b2f', accent: '#ffd23f' },
+    direct: { text: 'STRAIGHT', sub: 'NO FILTER', bg: '#101214', fg: '#ffd23f', accent: '#f2f2ee' },
+  };
+  const accentRoot = new THREE.Group();
+  root.add(accentRoot);
+  let accentKey = '';
+  const accentSigns = {};
+
+  function buildAccentSign(key) {
+    const spec = ACCENT_SIGNS[key];
+    const g = new THREE.Group();
+    const AZ = 0.05;
+    const AY = 2.55;
+    const frame = rbox(0.06, 0.72, 1.66, 0.03, matSteelDark);
+    put(frame, LEFT_INNER_X + 0.03, AY, AZ);
+    g.add(frame);
+    const tex = canvasTex(420, 180, (ctx, w, h) => {
+      ctx.fillStyle = spec.bg;
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = spec.accent;
+      ctx.lineWidth = 8;
+      ctx.strokeRect(8, 8, w - 16, h - 16);
+      ctx.fillStyle = '#ff2d2d';
+      for (const lx of [26, w - 26]) {
+        ctx.beginPath();
+        ctx.arc(lx, 26, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = spec.fg;
+      ctx.font = 'italic 900 74px Impact, "Arial Black", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(spec.text, w / 2, h * 0.44);
+      ctx.fillStyle = spec.accent;
+      ctx.font = 'bold 26px "Arial Black", sans-serif';
+      ctx.fillText(spec.sub, w / 2, h * 0.82);
+    });
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.55, 0.62),
+      new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }),
+    );
+    put(sign, LEFT_INNER_X + 0.065, AY, AZ, 0, Math.PI / 2, 0);
+    g.add(sign);
+    const glow = new THREE.PointLight(0xff3b2f, 0.55, 4.8, 1.8);
+    put(glow, LEFT_INNER_X + 0.65, AY, AZ);
+    g.add(glow);
+    return g;
+  }
+
+  function personalityKey(profile) {
+    if (!profile) return '';
+    const interest = String(profile.interest_effective || profile.interest || '').toLowerCase();
+    if (['gaming', 'sport', 'humor', 'music', 'tech'].includes(interest)) return interest;
+    const style = String(profile.style_effective || profile.style || '').toLowerCase();
+    if (['sarcastic', 'gentle', 'chaotic', 'direct'].includes(style)) return style;
+    return '';
+  }
+
+  function setPersonality(profile) {
+    const key = personalityKey(profile);
+    if (key !== accentKey) {
+      accentKey = key;
+      Object.values(accentSigns).forEach((g) => { g.visible = false; });
+      if (key) {
+        if (!accentSigns[key]) {
+          accentSigns[key] = buildAccentSign(key);
+          accentRoot.add(accentSigns[key]);
+        }
+        accentSigns[key].visible = true;
+      }
+    }
+    accentRoot.visible = builtStages.size > 0 && !!accentKey;
+    if (window.__cozmoTwinHouse) window.__cozmoTwinHouse.personality = accentKey || null;
+    if (window.__cozmoHousePreviewInfo) window.__cozmoHousePreviewInfo.personality = accentKey || null;
+  }
+
   /* ---------------- Build sparkles ---------------- */
   const sparkCount = 48;
   const sparkGeo = new THREE.BufferGeometry();
@@ -2069,18 +2299,32 @@ function createCozmoHouse(scene, opts = {}) {
   const animState = { door: 0, lamp: 0, window: 0, fairy: 0, gamer: 0 };
   const pulses = { water: 0, books: 0, cushion: 0, cubes: 0 };
   let tvOnState = false;
+  const STAGE_IDS = ['door', 'window', 'lamp', 'reading', 'plant', 'garden', 'cubes', 'teen'];
+  const TIER_RANK = { rookie: 0, sassy: 1, rebel: 2, legend: 3 };
+  let builtStages = new Set();
+  let tierStage = 'rookie';
   const anchors = {
-    1: [DOOR_X, 1.15, WALL_FRONT + 0.6],
-    2: [WIN_X, 1.8, WALL_FRONT + 0.6],
-    3: [LAMP_X, 2.05, LAMP_Z + 0.3],
-    4: [SHELF_X, 1.55, WALL_FRONT + 0.6],
-    5: [PLANT_X, 1.2, PLANT_Z],
-    6: [PIC_X, 2.85, WALL_FRONT + 0.6],
-    7: [CUBES_X, 0.95, CUBES_Z],
-    8: [TX, 1.95, WALL_FRONT + 0.75],
+    door: [DOOR_X, 1.15, WALL_FRONT + 0.6],
+    window: [WIN_X, 1.8, WALL_FRONT + 0.6],
+    lamp: [LAMP_X, 2.05, LAMP_Z + 0.3],
+    reading: [SHELF_X, 1.55, WALL_FRONT + 0.6],
+    plant: [PLANT_X, 1.2, PLANT_Z],
+    garden: [PIC_X, 2.85, WALL_FRONT + 0.6],
+    cubes: [CUBES_X, 0.95, CUBES_Z],
+    teen: [TX, 1.95, WALL_FRONT + 0.75],
   };
   let loadedOnce = false;
   let houseTime = 0;
+
+  function setSoulTier(stageId) {
+    const key = String(stageId || 'rookie').toLowerCase();
+    tierStage = key in TIER_RANK ? key : 'rookie';
+    tierGroups.sassy.visible = TIER_RANK[tierStage] >= 1;
+    tierGroups.rebel.visible = TIER_RANK[tierStage] >= 2;
+    tierGroups.legend.visible = TIER_RANK[tierStage] >= 3;
+    if (window.__cozmoTwinHouse) window.__cozmoTwinHouse.tier = tierStage;
+    if (window.__cozmoHousePreviewInfo) window.__cozmoHousePreviewInfo.tier = tierStage;
+  }
 
   function triggerWater() {
     pulses.water = 1.7;
@@ -2096,14 +2340,27 @@ function createCozmoHouse(scene, opts = {}) {
 
   function setState(h) {
     if (!h) return;
-    const prevLevel = state.level;
+    const prevBuilt = new Set(builtStages);
     const prevCounters = { ...state.counters };
-    state.level = Math.max(0, Math.min(8, Number(h.level) || 0));
+    const rawLevel = Math.max(0, Math.min(STAGE_IDS.length, Number(h.level) || 0));
+    let builtIds;
+    if (Array.isArray(h.built)) {
+      builtIds = [];
+      for (const id of h.built) {
+        if (STAGE_IDS.includes(id) && !builtIds.includes(id)) builtIds.push(id);
+      }
+    } else {
+      builtIds = STAGE_IDS.slice(0, rawLevel);
+    }
+    builtStages = new Set(builtIds);
+    state.level = builtStages.size;
     state.flags = { ...state.flags, ...(h.flags || {}) };
     state.counters = { ...state.counters, ...(h.counters || {}) };
     for (const key of Object.keys(groups)) {
-      groups[key].visible = state.level >= Number(key);
+      groups[key].visible = builtStages.has(STAGE_IDS[Number(key) - 1]);
     }
+    accentRoot.visible = builtStages.size > 0 && !!accentKey;
+    if (h.tier) setSoulTier(h.tier);
     targets.door = state.flags.door ? -1.22 : 0;
     targets.lamp = state.flags.lamp ? 1 : 0;
     targets.window = state.flags.window ? 1 : 0;
@@ -2117,8 +2374,9 @@ function createCozmoHouse(scene, opts = {}) {
       animState.gamer = targets.gamer;
       loadedOnce = true;
     } else {
-      if (state.level > prevLevel) {
-        const a = anchors[state.level] || [0, 1.5, -2.0];
+      if (builtStages.size > prevBuilt.size) {
+        const newStage = builtIds.find((id) => !prevBuilt.has(id)) || 'door';
+        const a = anchors[newStage] || [0, 1.5, -2.0];
         spawnSparkles(a[0], a[1], a[2], 1.35);
         window[burstKey] = (window[burstKey] || 0) + 1;
       }
@@ -2129,6 +2387,10 @@ function createCozmoHouse(scene, opts = {}) {
     }
     const info = {
       level: state.level,
+      built: [...builtIds],
+      order: Array.isArray(h.order) ? [...h.order] : [...STAGE_IDS],
+      tier: tierStage,
+      personality: accentKey || null,
       flags: { ...state.flags },
       counters: { ...state.counters },
       visibleLevels: Object.keys(groups).filter((k) => groups[k].visible).map(Number).sort(),
@@ -2298,6 +2560,16 @@ function createCozmoHouse(scene, opts = {}) {
     root,
     setState,
     update,
+    setSoulTier,
+    setPersonality,
+    getPersonality: () => accentKey,
+    getTier: () => tierStage,
+    isMinLevelBuilt: (minLevel) => {
+      const idx = Number(minLevel) - 1;
+      if (!Number.isFinite(idx) || idx < 0) return true;
+      const sid = STAGE_IDS[idx];
+      return !sid || builtStages.has(sid);
+    },
     getLevel: () => state.level,
     getInfo: () => window.__cozmoTwinHouse,
   };
@@ -2330,6 +2602,8 @@ function initHousePreview3D() {
   let lastT = 0;
   let hoverT = 0;
   let interactUntil = 0;
+  let pendingTier = 'rookie';
+  let pendingPersonality = null;
   let down = null;
   let raycaster = null;
   const ndc = new THREE.Vector2();
@@ -2368,14 +2642,14 @@ function initHousePreview3D() {
       const o = h.object;
       const action = o && o.userData ? o.userData.houseAction : undefined;
       const minLevel = o && o.userData ? o.userData.houseMinLevel : undefined;
-      return !!action && (minLevel === undefined || h3d.getLevel() >= minLevel);
+      return !!action && h3d.isMinLevelBuilt(minLevel || 0);
     }) || null;
   }
 
   function previewHousePoint(action) {
     if (!h3d || !camera) return null;
     const el = h3d.clickables.find((m) => m.userData.houseAction === action
-      && (m.userData.houseMinLevel || 0) <= h3d.getLevel());
+      && h3d.isMinLevelBuilt(m.userData.houseMinLevel || 0));
     if (!el) return null;
     const v = new THREE.Vector3();
     el.getWorldPosition(v);
@@ -2453,6 +2727,8 @@ function initHousePreview3D() {
         infoKey: '__cozmoHousePreviewInfo',
         burstKey: '__cozmoHousePreviewBursts',
       });
+      h3d.setSoulTier(pendingTier);
+      h3d.setPersonality(pendingPersonality);
       raycaster = new THREE.Raycaster();
 
       new ResizeObserver(resizePreview).observe(stageEl);
@@ -2542,6 +2818,14 @@ function initHousePreview3D() {
       if (!ensurePreview()) return;
       h3d.setState(pending);
       interactUntil = performance.now() + 1800;
+    },
+    setSoulTier(stageId) {
+      pendingTier = String(stageId || 'rookie').toLowerCase();
+      if (h3d) h3d.setSoulTier(pendingTier);
+    },
+    setPersonality(profile) {
+      pendingPersonality = profile || null;
+      if (h3d) h3d.setPersonality(pendingPersonality);
     },
     housePoint: previewHousePoint,
     resetView: resetPreviewView,

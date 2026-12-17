@@ -328,6 +328,12 @@
           </div>
           <div class="house-soul" id="house-soul" aria-live="polite"></div>
           <div class="house-forge" id="house-forge" aria-live="polite"></div>
+          <div class="house-forge house-plan" id="house-plan" aria-live="polite"></div>
+          <div class="row wrap house-profile-tools">
+            <button type="button" class="btn btn-small btn-ghost" id="btn-profile-export" data-i18n="profile_export_btn">💾 Exportar perfil</button>
+            <button type="button" class="btn btn-small btn-ghost" id="btn-profile-import" data-i18n="profile_import_btn" title="Importar un perfil exportado (.json)" data-i18n-title="profile_import_btn_title" aria-label="Importar un perfil exportado (.json)" data-i18n-aria="profile_import_btn_title">📥 Importar perfil</button>
+            <input type="file" id="profile-import-file" accept="application/json,.json" hidden>
+          </div>
           <div class="house-panel house-ideas-panel">
             <div class="house-ideas" id="house-ideas"></div>
             <p class="hint house-tip" data-i18n="house_tip">También cuenta en el chat: «pon una puerta…», «añade una lámpara…». Cada 2 ideas buenas construye la siguiente mejora; su alma adolescente se sincroniza con el hardware al encenderlo.</p>

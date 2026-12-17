@@ -139,7 +139,7 @@ const I18N = {
     sim_3d_hint: "🖱️ Arrastra para girar · rueda o pellizco para zoom · doble clic para reiniciar",
     sim_face_gallery_aria: "Expresiones faciales de Cozmo", sim_face_alt: "Cara OLED de Cozmo", sim_avatar_alt: "Cozmo 3D, gemelo lógico",
     house_title: "🏠 La casa de Cozmo",
-    house_hint: "Cozmo construye su casa él solo mientras habláis: su casa empieza vacía, igual que su personalidad, y se va forjando con lo que compartís. Aquí puedes verla en 3D, darle ideas o jugar con sus cosas.",
+    house_hint: "Cozmo construye su casa él solo mientras habláis: empieza vacía, igual que su personalidad, y crece con lo que compartís. El orden de construcción y el aspecto de la casa cambian según cómo se forja su personalidad contigo y su alma adolescente. Aquí puedes verla en 3D, darle ideas o jugar con sus cosas.",
     house_now_title: "Ahora mismo",
     house_advice_title: "Dale ideas para su casa",
     house_play_title: "Juega con sus cosas",
@@ -157,7 +157,7 @@ const I18N = {
     house_advice_ph: "Dale una idea para su casa…", house_advice_aria: "Idea para la casa de Cozmo",
     house_advice_btn: "💡 Consejo",
     house_talk_btn: "💬 Hablar de su casa", house_home_btn: "🏠 Llamarle a casa",
-    house_tip: "También cuenta en el chat: «pon una puerta…», «añade una lámpara…». Cada 2 ideas buenas construye la siguiente mejora; su alma adolescente se sincroniza con el hardware al encenderlo.",
+    house_tip: "También cuenta en el chat: «pon una puerta…», «añade una lámpara…». Cada 2 ideas buenas construye la siguiente mejora en el orden forjado con tu personalidad; su alma adolescente cambia el aspecto de la casa y se sincroniza con el hardware al encenderlo.",
     house_ideas_title: "Ideas que le has dado", house_ideas_none: "Aún no le has dado ideas. ¡Cuéntale cómo mejorar su casa!",
     house_progress: "{p}/{n} ideas para «{name}»", house_maxed: "¡Mi casa está completa! Sigue dándome ideas para redecorar.",
     house_built_badge: "Hecho", house_stage_next: "Siguiente", house_stage_pending: "Pendiente",
@@ -177,6 +177,18 @@ const I18N = {
     house_forge_line: "🧠 Forjada con {n} charlas · {style}{interest}",
     house_forge_line_one: "🧠 Forjada con 1 charla · {style}{interest}",
     house_forge_interest: "te va {interest}",
+    house_plan_order: "🏗️ Orden forjado con tu personalidad: {list}",
+    house_plan_done: "🏗️ Casa completa, forjada con tu personalidad",
+    house_tier_rookie: "🏠 Casa ruda de garaje",
+    house_tier_sassy: "🏠 Casa burlona: neón LED rojo y cartel «COZMO'S GARAGE»",
+    house_tier_rebel: "🏠 Casa rebelde: altavoces y grafiti «RIOT»",
+    house_tier_legend: "🏠 Casa legendaria: corona dorada y cartel «LEGEND»",
+    profile_export_btn: "💾 Exportar perfil",
+    profile_import_btn: "📥 Importar perfil",
+    profile_import_btn_title: "Importar un perfil exportado (.json)",
+    profile_export_ok: "💾 Perfil exportado como cozmo-user-profile.json",
+    profile_import_ok: "📥 Perfil importado y casa reordenada según tu personalidad.",
+    profile_import_err: "❌ No se pudo exportar o importar ese archivo de perfil.",
     profile_style_sarcastic: "Sarcástico y burlón",
     profile_style_gentle: "Cercano y cariñoso",
     profile_style_chaotic: "Caótico y bromista",
@@ -325,7 +337,7 @@ const I18N = {
     sim_3d_hint: "🖱️ Drag to orbit · wheel or pinch to zoom · double-click to reset",
     sim_face_gallery_aria: "Cozmo facial expressions", sim_face_alt: "Cozmo OLED face", sim_avatar_alt: "Cozmo 3D, logical twin",
     house_title: "🏠 Cozmo's house",
-    house_hint: "Cozmo builds his house on his own while you talk: his house starts empty, just like his personality, and grows from what you share. Here you can view it in 3D, give him ideas or play with his things.",
+    house_hint: "Cozmo builds his house on his own while you talk: it starts empty, just like his personality, and grows from what you share. The build order and look of the house change with how his personality is forged with you and with his teen soul. Here you can view it in 3D, give him ideas or play with his things.",
     house_now_title: "Right now",
     house_advice_title: "Give him ideas for his house",
     house_play_title: "Play with his things",
@@ -343,7 +355,7 @@ const I18N = {
     house_advice_ph: "Give him an idea for his house…", house_advice_aria: "Idea for Cozmo's house",
     house_advice_btn: "💡 Advice",
     house_talk_btn: "💬 Talk about his house", house_home_btn: "🏠 Call him home",
-    house_tip: "It also works in chat: \"put a door…\", \"add a lamp…\". Every 2 good ideas he builds the next upgrade; his teen soul syncs to the hardware when it powers on.",
+    house_tip: "It also works in chat: \"put a door…\", \"add a lamp…\". Every 2 good ideas he builds the next upgrade in the order forged from your personality; his teen soul changes the look of the house and syncs to the hardware when it powers on.",
     house_ideas_title: "Ideas you've given him", house_ideas_none: "No ideas yet. Tell him how to improve his house!",
     house_progress: "{p}/{n} ideas for \"{name}\"", house_maxed: "My house is complete! Keep the redecorating ideas coming.",
     house_built_badge: "Done", house_stage_next: "Next", house_stage_pending: "Pending",
@@ -363,6 +375,18 @@ const I18N = {
     house_forge_line: "🧠 Forged through {n} chats · {style}{interest}",
     house_forge_line_one: "🧠 Forged through 1 chat · {style}{interest}",
     house_forge_interest: "into {interest}",
+    house_plan_order: "🏗️ Order forged from your personality: {list}",
+    house_plan_done: "🏗️ House complete, forged from your personality",
+    house_tier_rookie: "🏠 Tough garage house",
+    house_tier_sassy: "🏠 Sassy house: red LED underglow and «COZMO'S GARAGE» banner",
+    house_tier_rebel: "🏠 Rebellious house: stacked speakers and «RIOT» graffiti",
+    house_tier_legend: "🏠 Legendary house: golden crown and «LEGEND» sign",
+    profile_export_btn: "💾 Export profile",
+    profile_import_btn: "📥 Import profile",
+    profile_import_btn_title: "Import an exported profile (.json)",
+    profile_export_ok: "💾 Profile exported as cozmo-user-profile.json",
+    profile_import_ok: "📥 Profile imported and house reordered to your personality.",
+    profile_import_err: "❌ Could not export or import that profile file.",
     profile_style_sarcastic: "Sarcastic and teasing",
     profile_style_gentle: "Warm and caring",
     profile_style_chaotic: "Chaotic and playful",
@@ -866,6 +890,14 @@ function onSoul(msg) {
   }
 }
 
+function applySoulTier(stageId) {
+  const tier = stageId || "rookie";
+  const twin = window.CozmoTwin3D;
+  if (twin && typeof twin.setSoulTier === "function") twin.setSoulTier(tier);
+  const hp = window.CozmoHouse3D;
+  if (hp && typeof hp.setSoulTier === "function") hp.setSoulTier(tier);
+}
+
 function renderSoul(soul) {
   const el = $("house-soul");
   if (!el || !soul) return;
@@ -876,12 +908,52 @@ function renderSoul(soul) {
     sync: soul.pending_hardware ? t("soul_sync_pending") : t("soul_sync_done"),
   });
   el.title = (soul.acquired || []).map((i) => i.name).join(", ");
+  if (soul.stage_id) applySoulTier(soul.stage_id);
+}
+
+function applyHousePersonality(profile) {
+  const p = profile || state.user_personality || null;
+  const twin = window.CozmoTwin3D;
+  if (twin && typeof twin.setPersonality === "function") {
+    try { twin.setPersonality(p); } catch (_) { /* 3D not ready yet */ }
+  }
+  const hp = window.CozmoHouse3D;
+  if (hp && typeof hp.setPersonality === "function") {
+    try { hp.setPersonality(p); } catch (_) { /* preview not ready yet */ }
+  }
+}
+
+function renderHousePlan(h) {
+  const el = $("house-plan");
+  if (!el) return;
+  const house = h || state.house;
+  if (!house) { el.textContent = ""; return; }
+  const built = new Set(house.built || []);
+  const stages = house.stages || [];
+  const nameOf = (id) => {
+    const st = stages.find((s) => s.id === id);
+    return st ? st.name : id;
+  };
+  const pending = (house.order || []).filter((id) => !built.has(id));
+  const bits = [];
+  if (pending.length) {
+    const list = pending.slice(0, 3).map(nameOf).join(" → ");
+    bits.push(tf("house_plan_order", { list }));
+  } else {
+    bits.push(t("house_plan_done"));
+  }
+  const tier = house.tier || "rookie";
+  bits.push(t("house_tier_" + (["rookie", "sassy", "rebel", "legend"].includes(tier) ? tier : "rookie")));
+  el.textContent = bits.join(" · ");
+  el.title = house.tier_desc || "";
 }
 
 function renderProfileLine(profile) {
   const el = $("house-forge");
-  if (!el) return;
   const p = profile || state.user_personality || (state.settings && state.settings.user_personality) || null;
+  applyHousePersonality(p);
+  renderHousePlan(state.house || null);
+  if (!el) return;
   if (!p || (!p.chats && !p.style && !p.interest && !p.banter && !p.note)) {
     el.textContent = t("house_forge_blank");
     return;
@@ -1013,15 +1085,27 @@ function renderHouse(h) {
       }
     }
   }
+  const TARGET_STAGE = {
+    door: "door", window: "window", lamp: "lamp", books: "reading",
+    cushion: "reading", plant: "plant", fairy: "garden", cubes: "cubes", gamer: "teen",
+  };
+  const builtSet = new Set(h.built || []);
   const reqs = h.requirements || {};
   const flags = h.flags || {};
   const counters = h.counters || {};
+  if (h.tier) applySoulTier(h.tier);
+  applyHousePersonality(state.user_personality || null);
+  renderHousePlan(h);
   document.querySelectorAll("#house-actions [data-house-target]").forEach((btn) => {
     const target = btn.dataset.houseTarget;
     const need = Number(reqs[target] || 0);
-    const built = Number(h.level || 0) >= need;
+    const reqStageId = TARGET_STAGE[target] || "";
+    const built = Array.isArray(h.built)
+      ? builtSet.has(reqStageId)
+      : Number(h.level || 0) >= need;
     btn.disabled = !built;
-    const stage = (h.stages || []).find((s) => s.level === need);
+    const stage = (h.stages || []).find((s) => s.id === reqStageId)
+      || (h.stages || []).find((s) => s.level === need);
     btn.title = built ? "" : tf("house_locked_title", { name: stage ? stage.name : "" });
     const stEl = $("house-state-" + target);
     if (HOUSE_TOGGLES.has(target)) {
@@ -1095,6 +1179,50 @@ function initHouse() {
     if (!text) return;
     send({ action: "house", cmd: "advice", text });
   };
+  const exportBtn = $("btn-profile-export");
+  if (exportBtn) exportBtn.addEventListener("click", async () => {
+    try {
+      const res = await fetch("/api/profile");
+      if (!res.ok) throw new Error("export failed");
+      const data = await res.json();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "cozmo-user-profile.json";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      log(t("profile_export_ok"), "ok");
+    } catch (_) {
+      log(t("profile_import_err"), "error");
+    }
+  });
+  const importBtn = $("btn-profile-import");
+  const importFile = $("profile-import-file");
+  if (importBtn && importFile) {
+    importBtn.addEventListener("click", () => importFile.click());
+    importFile.addEventListener("change", async () => {
+      const file = importFile.files && importFile.files[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const payload = JSON.parse(text);
+        const res = await fetch("/api/profile", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error("import failed");
+        log(t("profile_import_ok"), "ok");
+      } catch (_) {
+        log(t("profile_import_err"), "error");
+      } finally {
+        importFile.value = "";
+      }
+    });
+  }
   renderProfileLine(null);
 }
 

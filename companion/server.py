@@ -29,7 +29,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Dict, List, Optional, Set
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -522,12 +522,35 @@ class Hub:
         # Persisted robot setup (modes, language, voice, AI): loaded before
         # wiring anything so defaults apply from the first launch onwards.
         self.settings = load_settings(config.data_dir)
+        # Canonical user personality profile (data/user_personality.json): it
+        # survives twin Discard/Accept, just like the growing teen soul.
+        self.user_profile = user_profile_mod.load_profile(config.data_dir)
+        legacy_profile = self.settings.get("user_personality")
+        if legacy_profile is not None:
+            if (
+                isinstance(legacy_profile, dict) and legacy_profile
+                and not user_profile_mod.has_info(self.user_profile)
+            ):
+                self.user_profile = user_profile_mod.sanitize_profile(legacy_profile)
+                user_profile_mod.save_profile(config.data_dir, self.user_profile)
+            # The canonical file is the source of truth now; drop the old
+            # twin-isolated copy from settings.json.
+            self.settings["user_personality"] = None
+            try:
+                self.settings = save_settings(config.data_dir, self.settings)
+            except Exception:  # noqa: BLE001
+                pass
         # Cozmo's virtual home (twin 3D): persisted in settings["house"] so it
-        # follows the transactional twin session (Discard restores it).
-        self.house = House(self.settings.get("house"))
+        # follows the transactional twin session (Discard restores it). Its
+        # build order is tailored to the user's personality profile.
+        self.house = House(
+            self.settings.get("house"),
+            order=user_profile_mod.build_order(self.user_profile),
+        )
         # Canonical growing teen soul: personality growth in the twin syncs to
         # data/twin_soul.json and wakes up with the physical Cozmo.
         self.soul = Soul(load_soul(config.data_dir))
+        self.house.set_tier(self.soul.stage_id())
         saved_lang = self.settings.get("lang")
         if saved_lang in LOG_STRINGS:
             self.lang = saved_lang
@@ -1025,6 +1048,15 @@ class Hub:
         During an unaccepted twin session writes go to data/twin/settings.json
         so discarding the simulation leaves the robot's settings untouched.
         """
+        # Accept the legacy profile shape too: route it to the canonical file
+        # instead of letting it live only inside settings.json.
+        if isinstance(updates.get("user_personality"), dict):
+            raw = updates.pop("user_personality")
+            clean = user_profile_mod.sanitize_profile(raw)
+            self.user_profile = clean
+            user_profile_mod.save_profile(self.config.data_dir, clean)
+            self._sync_house_personality()
+            updates["user_personality"] = None
         if updates:
             self.settings.update(updates)
         if self._twin_session_active:
@@ -1034,38 +1066,52 @@ class Hub:
             self.settings = save_settings(self.config.data_dir, self.settings)
 
     def _profile(self) -> dict:
-        return user_profile_mod.sanitize_profile(self.settings.get("user_personality"))
+        return user_profile_mod.sanitize_profile(getattr(self, "user_profile", None))
 
     def _profile_public(self):
-        raw = self.settings.get("user_personality")
-        if isinstance(raw, dict) and raw:
-            return user_profile_mod.public_profile(raw)
+        prof = getattr(self, "user_profile", None)
+        if isinstance(prof, dict) and user_profile_mod.has_info(prof):
+            return user_profile_mod.public_profile(prof)
         return None
 
     def _save_profile(self, profile: dict) -> dict:
         clean = user_profile_mod.sanitize_profile(profile)
-        self.settings["user_personality"] = clean
-        self._save_settings(user_personality=clean)
+        self.user_profile = clean
+        user_profile_mod.save_profile(self.config.data_dir, clean)
+        # Keep a sanitized/cleared legacy copy in settings.json so a twin
+        # snapshot can never restore an older profile over the canonical file.
+        self.settings["user_personality"] = None
+        self._save_settings(user_personality=None)
+        self._sync_house_personality()
         return clean
+
+    def _sync_house_personality(self) -> None:
+        """Keep the house build order/tier aligned with profile + soul."""
+        try:
+            self.house.set_order(user_profile_mod.build_order(self._profile()))
+            self.house.set_tier(self.soul.stage_id())
+        except Exception:  # noqa: BLE001
+            pass
 
     def _update_settings(self, updates: dict) -> None:
         """Apply mode options chosen in the setup wizard and persist them."""
         allowed = {
             "pet_narrate", "pet_playful", "pet_cubes", "pet_voice",
             "pet_routines", "pet_memory", "faces_live",
-            "search_enabled", "cubes_enabled", "user_personality",
+            "search_enabled", "cubes_enabled",
         }
-        clean = {k: updates.get(k) for k in allowed if k in updates}
-        if isinstance(clean.get("user_personality"), dict):
-            answers = clean["user_personality"]
-            clean["user_personality"] = user_profile_mod.apply_quiz(
-                self.settings.get("user_personality"),
+        if isinstance(updates.get("user_personality"), dict):
+            answers = updates["user_personality"]
+            prof = user_profile_mod.apply_quiz(
+                self._profile(),
                 style=answers.get("style"),
                 interest=answers.get("interest"),
                 banter=answers.get("banter"),
                 note=answers.get("note"),
                 quiz_done=bool(answers.get("quiz_done", True)),
             )
+            self._save_profile(prof)
+        clean = {k: updates.get(k) for k in allowed if k in updates}
         if not clean:
             return
         self._save_settings(**clean)
@@ -1166,6 +1212,7 @@ class Hub:
         return EMOTION_FACE.get(self.emotions.get(), "neutral")
 
     def status(self) -> dict:
+        self._sync_house_personality()
         return {
             "type": "status",
             "connected": self.robot.connected,
@@ -2479,6 +2526,7 @@ class Hub:
                     except Exception:  # noqa: BLE001
                         pass
             out["house_changed"] = bool(changed_house or out["built"])
+            self._sync_house_personality()
             await self.broadcast({
                 "type": "house",
                 "house": self.house.public(self.lang),
@@ -2523,10 +2571,12 @@ class Hub:
         """Broadcast a house change/reply and make Cozmo react on the robot."""
         if changed:
             self._soul_record_house(res)
+            self._sync_house_personality()
             await self.broadcast({
                 "type": "house",
                 "house": self.house.public(self.lang),
                 "soul": self.soul.public(self.lang),
+                "profile": self._profile_public(),
             })
         await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
         self.memory.add(KIND_COZMO, line, lang=reply_lang, emotion="happy")
@@ -2552,10 +2602,12 @@ class Hub:
     async def _handle_house_action(self, msg: dict, ws: WebSocket) -> None:
         cmd = str(msg.get("cmd") or "state").strip().lower()
         es = self.lang == "es"
+        self._sync_house_personality()
         if cmd == "state":
             await ws.send_text(json.dumps(
                 {"type": "house", "house": self.house.public(self.lang),
-                 "soul": self.soul.public(self.lang)},
+                 "soul": self.soul.public(self.lang),
+                 "profile": self._profile_public()},
                 ensure_ascii=False,
             ))
             return
@@ -5492,7 +5544,11 @@ class Hub:
             bool(s.get("narrate")) if s.get("narrate") is not None else True
         )
         try:
-            self.house = House(s.get("house"))
+            self.house = House(
+                s.get("house"),
+                order=user_profile_mod.build_order(self._profile()),
+            )
+            self.house.set_tier(self.soul.stage_id())
         except Exception:  # noqa: BLE001
             pass
         self.faces_enabled = (
@@ -5621,6 +5677,7 @@ class Hub:
         try:
             self.settings = save_settings(self.config.data_dir, self.settings)
             self.memory.add(KIND_EVENT, "twin simulation accepted", lang=self.lang)
+            self._sync_house_personality()
         except Exception:  # noqa: BLE001
             pass
         try:
@@ -5695,6 +5752,7 @@ class Hub:
         try:
             self.soul.record_roast()
             self._save_soul()
+            self.house.set_tier(self.soul.stage_id())
             self.broadcast_ts({"type": "soul", "soul": self.soul.public(self.lang)})
         except Exception:  # noqa: BLE001
             log.exception("Could not record twin soul roast")
@@ -5712,6 +5770,7 @@ class Hub:
         fresh = Soul(load_soul(self.config.data_dir))
         changed = bool(fresh.state.get("pending_hardware"))
         self.soul = fresh
+        self._sync_house_personality()
         if not changed:
             return False
         fresh.state["pending_hardware"] = False
@@ -5845,6 +5904,7 @@ class Hub:
             # Hardware Cozmo inherits the canonical growing twin soul at boot;
             # it is announced when the physical robot actually connects.
             self.soul = Soul(load_soul(self.config.data_dir))
+            self._sync_house_personality()
         self._camera_manual_off = False
         self._face_present = False
         self._last_faces_info = {"faces": 0, "ts": 0.0}
@@ -6839,6 +6899,34 @@ def create_app(config: Config) -> FastAPI:
                 "ts": int(st.st_mtime),
             })
         return {"photos": items[:120]}
+
+    @app.get("/api/profile")
+    async def export_profile():
+        """Downloadable export of the canonical personality forged with Cozmo."""
+        return user_profile_mod.export_payload(hub._profile(), hub.lang)
+
+    @app.post("/api/profile")
+    async def import_profile(request: Request):
+        """Restore a previously exported profile (canonical, survives twins)."""
+        try:
+            payload = await request.json()
+        except Exception:  # noqa: BLE001
+            raise HTTPException(status_code=400, detail="invalid json")
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=400, detail="invalid profile")
+        prof = user_profile_mod.import_payload(payload)
+        hub._save_profile(prof)
+        await hub.broadcast({
+            "type": "house",
+            "house": hub.house.public(hub.lang),
+            "soul": hub.soul.public(hub.lang),
+            "profile": hub._profile_public(),
+        })
+        return {
+            "ok": True,
+            "profile": hub._profile_public(),
+            "build_order": user_profile_mod.build_order(prof),
+        }
 
     @app.get("/api/diary")
     async def diary():

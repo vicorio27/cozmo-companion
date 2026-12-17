@@ -8,9 +8,12 @@ chats also give him inspiration to build his house on his own.
 """
 from __future__ import annotations
 
+import json
+import os
 import re
 import time
 import unicodedata
+from pathlib import Path
 from typing import Any, Dict, Iterable, Optional
 
 STYLES = ("sarcastic", "gentle", "chaotic", "direct")
@@ -20,6 +23,77 @@ TRAIT_KEYS = (
     "banter", "warm", "humor", "gaming", "sport", "music", "tech",
     "chill", "direct", "curious",
 )
+
+# Canonical build orders: the house Cozmo builds reflects who you are.
+CANONICAL_ORDER = ["door", "window", "lamp", "reading", "plant", "garden", "cubes", "teen"]
+INTEREST_ORDERS: Dict[str, list] = {
+    "gaming": ["door", "cubes", "teen", "lamp", "window", "reading", "plant", "garden"],
+    "tech": ["door", "cubes", "lamp", "teen", "window", "reading", "plant", "garden"],
+    "sport": ["door", "teen", "cubes", "plant", "lamp", "window", "reading", "garden"],
+    "humor": ["door", "garden", "window", "lamp", "reading", "plant", "cubes", "teen"],
+    "music": ["door", "garden", "lamp", "window", "reading", "plant", "cubes", "teen"],
+}
+STYLE_ORDERS: Dict[str, list] = {
+    "sarcastic": ["door", "garden", "window", "lamp", "reading", "plant", "cubes", "teen"],
+    "gentle": ["door", "window", "lamp", "reading", "plant", "garden", "cubes", "teen"],
+    "chaotic": ["door", "cubes", "garden", "teen", "lamp", "window", "reading", "plant"],
+    "direct": ["door", "lamp", "window", "reading", "plant", "garden", "cubes", "teen"],
+}
+PROFILE_FILENAME = "user_personality.json"
+
+
+def _clean_order(order: Any) -> list:
+    out = []
+    if isinstance(order, (list, tuple)):
+        for item in order:
+            key = str(item or "").strip().lower()
+            if key in CANONICAL_ORDER and key not in out:
+                out.append(key)
+    for key in CANONICAL_ORDER:
+        if key not in out:
+            out.append(key)
+    return out
+
+
+def build_order(profile: Any) -> list:
+    """House build order tailored to the user's personality profile."""
+    prof = sanitize_profile(profile)
+    if not has_info(prof):
+        return list(CANONICAL_ORDER)
+    interest = top_interest(prof)
+    if interest in INTEREST_ORDERS:
+        return _clean_order(INTEREST_ORDERS[interest])
+    style = effective_style(prof)
+    return _clean_order(STYLE_ORDERS.get(style, CANONICAL_ORDER))
+
+
+def profile_path(data_dir) -> Path:
+    return Path(data_dir) / PROFILE_FILENAME
+
+
+def load_profile(data_dir) -> Dict[str, Any]:
+    """Load the canonical user personality profile (survives twin discard)."""
+    path = profile_path(data_dir)
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return default_profile()
+    except Exception:  # noqa: BLE001
+        return default_profile()
+    return sanitize_profile(raw)
+
+
+def save_profile(data_dir, profile: Any) -> Dict[str, Any]:
+    clean = sanitize_profile(profile)
+    path = profile_path(data_dir)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(clean, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        pass
+    return clean
 
 STYLE_LABELS = {
     "sarcastic": {"es": "Sarcástico y burlón", "en": "Sarcastic and teasing"},
@@ -526,6 +600,28 @@ def on_self_build(profile: Any, lang: str, built_name: str) -> str:
         f"I got inspired by our chats ({profile_summary(prof, code) or 'our chat'}). "
         "My house grows just like my personality with you. 😏🏠"
     )
+
+
+def export_payload(profile: Any, lang: str = "es") -> Dict[str, Any]:
+    """Portable backup of the forged profile (downloadable from the house card)."""
+    prof = sanitize_profile(profile)
+    return {
+        "app": "cozmo-companion",
+        "kind": "user_personality",
+        "version": 1,
+        "exported": round(time.time(), 2),
+        "profile": prof,
+        "summary": profile_summary(prof, lang),
+        "build_order": build_order(prof),
+    }
+
+
+def import_payload(raw: Any) -> Dict[str, Any]:
+    """Accept either an export payload or a bare profile dict."""
+    data = raw
+    if isinstance(raw, dict) and isinstance(raw.get("profile"), dict):
+        data = raw["profile"]
+    return sanitize_profile(data)
 
 
 def public_profile(profile: Any) -> Dict[str, Any]:

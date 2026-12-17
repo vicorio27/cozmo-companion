@@ -1,5 +1,6 @@
 """User personality profile (setup quiz + chats) and Cozmo's self-built house."""
 import asyncio
+import json
 import os
 import sys
 import tempfile
@@ -15,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from companion import user_profile as up  # noqa: E402
 from companion.config import Config  # noqa: E402
 from companion.house import MAX_LEVEL, House, sanitize_state  # noqa: E402
+from companion.settings import load_settings  # noqa: E402
 from companion.server import create_app  # noqa: E402
 
 
@@ -85,6 +87,43 @@ class TestUserProfileUnit(unittest.TestCase):
         self.assertEqual(up.topic_phrase("me encantan los videojuegos", "es"), "los videojuegos")
         self.assertEqual(up.topic_phrase("eres un tonto", "en"), "our banter")
 
+    def test_build_orders_follow_personality_profile(self):
+        self.assertEqual(up.build_order(up.default_profile()), up.CANONICAL_ORDER)
+        gaming = up.apply_quiz(None, style="sarcastic", interest="gaming", banter="banter")
+        order = up.build_order(gaming)
+        self.assertEqual(order[:3], ["door", "cubes", "teen"])
+        self.assertEqual(sorted(order), sorted(up.CANONICAL_ORDER))
+        sport = up.apply_quiz(None, style="direct", interest="sport")
+        self.assertEqual(up.build_order(sport)[:2], ["door", "teen"])
+        humor = up.apply_quiz(None, style="chaotic", interest="humor")
+        self.assertEqual(up.build_order(humor)[:2], ["door", "garden"])
+        gentle = up.apply_quiz(None, style="gentle")
+        self.assertEqual(up.build_order(gentle), up.CANONICAL_ORDER)
+
+    def test_canonical_profile_file_roundtrip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertFalse(up.has_info(up.load_profile(root)))
+            prof = up.merge_text(up.default_profile(), "me encantan los videojuegos", "es")
+            saved = up.save_profile(root, prof)
+            self.assertTrue(up.profile_path(root).exists())
+            loaded = up.load_profile(root)
+            self.assertEqual(loaded["chats"], 1)
+            self.assertEqual(saved["interest"], "gaming")
+
+    def test_export_import_payload_roundtrip(self):
+        prof = up.apply_quiz(None, style="direct", interest="sport", banter="banter")
+        payload = up.export_payload(prof, "es")
+        self.assertEqual(payload["kind"], "user_personality")
+        self.assertEqual(payload["profile"]["interest"], "sport")
+        self.assertEqual(payload["build_order"], up.INTEREST_ORDERS["sport"])
+        self.assertIn("deporte", payload["summary"].lower())
+        restored = up.import_payload(payload)
+        self.assertEqual(restored["style"], "direct")
+        self.assertEqual(restored["interest"], "sport")
+        self.assertEqual(up.import_payload(prof)["interest"], "sport")
+        self.assertFalse(up.has_info(up.import_payload({"profile": {"style": "evil"}})))
+
     def test_sanitize_rejects_garbage(self):
         clean = up.sanitize_profile({
             "style": "evil", "interest": "nope", "banter": 5, "note": "x" * 500,
@@ -129,6 +168,45 @@ class TestSelfBuiltHouseUnit(unittest.TestCase):
         self.assertFalse(r["counted"])
         self.assertEqual(full.state["level"], MAX_LEVEL)
 
+    def test_personality_order_and_tier_in_house_unit(self):
+        gaming_order = up.INTEREST_ORDERS["gaming"]
+        h = House(None, order=gaming_order)
+        self.assertEqual(h.public("es")["next"]["id"], "door")
+        self.assertEqual(h.public("es")["order"], gaming_order)
+        h.add_self_idea("idea 1")
+        built = h.add_self_idea("idea 2")["built"]
+        self.assertEqual(built["id"], "door")
+        h.add_self_idea("idea 3")
+        built = h.add_self_idea("idea 4")["built"]
+        self.assertEqual(built["id"], "cubes")
+        pub = h.public("es")
+        self.assertEqual(pub["built"], ["door", "cubes"])
+        self.assertEqual(pub["current"]["id"], "cubes")
+        self.assertEqual(pub["next"]["id"], "teen")
+        # Clicks/interactions unlock by built stage, not by numeric level.
+        self.assertEqual(h.interact("cubes")["ok"], True)
+        self.assertEqual(h.interact("gamer")["reason"], "locked")
+        self.assertEqual(h.interact("window")["reason"], "locked")
+        self.assertEqual(h.interact("gamer")["required_stage"], "teen")
+        h.add_self_idea("idea 5")
+        h.add_self_idea("idea 6")
+        self.assertEqual(h.built_ids(), ["door", "cubes", "teen"])
+        self.assertTrue(h.interact("gamer")["ok"])
+        self.assertEqual(h.public("es")["tier"], "rookie")
+        self.assertEqual(h.public("es")["tier_name"], "Casa ruda de garaje")
+        h.set_tier("sassy")
+        self.assertEqual(h.public("es")["tier"], "sassy")
+        self.assertIn("COZMO'S GARAGE", h.public("es")["tier_desc"])
+        h.set_tier("legend")
+        self.assertEqual(h.public("es")["tier"], "legend")
+        self.assertIn("LEGEND", h.public("en")["tier_desc"])
+        h.set_tier("bogus")
+        self.assertEqual(h.public("es")["tier"], "rookie")
+        # Existing level-only states remain backward compatible (canonical order).
+        legacy = House({"level": 2})
+        self.assertEqual(legacy.built_ids(), ["door", "window"])
+        self.assertEqual(legacy.public("es")["next"]["id"], "lamp")
+
     def test_sanitize_keeps_idea_source(self):
         s = sanitize_state({"ideas": [
             {"text": "idea de cozmo", "source": "cozmo", "stage": "door"},
@@ -158,7 +236,7 @@ class TestPersonalityForgeServer(unittest.TestCase):
                     self.assertEqual(hub.house.state["level"], 0)
                     self.assertIsNone(hub.settings.get("user_personality"))
                     asyncio.run(hub.handle_chat("me encantan los videojuegos y las bromas"))
-                    prof = hub.settings["user_personality"]
+                    prof = hub.user_profile
                     self.assertTrue(prof["forged"])
                     self.assertEqual(prof["chats"], 1)
                     self.assertEqual(prof["interest"], "gaming")
@@ -166,26 +244,43 @@ class TestPersonalityForgeServer(unittest.TestCase):
                     self.assertEqual(hub.soul.state["talks"], 1)
                     self.assertEqual(hub.house.state["level"], 0)
                     self.assertEqual(hub.house.state["progress"], 1)
+                    # Gaming profile -> Cozmo builds cubes/teen room before window.
+                    self.assertEqual(hub.house.order[:3], ["door", "cubes", "teen"])
                     chat_lines = [m["text"] for m in sent if m.get("type") == "chat"]
                     self.assertTrue(any("Primera charla" in t for t in chat_lines), chat_lines)
                     house_msgs = [m for m in sent if m.get("type") == "house" and m.get("profile")]
                     self.assertTrue(house_msgs and house_msgs[-1]["profile"]["chats"] == 1)
-                    # The profile is persisted in settings.json.
-                    from companion.settings import load_settings
-                    stored = load_settings(root / "data")
-                    self.assertEqual(stored["user_personality"]["chats"], 1)
+                    # The profile is persisted canonically in data/user_personality.json.
+                    stored = up.load_profile(root / "data")
+                    self.assertEqual(stored["chats"], 1)
+                    self.assertEqual(stored["interest"], "gaming")
 
                     # Second chat -> Cozmo builds the first upgrade on his own.
                     sent.clear()
                     asyncio.run(hub.handle_chat("eres un tonto"))
                     self.assertEqual(hub.house.state["level"], 1)
-                    self.assertEqual(hub.settings["user_personality"]["chats"], 2)
+                    self.assertEqual(hub.house.built_ids(), ["door"])
+                    self.assertEqual(hub.user_profile["chats"], 2)
                     self.assertEqual(hub.soul.state["talks"], 2)
                     chat_lines = [m["text"] for m in sent if m.get("type") == "chat"]
                     self.assertTrue(any("Puerta blindada" in t and "yo solo" in t for t in chat_lines), chat_lines)
                     self.assertEqual(hub.house.public("es")["ideas"][-1]["source"], "cozmo")
                     stored = load_settings(root / "data")
                     self.assertEqual(stored["house"]["level"], 1)
+
+                    # Chats 3 and 4 -> next self-build follows the gaming order: Power Cubes!
+                    asyncio.run(hub.handle_chat("me gusta la musica"))
+                    self.assertEqual(hub.house.state["progress"], 1)
+                    sent.clear()
+                    asyncio.run(hub.handle_chat("que buen chiste jaja"))
+                    self.assertEqual(hub.house.state["level"], 2)
+                    self.assertEqual(hub.house.built_ids(), ["door", "cubes"])
+                    self.assertEqual(hub.house.public("es")["next"]["id"], "teen")
+                    self.assertEqual(hub.house.public("es")["current"]["id"], "cubes")
+                    self.assertTrue(hub.house.interact("gamer")["reason"] == "locked")
+                    self.assertTrue(hub.house.interact("cubes")["ok"])
+                    built_line = [m["text"] for m in sent if m.get("type") == "chat"]
+                    self.assertTrue(any("Power Cubes" in t for t in built_line), built_line)
             finally:
                 hub.broadcast = orig_broadcast
                 hub._close_memories()
@@ -202,10 +297,13 @@ class TestPersonalityForgeServer(unittest.TestCase):
                     "style": "gentle", "interest": "music", "banter": "care",
                     "note": "Me relaja la música", "quiz_done": True,
                 }})
-                prof = hub.settings["user_personality"]
+                prof = hub.user_profile
                 self.assertEqual(prof["style"], "gentle")
                 self.assertEqual(prof["interest"], "music")
                 self.assertTrue(prof["quiz_done"])
+                self.assertTrue(up.profile_path(root / "data").exists())
+                self.assertEqual(up.load_profile(root / "data")["style"], "gentle")
+                self.assertEqual(hub.house.order, up.INTEREST_ORDERS["music"])
                 status = hub.status()
                 self.assertEqual(status["user_personality"]["style_effective"], "gentle")
                 self.assertEqual(status["user_personality"]["interest_effective"], "music")
@@ -231,6 +329,99 @@ class TestPersonalityForgeServer(unittest.TestCase):
                 hub.pet.stop()
                 hub.robot.shutdown()
 
+    def test_canonical_profile_survives_twin_discard_and_tier_follows_soul(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app = create_app(make_config(root))
+            hub = app.state.hub
+            try:
+                self.assertTrue(hub._begin_twin_session())
+                hub._update_settings({"user_personality": {
+                    "style": "chaotic", "interest": "gaming", "banter": "laugh",
+                    "note": "videojuegos y risas", "quiz_done": True,
+                }})
+                self.assertEqual(hub.user_profile["interest"], "gaming")
+                self.assertEqual(hub.house.order[:3], ["door", "cubes", "teen"])
+                hub.house.add_self_idea("idea 1")
+                hub.house.add_self_idea("idea 2")
+                hub._save_settings(house=hub.house.to_dict())
+                self.assertEqual(hub.house.built_ids(), ["door"])
+                # Discard the twin: house state resets, but the canonical profile
+                # (and the personality-driven order) survive just like the soul.
+                self.assertTrue(hub._discard_twin_session_sync())
+                self.assertEqual(hub.house.state["level"], 0)
+                self.assertEqual(hub.user_profile["interest"], "gaming")
+                self.assertEqual(up.load_profile(root / "data")["interest"], "gaming")
+                self.assertEqual(hub.house.order[:3], ["door", "cubes", "teen"])
+                # Soul tier -> house tier (grows from rookie to sassy/rebel/legend).
+                self.assertEqual(hub.house.public("es")["tier"], "rookie")
+                hub.soul.add_xp(25, trait="builder")
+                hub._save_soul()
+                hub._sync_house_personality()
+                self.assertEqual(hub.house.public("es")["tier"], "sassy")
+                hub.soul.add_xp(70, trait="builder")
+                hub._save_soul()
+                hub._sync_house_personality()
+                self.assertEqual(hub.house.public("es")["tier"], "legend")
+            finally:
+                hub._close_memories()
+                hub.pet.stop()
+                hub.robot.shutdown()
+
+    def test_profile_export_import_http_and_legacy_migration(self):
+        from fastapi.testclient import TestClient
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            legacy = up.apply_quiz(None, style="sarcastic", interest="gaming", banter="banter")
+            (root / "data").mkdir(parents=True, exist_ok=True)
+            (root / "data" / "settings.json").write_text(
+                json.dumps({"user_personality": legacy}), encoding="utf-8",
+            )
+            app = create_app(make_config(root))
+            hub = app.state.hub
+            try:
+                # Legacy settings copy migrates once to the canonical file.
+                self.assertTrue(up.profile_path(root / "data").exists())
+                self.assertEqual(up.load_profile(root / "data")["interest"], "gaming")
+                self.assertIsNone(hub.settings.get("user_personality"))
+                self.assertEqual(hub.house.order[:3], ["door", "cubes", "teen"])
+                self.assertEqual(load_settings(root / "data")["user_personality"], None)
+
+                client = TestClient(app)
+                exported = client.get("/api/profile").json()
+                self.assertEqual(exported["kind"], "user_personality")
+                self.assertEqual(exported["profile"]["interest"], "gaming")
+                self.assertEqual(exported["build_order"][:3], ["door", "cubes", "teen"])
+
+                payload = {"profile": up.apply_quiz(
+                    None, style="gentle", interest="sport", banter="care", quiz_done=True,
+                )}
+                res = client.post("/api/profile", json=payload)
+                self.assertEqual(res.status_code, 200)
+                body = res.json()
+                self.assertTrue(body["ok"])
+                self.assertEqual(body["build_order"][:2], ["door", "teen"])
+                self.assertEqual(body["profile"]["interest_effective"], "sport")
+                self.assertEqual(up.load_profile(root / "data")["interest"], "sport")
+                self.assertEqual(hub.user_profile["style"], "gentle")
+                self.assertEqual(hub.house.order[:2], ["door", "teen"])
+                self.assertIsNone(hub.settings.get("user_personality"))
+                # Bare profile payloads are accepted; invalid ones are rejected.
+                bare = client.post("/api/profile", json=up.merge_text(None, "me gustan los videojuegos", "es"))
+                self.assertEqual(bare.status_code, 200)
+                self.assertEqual(up.load_profile(root / "data")["interest"], "gaming")
+                bad = client.post(
+                    "/api/profile", content="not json",
+                    headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(bad.status_code, 400)
+                self.assertEqual(client.post("/api/profile", json=["x"]).status_code, 400)
+            finally:
+                hub._close_memories()
+                hub.pet.stop()
+                hub.robot.shutdown()
+
     def test_ui_exposes_setup_quiz_and_forge_line(self):
         from fastapi.testclient import TestClient
 
@@ -241,16 +432,28 @@ class TestPersonalityForgeServer(unittest.TestCase):
                 client = TestClient(app)
                 html = client.get("/").text
                 self.assertIn('id="house-forge"', html)
+                self.assertIn('id="house-plan"', html)
+                self.assertIn('id="btn-profile-export"', html)
+                self.assertIn('id="btn-profile-import"', html)
                 js = client.get("/static/app.js").text
                 self.assertIn("Cozmo quiere conocerte", js)
                 for needle in ("wz-style", "wz-interest", "wz-banter", "wz-user-note",
                                "quizPreview", "const WZ_SETUP_STEPS = 9;",
-                               "renderProfileLine", "house_forge_line", "user_personality"):
+                               "renderProfileLine", "house_forge_line", "user_personality",
+                               "renderHousePlan", "house_plan_order", "house_tier_",
+                               "applyHousePersonality", "/api/profile"):
                     self.assertIn(needle, js)
                 js3d = client.get("/static/twin3d.js").text
                 # Square-ish head visor/face + empty level 0 (plaque only appears with the door).
                 self.assertIn("PlaneGeometry(0.80, 0.20)", js3d)
                 self.assertIn("gDoor.add(plaqueBoard);", js3d)
+                # Personality-driven build order + soul tier decorations + accent signs.
+                for needle in ("setSoulTier", "isMinLevelBuilt", "builtStages",
+                               "COZMO'S GARAGE", "RIOT", "LEGEND", "tierGroups",
+                               "setPersonality", "accentSigns", "ACCENT_SIGNS",
+                               "PLAY", "NO PAIN", "HA HA", "ROCK", "BUILD IT"):
+                    self.assertIn(needle, js3d)
+                self.assertIn("applySoulTier", js)
             finally:
                 hub._close_memories()
                 hub.pet.stop()

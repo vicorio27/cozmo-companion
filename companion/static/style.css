@@ -1125,6 +1125,13 @@ body.house-preview-lock { overflow: hidden; }
   padding: 8px 10px; line-height: 1.4;
 }
 .house-forge:empty { display: none; }
+.house-plan {
+  color: #ffd0c2;
+  background: linear-gradient(90deg, rgba(210, 48, 48, 0.18), rgba(255, 159, 67, 0.05));
+  border-color: rgba(226, 72, 72, 0.42);
+}
+.house-profile-tools { margin-top: 0; gap: 6px; }
+.house-profile-tools .btn { border-radius: 9px; }
 
 /* Built things gallery under the 3D preview + ideas history in the side column */
 .house-gallery .house-panel-title { margin-bottom: 9px; }
