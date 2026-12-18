@@ -224,6 +224,11 @@ const I18N = {
     sandbox_accepted_hint: "✅ Aplicado: cuando enciendas o pongas en el cargador al Cozmo físico heredará este mundo (memoria, casa, alma y perfil forjado).",
     sandbox_blank_profile: "Personalidad en blanco",
     sandbox_confirm_discard: "¿Descartar este mundo twin y volver a Cozmo sin aplicar nada?",
+    tabs_aria: "Secciones del panel",
+    tab_cozmo: "Cozmo", tab_play: "Jugar", tab_house: "Casa y mente",
+    tab_memory: "Memoria", tab_settings: "Ajustes",
+    tab_badge_pending: "Cambios del mundo twin sin aplicar",
+    adv_settings_title: "⚙️ Ajustes de voz, IA y personalidad",
     soul_line: "🧬 Alma adolescente: {stage} · {n} cosas conseguidas · {sync}",
     soul_sync_pending: "pendiente de encender el hardware",
     soul_sync_done: "sincronizada con el hardware",
@@ -448,6 +453,11 @@ const I18N = {
     sandbox_accepted_hint: "✅ Applied: when you power on or dock the physical Cozmo it will inherit this world (memory, house, soul and forged profile).",
     sandbox_blank_profile: "Blank personality",
     sandbox_confirm_discard: "Discard this twin world and return to Cozmo without applying anything?",
+    tabs_aria: "Panel sections",
+    tab_cozmo: "Cozmo", tab_play: "Play", tab_house: "House & mind",
+    tab_memory: "Memory", tab_settings: "Settings",
+    tab_badge_pending: "Unapplied twin world changes",
+    adv_settings_title: "⚙️ Voice, AI and personality settings",
     soul_line: "🧬 Teen soul: {stage} · {n} things acquired · {sync}",
     soul_sync_pending: "pending hardware power-up",
     soul_sync_done: "synced to the hardware",
@@ -768,6 +778,96 @@ $("btn-insult-dict").addEventListener("click", (ev) => {
 let ws = null;
 let reconnectTimer = null;
 let state = { connected: false, camera: false, stt_listening: false, stt_available: false, animations_loaded: false };
+
+/* ---------------- Workspace tabs ---------------- */
+const WORKSPACE_TABS = ["cozmo", "jugar", "casa", "memoria", "ajustes"];
+let activeWorkspaceTab = "cozmo";
+let workspaceTabChosen = false;
+let workspaceInitialLocked = false;
+let workspaceAutoSwitchedTwin = false;
+
+function normalizeWorkspaceTab(name) {
+  const key = String(name || "").replace(/^#/, "").toLowerCase();
+  if (WORKSPACE_TABS.includes(key)) return key;
+  const aliases = {
+    chat: "cozmo", talk: "cozmo", play: "jugar", game: "jugar", house: "casa",
+    mind: "casa", memory: "memoria", settings: "ajustes",
+  };
+  return aliases[key] || "";
+}
+
+function activateWorkspaceTab(name, opts = {}) {
+  const key = normalizeWorkspaceTab(name);
+  if (!key) return false;
+  activeWorkspaceTab = key;
+  if (opts.user) workspaceTabChosen = true;
+  WORKSPACE_TABS.forEach((tab) => {
+    const btn = $("tab-" + tab);
+    const panel = $("panel-" + tab);
+    const on = tab === key;
+    if (btn) {
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+      btn.tabIndex = on ? 0 : -1;
+      btn.classList.toggle("active", on);
+    }
+    if (panel) {
+      if (on) panel.removeAttribute("hidden");
+      else panel.setAttribute("hidden", "");
+    }
+  });
+  if (opts.focus) {
+    const btn = $("tab-" + key);
+    if (btn) btn.focus();
+  }
+  try {
+    if (opts.user && opts.store !== false) localStorage.setItem("cozmo_workspace_tab", key);
+  } catch (_) { /* private mode */ }
+  try {
+    if (opts.user && opts.hash !== false) history.replaceState(null, "", "#" + key);
+  } catch (_) { /* file/old browser */ }
+  if (key === "casa") {
+    renderProfileLine(state.user_personality || null);
+    if (window.__cozmoHouse && window.CozmoHouse3D && typeof window.CozmoHouse3D.setHouse === "function") {
+      try { window.CozmoHouse3D.setHouse(window.__cozmoHouse); } catch (_) { /* preview */ }
+    }
+  }
+  try { window.dispatchEvent(new Event("resize")); } catch (_) { /* noop */ }
+  return true;
+}
+
+function initTabs() {
+  const tabButtons = [...document.querySelectorAll("#workspace-tabs [role=tab]")];
+  tabButtons.forEach((btn, idx) => {
+    btn.addEventListener("click", () => activateWorkspaceTab(btn.dataset.tab, { user: true }));
+    btn.addEventListener("keydown", (e) => {
+      let next = null;
+      if (e.key === "ArrowRight") next = (idx + 1) % tabButtons.length;
+      else if (e.key === "ArrowLeft") next = (idx - 1 + tabButtons.length) % tabButtons.length;
+      else if (e.key === "Home") next = 0;
+      else if (e.key === "End") next = tabButtons.length - 1;
+      if (next == null) return;
+      e.preventDefault();
+      tabButtons[next].focus();
+      activateWorkspaceTab(tabButtons[next].dataset.tab, { user: true, focus: true });
+    });
+  });
+  const hashTab = normalizeWorkspaceTab(location.hash);
+  let saved = "";
+  try { saved = localStorage.getItem("cozmo_workspace_tab") || ""; } catch (_) { /* ignore */ }
+  const initial = hashTab || normalizeWorkspaceTab(saved) || "cozmo";
+  workspaceInitialLocked = !!(hashTab || normalizeWorkspaceTab(saved));
+  activeWorkspaceTab = initial;
+  activateWorkspaceTab(initial, { store: false, hash: false });
+  window.addEventListener("hashchange", () => {
+    const h = normalizeWorkspaceTab(location.hash);
+    if (h) activateWorkspaceTab(h, { user: true, hash: false });
+  });
+  window.activateTab = (name, opts = {}) => activateWorkspaceTab(name, {
+    user: opts.user !== false,
+    store: false, hash: false, ...opts,
+  });
+  window.getActiveTab = () => activeWorkspaceTab;
+}
 let cameraOn = false;
 let listening = false;
 let animRequested = false;
@@ -1035,7 +1135,11 @@ function renderSandbox(s) {
   const accepted = !active && !!s.twin_accepted;
   card.style.display = sim ? "" : "none";
   document.body.classList.toggle("twin-sandbox", sim && active);
-  if (!sim) return;
+  if (!sim) {
+    const hiddenBadge = $("tab-badge-casa");
+    if (hiddenBadge) hiddenBadge.textContent = "";
+    return;
+  }
   const sb = s.sandbox || {};
   const stats = sb.stats || {};
   const stateEl = $("sandbox-state");
@@ -1044,10 +1148,6 @@ function renderSandbox(s) {
       ? t("sandbox_state_active")
       : accepted ? t("sandbox_state_accepted") : t("sandbox_state_none");
   }
-  const show = (id, on) => {
-    const el = $(id);
-    if (el) el.style.display = active && (id !== "btn-sandbox-new" && id !== "btn-sandbox-hardware") ? "" : on ? "" : "none";
-  };
   const activeOnly = ["btn-sandbox-accept", "btn-sandbox-discard", "btn-sandbox-god-house", "btn-sandbox-god-soul", "btn-sandbox-quiz"];
   activeOnly.forEach((id) => {
     const el = $(id);
@@ -1060,6 +1160,12 @@ function renderSandbox(s) {
   const godHint = $("sandbox-god-hint");
   if (godHint) godHint.style.display = active ? "" : "none";
   const box = $("sandbox-summary");
+  const casaBadge = $("tab-badge-casa");
+  if (casaBadge) {
+    const n = active ? Object.keys(sb.changes || {}).length : 0;
+    casaBadge.textContent = n ? String(n) : "";
+    casaBadge.title = n ? t("tab_badge_pending") : "";
+  }
   if (!box) return;
   box.innerHTML = "";
   const worldLine = document.createElement("div");
@@ -1381,6 +1487,15 @@ function onStatus(s) {
   const wasConnected = state.connected;
   const wasAnimLoaded = !!state.animations_loaded;
   state = { ...state, ...s };
+  // A fresh twin world opens on its own workspace (Casa y mente · Modo Dios)
+  // unless the user already chose/has a saved tab; hardware opens on Cozmo.
+  if (
+    !workspaceTabChosen && !workspaceInitialLocked && !workspaceAutoSwitchedTwin
+    && s.sim_mode && s.twin_session
+  ) {
+    workspaceAutoSwitchedTwin = true;
+    activateWorkspaceTab("casa", { store: false, hash: false });
+  }
   if (s.speaking) voiceLocalSpeakingUntil = 0;
   // Effective connection = socket open AND fresh robot heartbeat.
   const robotOn = s.robot_link_ok !== undefined ? !!s.robot_link_ok : !!s.connected;
@@ -3747,6 +3862,7 @@ let wzStep = 0;
 let wzMicOn = false;
 let wzVoicesCache = [];
 let wzModelsCache = [];
+let wzTourSavedTab = null;
 
 function wzText() { return WZ[lang] || WZ.en; }
 
@@ -3759,6 +3875,11 @@ function closeWizard(markDone = true) {
   wzClearHighlights();
   $("wizard").style.display = "none";
   $("wizard-panel").classList.remove("tour-mode");
+  if (wzTourSavedTab) {
+    const prevTab = wzTourSavedTab;
+    wzTourSavedTab = null;
+    activateWorkspaceTab(prevTab, { store: false, hash: false });
+  }
   if (markDone) localStorage.setItem("cozmo_setup_done", "1");
   applySimpleMode();
   if (wizardFocusReturn && typeof wizardFocusReturn.focus === "function") {
@@ -3769,6 +3890,7 @@ function closeWizard(markDone = true) {
 
 function openWizard(step = 0) {
   wzStep = step;
+  wzTourSavedTab = null;
   wizardFocusReturn = document.activeElement;
   document.body.classList.remove("simple-mode");
   $("wizard").style.display = "flex";
@@ -4182,7 +4304,16 @@ function renderWizardStep() {
     ];
     const target = document.querySelector(selectors[wzStep - WZ_SETUP_STEPS]);
     if (target) {
-      target.scrollIntoView({ behavior: "smooth", block: "center" });
+      // The tour highlights cards living on different workspace tabs: bring
+      // the target's tab forward (without saving it) and restore the user's
+      // tab when the wizard closes.
+      const panel = target.closest(".tab-panel");
+      const panelTab = panel && panel.dataset ? panel.dataset.panel : "";
+      if (panelTab && panelTab !== activeWorkspaceTab) {
+        if (wzTourSavedTab === null) wzTourSavedTab = activeWorkspaceTab;
+        activateWorkspaceTab(panelTab, { store: false, hash: false });
+      }
+      target.scrollIntoView({ block: "center" });
       target.classList.add("tour-highlight");
     }
   } else {
@@ -4276,6 +4407,7 @@ if (uiParams.has("simple")) {
 uiSimple = localStorage.getItem("cozmo_simple_mode") !== "0";
 applyI18n();
 decorateHelp();
+initTabs();
 initHouse();
 initSandbox();
 loadPhotos();

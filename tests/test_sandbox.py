@@ -199,6 +199,45 @@ class TestSandboxWorld(unittest.TestCase):
                 css = client.get("/static/style.css").text
                 self.assertIn(".sandbox-card", css)
                 self.assertIn("body.twin-sandbox", css)
+
+                # Tabbed workspace: 5 accessible tabs with their panels grouped
+                # so the SPA no longer dumps every card on one long page.
+                self.assertIn('id="workspace-tabs"', html)
+                self.assertIn('role="tablist"', html)
+                self.assertEqual(html.count('role="tab"'), 5)
+                self.assertEqual(html.count('role="tabpanel"'), 5)
+                for tab in ("cozmo", "jugar", "casa", "memoria", "ajustes"):
+                    self.assertIn(f'id="tab-{tab}"', html)
+                    self.assertIn(f'id="panel-{tab}"', html)
+                self.assertIn('aria-controls="panel-casa"', html)
+                self.assertIn('id="card-adv-settings"', html)
+                # Each card lives in its logical workspace panel.
+                panels = {}
+                for tab in ("cozmo", "jugar", "casa", "memoria", "ajustes"):
+                    start = html.index(f'id="panel-{tab}"')
+                    end = html.find('class="tab-panel"', start)
+                    panels[tab] = html[start:end if end != -1 else len(html)]
+                self.assertIn('id="card-chat"', panels["cozmo"])
+                self.assertIn('id="card-friendship"', panels["cozmo"])
+                self.assertIn('id="card-movement"', panels["jugar"])
+                self.assertIn('class="card camera-card"', panels["jugar"])
+                self.assertIn('id="card-sandbox"', panels["casa"])
+                self.assertIn('id="card-house"', panels["casa"])
+                self.assertIn('id="card-rag-memory"', panels["memoria"])
+                self.assertIn('class="card diary-card"', panels["memoria"])
+                self.assertIn('id="card-adv-settings"', panels["ajustes"])
+                self.assertIn('class="card log-card"', panels["ajustes"])
+                for needle in ("WORKSPACE_TABS", "activateWorkspaceTab", "initTabs",
+                               "ArrowRight", "ArrowLeft", "role=tab", "cozmo_workspace_tab",
+                               "hashchange", "window.activateTab", "wzTourSavedTab",
+                               'closest(".tab-panel")'):
+                    self.assertIn(needle, js)
+                self.assertIn(".tabbar", css)
+                self.assertIn(".tab-panel[hidden]", css)
+                self.assertIn("grid-template-columns: repeat(3, minmax(0, 1fr))", css)
+                # Accessibility audit walks every tab panel.
+                audit_py = (Path(__file__).resolve().parents[1] / "tools" / "a11y_audit.py").read_text(encoding="utf-8")
+                self.assertIn('for tab in ("cozmo", "jugar", "casa", "memoria", "ajustes")', audit_py)
             finally:
                 hub._close_memories()
                 hub.pet.stop()

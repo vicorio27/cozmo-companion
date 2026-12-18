@@ -341,6 +341,29 @@ def main() -> int:
                 if not ok:
                     failures.append(name)
 
+            # Audit every workspace tab (the SPA is grouped into tab panels).
+            small_targets = []
+            contrast = []
+            for tab in ("cozmo", "jugar", "casa", "memoria", "ajustes"):
+                cdp.ev(f"window.activateTab && window.activateTab('{tab}')")
+                time.sleep(0.35)
+                small_targets.extend(cdp.ev(r"""(() => {
+                  const inter = [...document.querySelectorAll('button, [role="button"], a[href], input, select, textarea')]
+                    .filter(e => e.offsetParent !== null);
+                  return inter.filter(e => {
+                    if (e.matches("a[href]")) return false;
+                    const r = e.getBoundingClientRect();
+                    return r.width > 0 && r.height > 0 && (r.width < 24 || r.height < 24);
+                  }).map(e => {
+                    const r = e.getBoundingClientRect();
+                    return {id: e.id || e.textContent.trim().slice(0,20) || e.tagName,
+                            w: Math.round(r.width), h: Math.round(r.height)};
+                  });
+                })()""") or [])
+                for item in (cdp.ev(CONTRAST_JS) or []):
+                    if item not in contrast:
+                        contrast.append(item)
+
             check("document lang is set (es)", base["lang"] == "es", base["lang"])
             check("skip link present", base["skipLink"])
             check("main landmark present", base["mainLandmark"])
@@ -351,7 +374,7 @@ def main() -> int:
             check("dialog roles declared", base["dialogRoles"] >= 3, str(base["dialogRoles"]))
             check("focus-visible CSS rule present", base["focusVisibleRule"])
             check("prefers-reduced-motion CSS rule present", base["reducedMotionRule"])
-            small_ok = [s for s in base["smallTargets"] if not (s.get("id", "").startswith("btn-help") or "help" in str(s.get("id", "")))]
+            small_ok = [s for s in small_targets if not (s.get("id", "").startswith("btn-help") or "help" in str(s.get("id", "")))]
             check("interactive targets >= 24px (except help pills)", not small_ok, json.dumps(small_ok[:10], ensure_ascii=False))
             check("no horizontal overflow at 1414px", not base["horizontalOverflow"])
 
@@ -371,8 +394,7 @@ def main() -> int:
             check("interactive controls have accessible names (AX tree)", not bad_ax, json.dumps(bad_ax[:10]))
             results["unlabeled_ax_nodes"] = bad_ax
 
-            # ---- C. WCAG AA contrast audit on rendered text ----
-            contrast = cdp.ev(CONTRAST_JS) or []
+            # ---- C. WCAG AA contrast audit on rendered text (all tabs) ----
             results["contrast_failures"] = contrast
             check("AA text contrast (visible text, main panel)", not contrast,
                   f"{len(contrast)} low-contrast element(s): " + json.dumps(contrast[:5], ensure_ascii=False))
@@ -397,6 +419,8 @@ def main() -> int:
                   json.dumps(first_focus, ensure_ascii=False))
 
             # ---- E. Blackjack modal: accessible names, contrast, focus trap, Esc, restore ----
+            cdp.ev("window.activateTab && window.activateTab('cozmo')")
+            time.sleep(0.35)
             cdp.ev("document.getElementById('btn-blackjack').focus(); document.getElementById('btn-blackjack').click()")
             time.sleep(0.6)
             modal_ax = cdp.call("Accessibility.getFullAXTree")
