@@ -33,42 +33,116 @@ Probado contra un Cozmo físico (firmware **DEV 2458**, serial 211834892):
 
 ## ✨ Características
 
+Cada característica lleva debajo una captura real del panel o del gemelo, o una tarjeta **Cómo funciona** cuando el comportamiento es de hardware o backend.
+
 - **Panel web en tiempo real** — WebSocket puro, sin recargas ni polling: cámara en vivo, estado, batería, telemetría y log.
+
+  ![Panel web en tiempo real: cabecera, pestañas y estado en vivo](docs/images/features/f01-panel.png)
 - **Control total del robot** — D-pad con hold-to-move + teclado (WASD/flechas), sliders de **posición real** de brazo y cabeza, luces RGB, **selector con las 993 animaciones**, TTS y fotos.
+
+  ![Control total del robot: cruceta, sliders de brazo y cabeza, pose, animaciones, ojos, luces y modos](docs/images/features/f02-robot-control.png)
 - **Ir a una pose 🧭** — navegación por segmentos del firmware hasta una pose (X/Y en mm + rumbo opcional) usando la pose que streamea pycozmo: 📍 fija la pose actual como «casa», 🏠 vuelve a ella, con chip de telemetría x/y/ángulo en vivo. Seguridad: máximo 800 mm por salto, se cancela con borde/levantado. Verificado en vivo: 300 mm de ida y vuelta con errores de pose de 3 mm / 1 mm. Marcada **estando en el cargador** (📍), esa pose pasa a ser la *base*: 🏠 entonces conduce a un punto frente al cargador y retrocede sobre los contactos hasta que se lee `IS_ON_CHARGER` — y con batería baja sostenida (≤3,55 V) vuelve solo, como máximo una vez por episodio y solo dentro del mismo origen de pose (levantarlo/apoyarlo lo invalida). Pycozmo no tiene visión del marcador del cargador, así que sin una base marcada Cozmo sigue pidiendo que lo pongas en el cargador. Desactiva la parte automática con `COZMO_AUTO_RETURN=0`.
+
+  ![Ir a una pose: chips de telemetría x/y/ángulo y botones de pose](docs/images/features/f03-go-to-pose.png)
 - **Reactivo al mundo físico 🤖** — reacciona a que lo levantes/dejes, **detecta bordes y frena/retrocede**, detecta el cargador (se duerme al cargar, despierta al quitarlo), protesta si está del revés y reacciona al cubo.
+
+  ![Reacciones del gemelo a eventos físicos: cargador, levantado, borde, batería y cubo](docs/images/features/f04-physical-reactions.png)
 - **Caricias 🐾** — el sensor táctil del lomo (hardware v1.5+) detecta cuando lo acaricias: luces rosas, meneo y frase de gusto.
+
+  ![Cómo funcionan las caricias: sensor táctil → luces rosas y meneo → frase](docs/images/features/f05-petting.png)
 - **Telemetría en vivo** — ángulo de cabeza, altura del brazo, batería, cargando, en el aire, cubo y orientación, como chips en la UI.
+
+  ![Telemetría en vivo en la tarjeta Movimiento: cabeza, brazo y pose](docs/images/features/f06-live-telemetry.png)
 - **Narración por voz 🗣️** — antes de moverse, Cozmo dice lo que va a hacer: *"Estoy subiendo los brazos"*, *"Voy hacia adelante"*, *"Bajo la cabeza"*. Se activa/desactiva con el botón **Narrar** o `COZMO_NARRATE=0`.
+
+  ![Cómo funciona la narración: orden → frase hablada → acción](docs/images/features/f07-narration.png)
 - **Conversación con IA local** — Ollama con **9 personalidades bilingües**: la **Desatada** (por defecto, **políticamente incorrecta tipo Ted**: grosera, humor negro y de tabú, cero filtro, cero ternura) y ocho **tiernas** (amigable, Ted cariñoso, pirata, sabio, bromista, anime, melancólico, bebé). Usa `/api/chat` con historial real de mensajes. Modelo y personalidad son selectores independientes: cualquier combinación modelo × personalidad (por ejemplo `qwen3.5:4b` + **Desatado**, o `lfm2-1.2b` + **Amigable**) se parametriza desde el panel, con `--personality` o con `COZMO_PERSONALITY`. **Memoria en la conversación:** el prompt del LLM recibe lo que Cozmo sabe de ti (nombre y cara reconocida, tono, veces que os habéis visto, último tema, hechos que le pidas recordar con «recuerda que ...», lugares donde vio objetos/personas, actividad reciente); además puede charlar de cualquier tema con su conocimiento local. Pregúntale «¿qué sabes de mí?» y te responde con datos reales sin inventar (funciona aunque Ollama esté apagado).
+
+  ![Las 9 personalidades bilingües respondiendo el mismo chiste](docs/images/features/f08-personalities.png)
 - **Conversación por voz con emoción 🎤** — habla por el **micrófono del PC** (Vosk): Cozmo lo manda al LLM, lee una etiqueta de emoción en la respuesta y cambia luces/ojos **antes** de hablar. Un guard de eco ignora su propia voz. **Guardarraíl de voz:** mientras Cozmo habla, el micrófono se ignora (el botón 🎤 Hablar abre la escucha justo al terminar, con una campanita agradable) — la única excepción es la **risa**, que nunca interrumpe: Cozmo se ríe y baila **en cuanto termina de hablar**. Para cortar discursos largos (noticias, respuestas rollo) aparece el botón **⏹ Callar a Cozmo** mientras habla: silencia al instante y cancela lo que quedaba en cola. Una sonrisa detectada en la habitación también dispara un baile feliz. **Modo conversación:** *Por botón* (por defecto) o **Libre** — el micrófono se reabre solo `pausa` segundos después de que Cozmo termina (selector ⏱, 0.5–5 s, también `COZMO_CONV_PAUSE_SECS`), con pitido en cada turno; el botón Hablar funciona en ambos modos («escuchar ahora»). **Si lo insultas o le dices una grosería**: con la personalidad **Desatada** (por defecto) el detector distingue insulto leve (*tonto*), grosería (*mierda*, *carajo*) y frase severa (*hijo de puta*, *motherfucker*) y escala la réplica al instante, sin pasar por el LLM — graciosa, ofensiva y nunca amable. Además **se queda con el rencor y «dos piedras en la mano»**: los mensajes siguientes siguen recibiendo respuestas hostiles aunque le hables de amiguito, hasta que digas algo que le haga cambiar de opinión (una disculpa de verdad, «lo siento», «eres el mejor», «te quiero», «toma las piedras»…); entonces perdona y vuelve a la normalidad. Con las personalidades **tiernas** Cozmo se pone triste y responde con dulzura, sin insultar ni guardar rencor. El diccionario exacto por niveles (palabras y frases que dispara cada nivel) se puede ver en el panel con el botón 🤬 del bloque Hablar — se genera desde el propio detector — y cualquier grosería que no esté en la lista la entiende el LLM por significado, siguiendo la regla de su personalidad. El selector está **visible en su propio bloque 🎤 Hablar** (arriba del botón grande), no escondido en ajustes: *Por botón* = pulsas en cada turno, *Libre* = no tocas nada. Y **cada control del panel lleva un botón `help` al lado** que explica qué hace ese botón concreto (ES/EN). Cambiar el panel a inglés también cambia el reconocimiento de voz al modelo Vosk en inglés si está instalado (el instalador lo descarga con `--lang en`); y si le hablás o escribís en el otro idioma, Cozmo te pregunta —*en ese idioma*— si querés cambiar, y decir «sí» cambia todo (panel, respuestas, voz TTS y modelo de reconocimiento). Ojo: mientras el modelo en español está activo, el inglés hablado puede transcribirse mal, así que la oferta se dispara con más fiabilidad con texto escrito o tras cambiar el idioma del panel vos mismo. Durante una ventana de escucha, ambos modelos Vosk también pueden correr en paralelo sobre el mismo audio del micrófono (`COZMO_DUAL_LISTEN=0` lo desactiva) para que el habla en el otro idioma se transcriba bien y dispare la oferta también por voz — eso cuesta solo **CPU del PC mientras el micrófono está abierto**; la batería de Cozmo no cambia (el micrófono y ambos modelos viven en el PC; Cozmo solo recibe la transcripción ganadora). El micrófono del celular sigue las mismas reglas: el audio subido se transcribe con ambos modelos en el servidor, así que las ofertas de cambio de idioma funcionan idéntico desde el móvil.
+
+  ![Cómo funciona la conversación por voz con emoción: voz → LLM → emoción → luces → TTS](docs/images/features/f09-voice-emotion.png)
 - **Modo conversación inmersivo 🎙️✨** — al pulsar **Hablar con Cozmo** (o el micrófono del móvil) se abre automáticamente una capa a pantalla completa tipo llamada de ChatGPT: orbe con el ánimo de Cozmo y anillos animados, **ondas de sonido en pantalla** que vibran cuando habla, escucha o piensa, subtítulos en vivo (últimos mensajes + transcripción parcial), botón grande de micrófono, **⏹ Callar a Cozmo** y salida con **✕ Volver al panel** o **Esc**. También se abre con el botón **✨ Modo conversación**; mientras está abierto el panel queda bloqueado y la conversación sigue igual (voz, chat, noticias, recordatorios). La onda usa el color del ánimo actual y se anima también en el twin, para probar toda la experiencia sin robot físico.
+
+  ![Modo conversación inmersivo con orbe, ondas de sonido y subtítulos](docs/images/voice-mode.png)
 - **Micrófono del celular 📱** — abre el mismo panel en tu teléfono y pulsa **🎤 Hablar con Cozmo**: en dispositivos táctiles ese botón usa el micrófono *de este dispositivo* (grabación del navegador, remuestreo a PCM 16 kHz en la página y envío al servidor del PC, donde el mismo Vosk lo transcribe — guardarraíl de voz, risas y peticiones semánticas de cámara incluidos); en el PC sigue usando su micrófono. Los navegadores solo permiten micrófono en contextos seguros: en `localhost` funciona directo; por LAN usa HTTPS — genera un certificado autofirmado con openssl y arranca con `python run.py --host 0.0.0.0 --tls-cert cert.pem --tls-key key.pem`, aceptando el aviso una vez. La cámara por voz es semántica: *«cozmo, mírame»* / *«activa tu cámara»* la despierta; cualquier otra palabra, no.
+
+  ![Cómo funciona el micrófono del celular: navegador → PCM 16 kHz → Vosk en el PC](docs/images/features/f11-phone-mic.png)
 - **Escaneo social 👀** — di *«Cozmo, mira a la gente»* (o *«busca caras»*, *«saluda»*): dice *«Buscándote…»* y busca **primero en su posición inicial** (varias alturas de cabeza, frames frescos, detector tolerante a poca luz). Solo si no hay nadie delante **y** está fuera del cargador hace un único barrido de 360° — girar primero solo perdería a quien tiene enfrente. **Se detiene en cuanto encuentra una cara.** En el cargador **solo mueve la cabeza** (sin giros de motor). Si encuentra a alguien **siempre habla** — un cumplido o, en modo desatado, una pulla — nunca silencio; una frase de respaldo cubre incluso errores internos. Si no aparece nadie, **repite el ciclo completo de búsqueda hasta 3 veces**, y una cara debe verse en **dos frames frescos** para contar como encontrada (nada de asumir aciertos de un solo frame). `COZMO_SOCIAL_LLM=1` usa el LLM para más variedad.
+
+  ![Cómo funciona el escaneo social: mira, detecta caras y solo barre 360° si hace falta](docs/images/features/f12-social-scan.png)
 - **Memoria facial 🎓** — pulsa 🎓 en la tarjeta de cámara (o di *«aprende mi cara como Alejo»*): Cozmo aprende tu cara en local (OpenCV LBPH, muestras en `data/faces/`, nada sale del PC) y recuerda cómo fue tu última conversación (tono `amigo`/`rival` + último tema en SQLite). La próxima vez que te vea — en el escaneo o en la vista en vivo — te saluda por tu nombre: cumplido + continuación para amigos, pulla tipo *«la última vez perdiste discutiendo con una tostadora»* para rivales. Olvida una cara cuando quieras con 🗑️ (borrar memoria también borra las caras).
+
+  ![Cómo funciona la memoria facial: muestras locales LBPH → nombre + tono + tema](docs/images/features/f13-face-memory.png)
 - **Juego con cubos 🧱** — tarjeta dedicada con cinco modos: **Buscar** (barrido visual con la cámara — pycozmo no expone la pose del cubo, así que Cozmo lo localiza por la luz de sus caras), **Acercarse**, **Empujar**, **Levantar** (horquillas abajo → aproximación suave → subir, y avisa si lo lleva) y **¡A jugar!** (buscar → acercarse → empujar/recoger → animación de celebración). Con 🐾 Mascota activado también va a jugar solo cuando vio un cubo hace poco. Velocidades suaves y paradas por borde/levantado en todo momento. El juego con cubos también tiene un **modo sin luces** (botón 🔦 en la tarjeta de cubos, o `COZMO_CUBE_NO_LIGHTS=1`): los cubos se encuentran por sus caras claras apagadas y los colores de sus pips, y se empujan/levantan sin encenderlos nunca — para cubos que no prenden. Rutinas útiles incluidas: **en línea** (empujes verificados), **traer** (lo levanta y lo trae de vuelta) y **apilar** (best-effort, verificado visualmente); Quick Tap necesita luces y lo dice en este modo.
+
+  ![Juego con cubos: buscar, acercarse, empujar, levantar, jugar y Quick Tap](docs/images/features/f14-cube-play.png)
 - **Juegos con cubos, diario y webhooks ⚡📖** — **Quick Tap**: el cubo parpadea colores y lo tocas solo cuando *no* está rojo (reacción puntuada). **Diario**: la historia de vida de Cozmo en el panel (conversaciones, eventos, a quién conoció y cómo terminó cada charla). **Webhooks**: pon `COZMO_WEBHOOK_URL` y Cozmo envía eventos de su vida (cara vista, insulto, batería baja, cubo encontrado, puntaje) a tu endpoint de domótica. Al aprender una cara, su nombre se ilumina en su cara OLED.
+
+  ![Cómo funcionan Quick Tap, el diario y los webhooks](docs/images/features/f15-cube-games.png)
 - **Comandos de voz offline** — Vosk + push-to-talk desde la web. Parser ES/EN: *"cozmo avanza 2"*, *"baila"*, *"luces rojas"*, *"di hola"*. Lo que no es comando va al LLM.
+
+  ![Comandos de voz y texto offline con sus chips en la tarjeta de conversación](docs/images/features/f16-offline-commands.png)
 - **Sistema emocional** — 8 emociones (feliz, triste, curioso, emocionado, cansado, aburrido, asustado, **indignado**) que cambian luces, ojos, animaciones y el prompt del LLM. Se aburre si lo ignoras y despierta cuando interactúas.
+
+  ![Sistema emocional: 8 emociones y barra de aburrimiento](docs/images/features/f17-emotions.png)
 - **Modo mascota autónomo 🐾** (distinto del modo de conversación *Libre*) — si está inactivo (>15 s), Cozmo actúa solo cada 18–45 s (`COZMO_PET_MIN_SECS`/`COZMO_PET_MAX_SECS`) según su ánimo: explora, baila, pide atención, descansa. Mientras está activo también **vigila con la cámara**: cuando te ve llegar te saluda (45 % de las veces con un chiste, personalizado si te conoce), y alrededor de 1 de cada 4 acciones es una **sorpresa rompe-rutina** (chiste, fiesta de luces, cumplido o giro completo fuera del cargador). Si vio un cubo hace poco, puede ir a jugar con él. Mientras explora **va narrando lo que ve**: YOLO detecta objetos en la cámara (silla, portátil, taza, perro…) y Cozmo los comenta en voz alta con dirección y comentario gracioso, sin repetirse hasta que cambia la escena; también narra lo que encuentra a mitad de un paseo. **Conversación integrada**: si hay micrófono/Vosk, en modo mascota escucha «Cozmo…» sin pulsar Hablar (opción `pet_voice`). **Búsqueda con objetivo**: «busca una taza», «busca a Alejo», «find a cup» — recorre y narra hasta encontrarlo (`para de buscar` lo cancela); si no está seguro, usa la **memoria de lugares** (recuerda dónde vio cada objeto o persona). **Rutinas**: duerme de noche, juega de día, descansa más en el cargador y vuelve a su base si la batería baja (~22 % / 3,68 V). Todo lo que ve y hace queda en la tarjeta **🐾 Actividad de la mascota** (`/api/pet_activity`). Las opciones se configuran en el paso **Modos del robot** del asistente. Nunca interrumpe a un usuario activo.
+
+  ![Actividad de la mascota autónoma: lo que ve y hace](docs/images/features/f18-pet-mode.png)
 - **Gemelo lógico de Cozmo 🧪** — `python run.py --sim` (o `COZMO_SIM=1`) arranca toda la app contra una **copia software del hardware** (`companion/sim_robot.py`) sin robot físico ni WiFi: cinemática diferencial/pose, cargador y acoplamiento, batería, brazo/cabeza, luces, **modelo 3D interactivo de Cozmo** (GLB hecho con Blender + Three.js local, cara OLED en vivo con el mismo dibujo 128×32 que el robot, galería de las 14 expresiones, movimiento real por el escenario con cámara que sigue y las 993 animaciones reales de pycozmo parseadas con cabeza/brazo/ruedas/luces/caras OLED **y sus efectos de sonido originales**) su **casa virtual enorme estilo rudo** que empieza vacía y amueblas con ideas, sus **tres Power Cubes** y su **cuarto adolescente**, y su **alma adolescente** que se sincroniza con el hardware al encenderlo), **voz audible real por los altavoces del PC** (mismo TTS, voz y preset que el robot físico, duración real y cancelación inmediata con «Callar»), micrófono del PC, cámara sintética (o imagen real con `COZMO_SIM_SCENE_IMAGE`), eventos (levantado, borde, caída, caricias), cubo y API idéntica a `Robot`. Incluye página **🧪 Desarrollo** (`/dev`), que **arranca el twin automáticamente al abrirla** y monta una **sesión twin aislada** (copia transaccional de memoria/ajustes en `data/twin/`): puedes moverlo, ver su cámara y hablarle como si existiera; si pulsas **Aceptar simulación**, conversaciones/RAG/ajustes pasan a `data/companion.db` y `data/settings.json` y el robot físico los verá al conectarse (con reacción gruñona incluida); si pulsas **Descartar prueba**, no queda ningún cambio ni influencia en el robot.
+
+  ![Gemelo lógico: 3 pestañas, aviso de mundo Twin aislado, Modo Dios y casa virtual](docs/images/features/f19-logical-twin.png)
 - **Memoria persistente + RAG semántico 🧠** — SQLite guarda cada conversación, comando, evento, hecho (`recuerda que ...`) y lugar donde vio objetos/personas en `data/companion.db`. Los hechos repetidos no se duplican (se comparan sin mayúsculas/acentos/signos) y puedes borrar uno concreto diciendo **«olvida que ...»** / «olvida lo de ...» / «forget that ...» (borra el hecho y su entrada RAG). Además de los turnos recientes y el perfil de la persona, **en cada mensaje se recuperan recuerdos relevantes** por similitud vectorial (RAG semántico) + coincidencia léxica y se inyectan en el prompt del LLM. Backend de embeddings: si hay un modelo de embeddings en Ollama (`bge-m3`, `nomic-embed-text`, `multilingual-e5-small`…) o defines `COZMO_EMBED_MODEL`, usa embeddings neuronales; si no, cae a un **embedding local offline de 384 dimensiones sin descargas** (conceptos bilingües + palabras + n-gramas de caracteres, que acerca sinónimos ES/EN como perro/dog o taza/cup). Al cambiar de backend/modelo, las memorias RAG existentes se **re-embeben automáticamente en segundo plano** (y si vienes de una base antigua sin RAG, se indexa una vez). La tarjeta **🧠 Memoria RAG de Cozmo** del panel permite inspeccionar todo lo captado (charlas, datos, lugares), filtrar por tipo y buscar semánticamente; contador y botón de borrado en la UI. Endpoint: `GET /api/rag`. Para activar `bge-m3` en este PC: `ollama pull bge-m3` y reiniciar la app (se autodetecta; opcionalmente `COZMO_EMBED_MODEL=bge-m3`).
+
+  ![Memoria RAG semántica con filtros y búsqueda](docs/images/features/f20-rag-memory.png)
 - **Modo simple para no expertos 🧩** — activado por defecto: el panel muestra solo lo esencial (cámara, movimiento, conversación, emociones, 🤝 Cozmo y tú, batería, fotos y diario) y oculta tarjetas técnicas (cubos, Actividad de la mascota, Memoria RAG y Log) y chips avanzados, y oculta **Desarrollo**; en su lugar quedan los 4 atajos de **Amigo y noticias** (¿Qué sabes de mí?, Noticias IT, Recuérdame algo, Mis recordatorios). El botón **⚙️ Ver todo** de la barra superior enseña el panel completo (y **✨ Modo simple** vuelve a él); se recuerda en el navegador. El asistente siempre muestra todo durante el tour y al cerrarlo vuelve a tu modo. Añade `?simple=0` o `?simple=1` a la URL para forzarlo.
+
+  ![Modo simple: solo lo esencial, sin Desarrollo ni tarjetas técnicas](docs/images/features/f21-simple-mode.png)
 - **Mejor amigo Cozmo 🤝** — tarjeta **🤝 Cozmo y tú** en el panel con los **días juntos**, charlas, cosas que recuerda, lugares, último tema y recordatorios pendientes. Al abrir el panel después de ≥4 h sin hablar, Cozmo te recibe con un saludo proactivo preguntando cómo has estado y por el último tema (comprueba la hora de tu última charla; `friend_checkin` en el WS). El LLM recibe siempre el contexto de amistad (días, mensajes, horas desde la última charla para recibirte con cariño si hace tiempo que no hablabais). **Apoyo emocional:** si dices que estás triste, agobiado, solo, enfermo o que tuviste un mal día, Cozmo deja las burlas (incluso el modo desatado y aunque estuviera enfadado con «dos piedras») y responde como un amigo leal; si Ollama está apagado usa frases curadas de apoyo. **Recordatorios:** «recuérdame llamar a mamá en 10 minutos», «recuérdame que beba agua mañana», «remind me to call mom in 2 hours»; avisa en voz alta/chat cuando toca (aunque estés en otra tarjeta) y «¿qué recordatorios tengo?» lista los pendientes. «¿Qué sabes de mí?» ahora también dice cuántos días lleváis juntos y cuántas veces habéis hablado.
+
+  ![Tarjeta Cozmo y tú: días, charlas, recuerdos, retos y accesos](docs/images/features/f22-best-friend.png)
 - **Blackjack 21 con cartas reales 🃏** — mesa modal **Blackjack con Cozmo** (botón en 🤝 Cozmo y tú, chip 🃏 o di «jugar al blackjack»): cartas virtuales con dealer, pedir/plantarse, fichas, récords y **6 retos** persistentes (primera mano, blackjack natural, racha de 3, cartas reales, cerebro de blackjack y mano de dealer). **Cartas reales en el suelo:** pon tus cartas boca arriba cerca de Cozmo y pulsa **📷 Escanear cartas**; Cozmo mira con la cámara, OpenCV detecta los rectángulos de carta y un modelo de visión local de Ollama (`qwen3.5:0.8B` por defecto, `COZMO_VISION_MODEL`) lee el rango de cada carta. La UI enseña la foto anotada y selects para corregir rango/palo, **Añadir carta a mano**, **Usar como mi mano** y **🧠 Que Cozmo elija la mejor** (mira las opciones escaneadas y elige la que más te acerca a 21 sin pasarte, explicándolo y hablando por voz). `COZMO_VISION_TIMEOUT` (40 s). Funciona en twin poniendo `COZMO_SIM_SCENE_IMAGE` a una foto de cartas; fichas y retos se guardan en `game_stats` de SQLite (aislados en la sesión twin). También por voz/chat: «pido carta», «me planto», «escanea las cartas». El progreso de retos y manos jugadas se ve directamente en la tarjeta **🤝 Cozmo y tú** (`🏆 Retos Blackjack: X/6`).
+
+  ![Mesa de Blackjack con cartas reales escaneadas y retos](docs/images/blackjack.png)
 - **Estándares de uso y accesibilidad ♿** — enlace **Saltar al contenido**, landmark `main`, diálogos con `role="dialog"`/`aria-modal`, **trampa de foco** en asistente/modo conversación/Blackjack con devolución del foco al cerrar, `:focus-visible` visible, soporte `prefers-reduced-motion` (orbes/ondas/animaciones), regiones `aria-live` para mensajes/retos, `lang` del documento sincronizado, confirmación antes de reiniciar récords y botones/etiquetas semánticas. Auditoría automática: `python tools/a11y_audit.py` (**38/38** comprobaciones OK: estructura, nombres accesibles en árbol AX, contraste WCAG AA renderizado, objetivos táctiles, foco/trampa/Esc, reduced-motion, reflow 320 px). Informe y checklist manual (NVDA, teclado, usuarios) en `docs/ACCESSIBILITY.md`; pendiente la validación manual con lector de pantalla y usuarios no expertos.
+
+  ![Cómo funciona la accesibilidad: teclado, ARIA, foco, contraste y reduced-motion](docs/images/features/f24-accessibility.png)
 - **Modo noticias IT 📰** — di *«noticias de tecnología»*, *«léeme las noticias de IT»*, *«modo noticias»* o *«tech news»*: Cozmo descarga en paralelo los titulares más importantes de fuentes RSS/Atom (**Google Noticias Tecnología, Xataka, Hipertextual y El País Tecnología** en español; **Google News Technology, Hacker News, The Verge y Ars Technica** en inglés), los intercala y deduplica, y los lee en voz alta y por chat con su estilo (ácido o tierno). Usa el internet del PC (Cozmo no necesita WiFi propia), cachea 10 min y tiene chip **📰 Noticias IT** en el panel. Configurable con `COZMO_NEWS_FEEDS` (`Nombre|URL,Nombre2|URL2`), `COZMO_NEWS_COUNT` (5) y `COZMO_NEWS_TIMEOUT` (8 s).
+
+  ![Cómo funciona el modo noticias IT: RSS en paralelo → mezcla → voz](docs/images/features/f25-it-news.png)
 - **Personalización de voz 🎙️** — elige la voz TTS del PC y un preset de personaje (**Cozmo**, normal, robot, grave, ardilla) con procesado de tono/velocidad. Botón de prueba en la UI.
+
+  ![Personalización de voz: voz TTS, preset y botón de prueba](docs/images/features/f26-voice-customization.png)
 - **Expresiones de ojos 👁️** — 14 caras estáticas (normal, feliz, enfadado, triste, sueño, corazón, guiño, mareado, sorprendido, confundido, presumido, asustado, concentrado, emocionado). Persisten al hablar y durante las animaciones.
+
+  ![14 expresiones OLED en la galería del gemelo](docs/images/features/f27-eye-expressions.png)
 - **Cuidado de la batería 🔋** — cámara apagada si nadie mira, stream de animaciones apagado en reposo, desconexión automática por inactividad, protección de batería baja, resolución de cámara configurable y porcentaje de batería.
+
+  ![Cómo funciona el cuidado de la batería](docs/images/features/f28-battery-care.png)
 - **Panel de batería 📈** — voltaje, porcentaje, estado de carga y un gráfico en vivo de las últimas muestras (una cada 30 s), para ver cuánto cuesta cada actividad.
+
+  ![Panel de batería con voltaje, porcentaje y gráfica](docs/images/features/f29-battery-panel.png)
 - **Selector de modelo IA 🧠** — cambia entre los modelos instalados en Ollama (phi3, LFM2-1.2B, qwen…) desde el panel, sin reiniciar el servidor. La elección se recuerda en el navegador.
+
+  ![Selector de modelo de IA en Ajustes](docs/images/features/f30-ai-model-selector.png)
 - **Grabación de video ⏺️** — MP4 con OpenCV o GIF animado de respaldo.
+
+  ![Grabación de vídeo desde la tarjeta de cámara](docs/images/features/f31-video-recording.png)
 - **Detección de caras 👤** — Haar cascades de OpenCV; Cozmo se emociona, te anuncia y gira para mirarte.
+
+  ![Cómo funciona la detección de caras: frame → Haar → reacción](docs/images/features/f32-face-detection.png)
 - **Detección de objetos 🔎** — **YOLOv8 vía OpenCV DNN** (ONNX, sin torch) bajo demanda sobre el último frame de la cámara: el panel recuadra los objetos reconocidos (personas, sillas, botellas…) con nombre y confianza, y Cozmo dice en voz alta lo que ve. Modelo opcional de ~13 MB en `models/yolov8n.onnx` (el instalador puede descargarlo; `--skip-objects` para omitirlo; `COZMO_YOLO_MODEL` cambia la ruta).
+
+  ![Cómo funciona la detección de objetos YOLOv8 sin torch](docs/images/features/f33-object-detection.png)
 - **Wake-word 🗣️** — escucha continua offline con Vosk: di **«Cozmo»** seguido de un comando, o solo "Cozmo" para que responda *"¿Sí?"*.
+
+  ![Cómo funciona la wake-word offline con Vosk](docs/images/features/f34-wake-word.png)
 - **Fotos** — captura desde la cámara de Cozmo; se guardan en `photos/` y se descargan en el navegador.
+
+  ![Fotos guardadas en la galería de Cozmo](docs/images/features/f35-photos.png)
 - **UI bilingüe** — español/inglés con un clic.
+
+  ![UI bilingüe: el mismo panel en español e inglés](docs/images/features/f36-bilingual.png)
 
 ## 🏗️ Arquitectura
 
@@ -563,11 +637,15 @@ pycozmo **no incluye TTS**: solo expone `play_audio(wav)` y `set_volume`. Este p
 
 El audio se cachea en `data/tts/` por texto + voz + preset.
 
+![Personalización de voz: voz TTS, preset y prueba](docs/images/features/f26-voice-customization.png)
+
 ### Ojos
 
 La cara de Cozmo es un **OLED monocromo azul de 128×64** (entrelazado a 128×32) y el protocolo lleva **1 bit por píxel**. El software controla *qué píxeles se encienden* — formas, parpadeos, expresiones —, pero **no hay canal RGB**: el azul lo fija el hardware del panel. Por eso podemos dibujar 14 formas de ojos distintas, pero no ponerlos rojos o verdes. Además, pycozmo deja sin implementar los triggers oficiales `AnimFaceAnimation`, así que muchas expresiones con nombre del firmware no se pueden reproducir; del bundle solo están disponibles los keyframes procedurales y dos caras prerenderizadas de aburrimiento.
 
 Expresiones disponibles: automática, normal, feliz, enfadado, triste, sueño, corazón, guiño, mareado, sorprendido, confundido, presumido, asustado, concentrado, emocionado.
+
+![14 expresiones OLED del gemelo](docs/images/features/f27-eye-expressions.png)
 
 ## ⚡ Modelo local más rápido (recomendado)
 
@@ -604,15 +682,23 @@ El modelo no necesita recordar toda la charla: en cada mensaje Cozmo envía al L
 
 Todo se guarda en SQLite (`data/companion.db`), así que las charlas largas se apoyan en el RAG para recuperar lo relevante sin meter toda la conversación en el prompt (que en modelos de 0.8–1.2B en CPU sería lentísimo y empeoraría la coherencia).
 
+![Selector de modelo de IA en el engranaje de Ajustes](docs/images/features/f30-ai-model-selector.png)
+
+![Memoria RAG semántica con filtros y búsqueda](docs/images/features/f20-rag-memory.png)
+
 ## 🤝 Mejor amigo: lo que hace a Cozmo un compañero
 
 - **Vínculo persistente:** la tarjeta **🤝 Cozmo y tú** muestra días juntos, charlas, cosas que recuerda, lugares, último tema y recordatorios pendientes (`status.friendship`). «¿Qué sabes de mí?» añade cuántos días lleváis y cuántas veces habéis hablado. El prompt del LLM incluye la relación de amistad, y si llevabas ≥6 h sin hablarle te recibe con calidez y pregunta cómo has estado.
 - **Apoyo emocional de verdad:** `is_user_down()` detecta tristeza, estrés, soledad, enfermedad o mal día (ES/EN, con negaciones como «no estoy triste» excluidas). En ese modo Cozmo baja el tono, pasa a ánimo triste/empático, recibe una regla **FRIEND SUPPORT MODE** en el prompt (sin insultos ni humor a costa del usuario) y, si el LLM no está disponible, usa frases curadas de apoyo. Si el modo desatado estaba con rencor, lo perdona al momento.
 - **Recordatorios de amigo:** `recuérdame ...` / `remind me ...` con hora relativa (`en 10 minutos`, `in 2 hours`), `mañana`/`tomorrow` (9:00), `esta tarde` (17:00), `esta noche` (20:30), `en un rato` (30 min), `luego` (1 h); si no dices cuándo, en 1 hora. Se guardan en la tabla `reminders` de SQLite y un chequeo cada 2 s en el bucle de estado los dispara por chat y voz (⏰). `¿qué recordatorios tengo?` / `what reminders do I have?` lista los pendientes. En sesión twin quedan aislados como el resto de la memoria.
 
+![Tarjeta Cozmo y tú: amistad, retos y accesos](docs/images/features/f22-best-friend.png)
+
 ## 📰 Modo noticias IT
 
 Di **«noticias de tecnología»**, **«léeme las noticias de IT»**, **«modo noticias»**, **«tech news»** o pulsa el chip **📰 Noticias IT** del panel. `companion/news.py` descarga en paralelo (solo stdlib: `urllib` + `ElementTree`) varios feeds RSS/Atom, parsea títulos/fuente/enlace, quita el sufijo duplicado de Google News, deduplica por título normalizado y los intercala para que haya variedad de fuentes. Cozmo lee los 5 primeros con su estilo (intro/outro ácidos en modo Desatado o amables en el resto), los guarda en memoria y registra los enlaces en el log del panel. Si no hay internet o todos los feeds fallan, avisa con una frase graciosa; si había caché reciente (10 min) la reutiliza. En sesión twin funciona igual (usa el internet del PC) y la memoria/recordatorios siguen aislados.
+
+![Cómo funciona el modo noticias IT](docs/images/features/f25-it-news.png)
 
 ## 🔥 Modo desatado — Cozmo Hijo de Puta (Fase 0: prompt + temperatura, sin cirugía de pesos)
 
@@ -644,6 +730,8 @@ Reproduce las medidas con:
 python tools/acid_benchmark.py --models qwen3.5:0.8B lfm2-1.2b qwen3.5:4b
 ```
 
+![Personalidades: el mismo chiste en cada una](docs/images/features/f08-personalities.png)
+
 ## 🎓 Memoria facial (por persona)
 
 1. Ponte frente a Cozmo, con la cara iluminada de frente (a contraluz el Haar/LBPH sufre).
@@ -653,6 +741,8 @@ python tools/acid_benchmark.py --models qwen3.5:0.8B lfm2-1.2b qwen3.5:4b
 5. Olvida a una persona con 🗑️ junto a su nombre, o bórralo todo con **Borrar memoria** (también borra las muestras). El registro siempre es explícito; nada se sube a ningún servidor. El botón 🎓 sigue haciendo una captura frontal rápida sin el tour de poses.
 
 Usa `cv2.face` (LBPH), que trae el paquete `opencv-contrib-python-headless<5` de `requirements.txt`. Si un `opencv-python` 5.x suelto lo sombrea, los controles 🎓 quedan ocultos y todo lo demás sigue funcionando: desinstala el paquete 5.x (`pip uninstall opencv-python`) y reinstala los requirements.
+
+![Cómo funciona la memoria facial](docs/images/features/f13-face-memory.png)
 
 ## 🔋 Cuidado de la batería
 
@@ -673,6 +763,8 @@ Cozmo usa una celda LiPo pequeña. La app reduce el consumo innecesario automát
 Consejos prácticos: carga alrededor de 3.6-3.7 V, evita descargas profundas y el calor, no lo dejes cargando en un sitio caliente, usa `qqvga` si solo quieres echar un vistazo y guárdalo al ~50 % si no lo usas durante semanas. La cámara en streaming y las animaciones largas son lo que más gasta; las reglas de reposo y auto-apagado son las que más autonomía extra dan.
 
 **Medido en esta unidad** (firmware DEV 2458): idle conectado **0.012 V/min** (0.005 V/min tras el sag inicial), cámara en streaming **0.020 V/min** (~2× el idle). El LLM corre en el PC, así que no cuenta para el consumo del robot. La celda es de 2016 y marca ~3.94 V tras carga completa (una LiPo sana estaría en 4.1-4.2 V); si la autonomía sigue siendo corta, cambiar la batería es la palanca que queda.
+
+![Cómo funciona el cuidado de la batería](docs/images/features/f28-battery-care.png)
 
 ## 🎮 Comandos de voz / texto
 
@@ -695,6 +787,8 @@ Consejos prácticos: carga alrededor de 3.6-3.7 V, evita descargas profundas y e
 | `cabeza arriba` | `head up` | Cabeza arriba/abajo |
 
 Los números también valen como palabra: *"avanza dos"*, *"gira tres"*. Si el texto **no es un comando**, se envía al LLM cuando Ollama está disponible.
+
+![Comandos de voz y texto con chips](docs/images/features/f16-offline-commands.png)
 
 ## 📁 Estructura del proyecto
 

@@ -36,42 +36,116 @@ Tested against a physical Cozmo (firmware **DEV 2458**, serial 211834892):
 
 ## ✨ Features
 
+Each feature is followed by a real panel/twin screenshot or a **How it works** card when the behaviour is hardware or backend.
+
 - **Real-time web panel** — pure WebSocket, no reloads or polling: live camera, status, battery, telemetry and log.
+
+  ![Real-time web panel: header, tabs and live status](docs/images/features/f01-panel-en.png)
 - **Full robot control** — hold-to-move D-pad + keyboard (WASD/arrows), lift and head **absolute position** sliders, RGB backpack lights, **animation picker with all 993 clips**, TTS, photos.
+
+  ![Full robot control: D-pad, lift and head sliders, pose, animations, eyes, lights and modes](docs/images/features/f02-robot-control.png)
 - **Go to pose 🧭** — firmware path following to a pose (X/Y in mm + optional heading) from pycozmo's streamed pose: 📍 marks the current pose as "home", 🏠 returns to it, with a live x/y/angle telemetry chip. Safety: max 800 mm per hop, cancelled on cliff/pick-up. Verified live: 300 mm out and back with 3 mm / 1 mm pose error. Marked **while on the charger** (📍), the pose becomes the *base*: 🏠 then drives to a staging point in front of the charger and reverses onto the contacts until `IS_ON_CHARGER` reads true — and at sustained low battery (≤3.55 V) it returns on its own, at most once per episode and only within the same pose origin (a pick-up/put-down invalidates it). Pycozmo has no charger-marker vision, so without a marked base Cozmo still asks to be placed on the charger. Disable the automatic part with `COZMO_AUTO_RETURN=0`.
+
+  ![Go to pose: x/y/angle telemetry chips and pose buttons](docs/images/features/f03-go-to-pose.png)
 - **Reacts to the physical world 🤖** — pick-up/drop reactions, **edge detection that stops and backs up**, charger detection (sleeps while charging, wakes when removed), upside-down complaints, cube carrying.
+
+  ![Twin reactions to physical events: charger, pick-up, cliff, battery and cube](docs/images/features/f04-physical-reactions.png)
 - **Petting 🐾** — the backpack touch sensor (hardware v1.5+) detects strokes: pink lights, a wiggle and a happy phrase.
+
+  ![How petting works: touch sensor → pink lights and wiggle → phrase](docs/images/features/f05-petting.png)
 - **Live telemetry** — head angle, lift height, battery, charging, in-the-air, cube and orientation shown as chips in the UI.
+
+  ![Live telemetry in the Movement card: head, lift and pose](docs/images/features/f06-live-telemetry.png)
 - **Voice narration 🗣️** — before moving, Cozmo says what it is about to do: *"I'm raising my lift"*, *"Going forward"*, *"Looking down"*. Toggle with the **Narrate** button or `COZMO_NARRATE=0`.
+
+  ![How narration works: command → spoken phrase → action](docs/images/features/f07-narration.png)
 - **Local AI conversation** — Ollama with **9 bilingual personalities**: **Unleashed** (default, **politically incorrect Ted-style**: rude, dark/taboo humour, zero filter, zero sweetness) and eight **sweet** ones (friendly, cuddly Ted, pirate, sage, playful, anime, melancholic, baby). Uses `/api/chat` with real message history. Model and personality are independent selectors: any model × any personality combination (for example `qwen3.5:4b` + **Unleashed**, or `lfm2-1.2b` + **Sweet**) can be parametrized from the panel, the CLI flag `--personality`, or `COZMO_PERSONALITY`. **Conversation memory:** the LLM prompt receives what Cozmo knows about you (recognized name/face, tone, times met, last topic, facts you ask him to keep with "remember that ...", places where he saw objects/people, recent pet activity); he can also chat about any topic using his local knowledge. Ask "what do you know about me?" and he answers with real stored facts instead of inventing them (works even with Ollama offline).
+
+  ![All 9 bilingual personalities answering the same joke](docs/images/features/f08-personalities-en.png)
 - **Voice conversation with emotion 🎤** — speak into the **PC microphone** (Vosk): Cozmo sends it to the LLM, reads an emotion tag from the reply and changes lights/eyes **before** speaking. An echo guard ignores its own voice. **Speech guardrail:** while Cozmo is talking the mic is ignored (the 🎤 Talk button opens listening right after he finishes, with a pleasant chime) — the only exception is **laughter**, which never interrupts: Cozmo laughs back and dances **as soon as he finishes speaking**. To cut long speeches (news briefings, rambling replies) a **⏹ Shush Cozmo** button appears while he speaks: it silences him instantly and cancels anything queued. A detected smile in the room also triggers a happy dance. **Conversation mode:** *Push-to-talk* (default) or **Hands-free** — the mic reopens automatically `pause` seconds after Cozmo finishes (⏱ selector, 0.5–5 s, also `COZMO_CONV_PAUSE_SECS`), with a beep each turn; the Talk button still works in both modes ("listen now"). **Insult or swear at him**: with the **Unleashed** personality (default) the detector distinguishes a mild insult (*dumb*), a strong swear (*shit*, *carajo*) and a severe phrase (*son of a bitch*, *hijo de puta*) and escalates the comeback instantly — no LLM round-trip — funny, offensive, never friendly. He also **holds a grudge with "two stones in his hands"**: following messages keep getting hostile answers even if you act friendly, until you say something that changes his mind (a real apology, "sorry", "you're the best", "love you", "take the stones"…); then he forgives you and goes back to normal. With the **sweet** personalities Cozmo gets sad and answers kindly, without insulting or holding grudges. The exact by-tier dictionary (the words and phrases that trigger each level) is visible in the panel via the 🤬 button in the Talk block — generated from the detector itself — and any swear not on the list is understood by the LLM by meaning, following its personality rule. The selector sits **visible in its own 🎤 Talk block** (above the big button), not buried in settings: *Push-to-talk* = you press every turn, *Hands-free* = touch nothing. And **every panel control carries a `help` button beside it** explaining what that exact button does (ES/EN). Switching the panel to English also switches speech recognition to the English Vosk model when installed (the installer downloads it with `--lang en`); and if you speak or write in the other language, Cozmo asks — *in that language* — whether to switch, and saying “yes” changes everything (panel, replies, TTS voice and recognition model). Caveat: while the Spanish model is active, spoken English may transcribe poorly, so the offer triggers most reliably on typed text or after switching the panel language yourself. During a listening window both Vosk models can also race on the same mic audio (`COZMO_DUAL_LISTEN=0` disables it) so cross-language speech transcribes correctly and triggers the offer by voice too — that costs only **PC CPU while the mic is open**; Cozmo's battery drain is unchanged (the mic and both models live on the PC; Cozmo only receives the winning transcript). The phone microphone follows the same rules: the uploaded audio is transcribed with both models server-side, so language offers and switching work identically from mobile.
+
+  ![How voice conversation with emotion works: voice → LLM → emotion → lights → TTS](docs/images/features/f09-voice-emotion.png)
 - **Immersive conversation mode 🎙️✨** — pressing **Talk to Cozmo** (or the phone microphone) automatically opens a full-screen ChatGPT-call-style layer: orb with Cozmo's current emotion and animated rings, **on-screen sound waves** that bounce while he speaks, listens or thinks, live captions (latest messages + partial transcript), big mic button, **⏹ Shush Cozmo** and exit with **✕ Back to panel** or **Esc**. It also opens from the **✨ Conversation mode** button; while open the panel is locked and the conversation keeps working the same (voice, chat, news, reminders). The wave uses the current mood color and animates in the twin too, so the whole experience can be tested without physical hardware.
+
+  ![Immersive conversation mode with orb, sound waves and captions](docs/images/voice-mode.png)
 - **Phone microphone 📱** — open the same panel on your phone and tap **🎤 Talk to Cozmo**: on touch devices that button uses *this device's* microphone (browser recording, resampled to 16 kHz PCM in-page, sent to the PC server where the same Vosk pipeline transcribes it — speech guardrail, laughter and semantic camera requests included); on PC it keeps using the PC mic. Browsers only allow mic access in secure contexts: on `localhost` it works directly; over LAN use HTTPS — generate a self-signed cert with openssl and run `python run.py --host 0.0.0.0 --tls-cert cert.pem --tls-key key.pem`, then accept the warning once. Camera by voice is semantic-only: *“cozmo, look at me”* / *“turn your camera on”* wakes it; random words never do.
+
+  ![How the phone microphone works: browser → 16 kHz PCM → Vosk on the PC](docs/images/features/f11-phone-mic.png)
 - **Social scan 👀** — say *"Cozmo, mira a la gente"* (or *"busca caras"*, *"saluda"*): Cozmo says *"Looking for you…"*, then searches **its current heading first** (several head heights, fresh frames, loose dark-light-tolerant detector). Only if nobody is in front **and** it is off the charger does it do a single 360° pass — otherwise spinning would just lose the person standing right there. It stops as soon as it finds a face. On the charger it **only moves its head** (no motor-heavy turns). If it finds someone it **always speaks** — a compliment, or a jab in unleashed mode — never silence; a fallback line covers even internal errors. If nobody appears it **repeats the whole search cycle up to 3 times**, and a face must show on **two fresh frames** before it counts as found (no assuming one-frame hits). `COZMO_SOCIAL_LLM=1` uses the LLM for more variety.
+
+  ![How social scan works: look ahead, detect faces and only sweep 360° if needed](docs/images/features/f12-social-scan.png)
 - **Face memory 🎓** — press 🎓 in the camera card (or say *"aprende mi cara como Alejo"*): Cozmo learns your face locally (OpenCV LBPH, samples in `data/faces/`, nothing leaves the PC) and remembers how your last conversation felt (`amigo` / `rival` tone + last topic in SQLite). Next time it sees you — in the scan or live face view — it greets you by name: a compliment + callback for friends, a savage *"last time you lost arguing with a toaster"* for rivals. Forget a face anytime with 🗑️ (or clear-memory also wipes faces).
+
+  ![How face memory works: local LBPH samples → name + tone + topic](docs/images/features/f13-face-memory.png)
 - **Cube play 🧱** — a dedicated card with five modes: **Find** (visual sweep with the camera — pycozmo exposes no cube pose, so Cozmo spots the lit cube by sight), **Approach**, **Push**, **Pick up** (forks down → ease in → lift, reports if it's carrying), and **Play!** (find → approach → push/pickup → celebration animation). With 🐾 Pet on, Cozmo also goes to play on his own when a cube was seen recently. Gentle speeds and cliff/pickup stops throughout. Cube play also has a **no-lights mode** (🔦 button in the cube card, or `COZMO_CUBE_NO_LIGHTS=1`): cubes are found by their pale unlit faces and pip colors and pushed/picked up without ever lighting them — for cubes that won't turn on. Useful routines included: **line** (verified pushes), **bring** (fetch and carry back) and **stack** (best-effort, visually verified); Quick Tap needs lights and says so in this mode.
+
+  ![Cube play: find, approach, push, pick up, play and Quick Tap](docs/images/features/f14-cube-play.png)
 - **Cube games, diary & webhooks ⚡📖** — **Quick Tap**: the cube flashes colors and you tap it only when it is *not* red (scored reactions). **Diary**: Cozmo's life log in the panel (conversations, events, who he met and how each chat felt). **Webhooks**: set `COZMO_WEBHOOK_URL` and Cozmo POSTs life events (face seen, insult, low battery, cube found, game score) to your home-automation endpoint. Enrolling a face also lights the name up on his OLED face.
+
+  ![How Quick Tap, the diary and webhooks work](docs/images/features/f15-cube-games.png)
 - **Offline voice commands** — Vosk + push-to-talk from the web. ES/EN parser: *"cozmo forward 2"*, *"dance"*, *"lights red"*, *"say hello"*. Anything that is not a command goes to the LLM.
+
+  ![Offline voice and text commands with their chips in the conversation card](docs/images/features/f16-offline-commands.png)
 - **Emotional system** — 8 emotions (happy, sad, curious, excited, tired, bored, scared, **angry/indignant**) driving lights, eyes, animations and the LLM prompt. Gets bored if ignored and wakes up when you interact.
+
+  ![Emotional system: 8 emotions and boredom bar](docs/images/features/f17-emotions.png)
 - **Autonomous pet mode 🐾** (different from the *Hands-free* conversation mode) — when idle (>15 s), Cozmo acts on his own every 18–45 s (`COZMO_PET_MIN_SECS`/`COZMO_PET_MAX_SECS`) according to mood: explores, dances, asks for attention, rests. While active he also **watches with the camera**: when he sees you arrive he greets you (45 % of the time with a joke, personalized if he knows you), and about 1 in 4 actions is a **routine-breaker surprise** (joke, light party, compliment, or a full spin off-charger). If a cube was seen recently he may go play with it. While exploring he **narrates what he sees**: YOLO detects objects in the camera (chair, laptop, cup, dog…) and Cozmo comments on them out loud with direction and a funny remark, without repeating himself until the scene changes; he also narrates what he finds mid-walk. **Built-in conversation**: with a mic/Vosk, pet mode listens for "Cozmo…" without pressing Talk (`pet_voice` option). **Target search**: "find a cup", "find Alejo" — he roams and narrates until he finds it (`stop searching` cancels); when in doubt he uses **place memory** (remembers where he saw each object or person). **Routines**: sleeps at night, plays by day, rests more on the charger and heads back to his base on low battery (~22% / 3.68 V). Everything he sees and does lands in the **🐾 Pet activity** card (`/api/pet_activity`). Options live in the setup wizard's **Robot modes** step. He never interrupts an active user.
+
+  ![Autonomous pet activity: what he sees and does](docs/images/features/f18-pet-mode.png)
 - **Cozmo logical twin 🧪** — `python run.py --sim` (or `COZMO_SIM=1`) runs the whole app against a **software copy of the hardware** (`companion/sim_robot.py`) with no physical robot/WiFi: differential kinematics/pose, charger & docking, battery, lift/head, lights, **interactive 3D Cozmo model** (Blender-built GLB + local Three.js, live OLED face using the same 128×32 drawing as the robot, gallery of all 14 expressions, real movement on a 3D arena with a following camera and all 993 real pycozmo animations parsed with head/lift/wheels/lights/OLED faces **and their original sound effects**) his **huge virtual house** that starts empty and that you furnish with ideas, his **three Power Cubes** and his **teen room**, and his **teenage soul** that syncs to the hardware when it powers on), **real audible voice on the PC speakers** (same TTS engine, voice and preset as the physical robot, real duration and instant cancel with "Shush Cozmo"), PC microphone, synthetic camera (or a real image via `COZMO_SIM_SCENE_IMAGE`), events (picked up, cliff, falling, petting), cube and a Robot-identical API. Includes a **🧪 Developer** page (`/dev`) that **starts the twin automatically when opened** and mounts an **isolated twin session** (transactional copy of memory/settings in `data/twin/`): you can move it, watch its camera and talk to it as if it existed; press **Accept simulation** to merge chats/RAG/settings into `data/companion.db` / `data/settings.json` so the physical robot sees them on connect (grumpy reaction included); press **Discard test** and nothing changes or influences the robot.
+
+  ![Logical twin: 3 tabs, isolated Twin World strip, God Mode and virtual house](docs/images/features/f19-logical-twin.png)
 - **Persistent memory + semantic RAG 🧠** — SQLite stores every conversation, command, event, fact (`remember that ...`) and place where objects/people were seen in `data/companion.db`. Duplicate facts are not stored twice (case/accent/punctuation-insensitive) and you can forget one specific fact by saying **"olvida que ..."** / "olvida lo de ..." / "forget that ..." (removes the fact and its RAG entry). Besides recent turns and the person profile, **every message retrieves relevant memories** by vector similarity (semantic RAG) + lexical overlap and injects them into the LLM prompt. Embedding backend: if an embedding model is available in Ollama (`bge-m3`, `nomic-embed-text`, `multilingual-e5-small`…) or you set `COZMO_EMBED_MODEL`, it uses neural embeddings; otherwise it falls back to a **zero-download offline 384-dim local embedding** (bilingual concepts + words + character n-grams, bringing ES/EN synonyms like perro/dog or taza/cup closer). When the backend/model changes, existing RAG memories are **automatically re-embedded in the background** (and a pre-RAG database is backfilled once). The panel's **🧠 Cozmo's RAG memory** card lets you inspect everything captured (chats, facts, places), filter by kind and search semantically; counter and clear button in the UI. Endpoint: `GET /api/rag`. To enable `bge-m3` on this PC: `ollama pull bge-m3` and restart the app (auto-detected; optionally `COZMO_EMBED_MODEL=bge-m3`).
+
+  ![Semantic RAG memory with filters and search](docs/images/features/f20-rag-memory.png)
 - **Simple mode for non-experts 🧩** — on by default: the panel shows only the essentials (camera, movement, conversation, emotions, 🤝 Cozmo & you, battery, photos and diary) and hides technical cards (cubes, Pet activity, RAG memory and Log), **Developer** and advanced chips; the 4 **Friend & news** shortcuts stay (What do you know about me?, IT news, Remind me, My reminders). The **⚙️ Show all** button in the top bar reveals the full panel (and **✨ Simple mode** goes back); remembered in the browser. The wizard always shows everything during its tour and returns to your mode when closed. Add `?simple=0` or `?simple=1` to the URL to force it.
+
+  ![Simple mode: only the essentials, no Developer or technical cards](docs/images/features/f21-simple-mode-en.png)
 - **Cozmo as your best friend 🤝** — the **🤝 Cozmo & you** card in the panel shows **days together**, chats, things he remembers, places, last topic and pending reminders. When you open the panel after ≥4 h without talking, Cozmo greets you proactively asking how you've been and about your last topic (it checks the time since your last chat; `friend_checkin` over WS). The LLM always receives the friendship context (days, messages, hours since last chat so he welcomes you warmly after time apart). **Emotional support:** if you say you're sad, stressed, lonely, sick or had a bad day, Cozmo drops the teasing (even in Unleashed mode and even if he was holding a grudge with "two stones") and answers like a loyal friend; if Ollama is offline he uses curated support lines. **Reminders:** "remind me to call mom in 10 minutes", "remind me to drink water tomorrow", "remind me to call mom in 2 hours"; he speaks/posts a notification when it's due (even if you're on another card) and "what reminders do I have?" lists pending ones. "What do you know about me?" now also says how many days you've been together and how many times you've talked.
+
+  ![Cozmo & you card: days, chats, things remembered, challenges and shortcuts](docs/images/features/f22-best-friend.png)
 - **Blackjack 21 with real cards 🃏** — modal **Blackjack with Cozmo** table (button on 🤝 Cozmo & you, 🃏 chip, or say "play blackjack"): virtual dealer cards, hit/stand, chips, records and **6 persistent challenges** (first hand, natural blackjack, 3-win streak, real cards, blackjack brain and dealer's touch). **Real cards on the floor:** place your cards face up near Cozmo and press **📷 Scan cards**; Cozmo looks with his camera, OpenCV finds card-shaped rectangles and a local Ollama vision model (`qwen3.5:0.8B` by default, `COZMO_VISION_MODEL`) reads each card's rank. The UI shows the annotated photo plus rank/suit selects to correct it, **Add card manually**, **Use as my hand** and **🧠 Let Cozmo pick the best** (he looks at the scanned options and picks the one that brings you closest to 21 without busting, explaining it out loud). `COZMO_VISION_TIMEOUT` (40 s). Works in the twin by pointing `COZMO_SIM_SCENE_IMAGE` at a card photo; chips/challenges are stored in SQLite `game_stats` (isolated in twin sessions). Also by voice/chat: "hit", "stand", "scan the cards". Challenge/hand progress is shown directly on the **🤝 Cozmo & you** card (`🏆 Blackjack challenges: X/6`).
+
+  ![Blackjack table with scanned real cards and challenges](docs/images/blackjack.png)
 - **Usability & accessibility standards ♿** — **Skip to content** link, `main` landmark, `role="dialog"`/`aria-modal` dialogs, **focus trap** in wizard/conversation mode/Blackjack with focus restore on close, visible `:focus-visible` outline, `prefers-reduced-motion` support (orbs/waves/animations), `aria-live` regions for messages/challenges, document `lang` kept in sync, confirmation before resetting records, and semantic buttons/labels. Automated audit: `python tools/a11y_audit.py` (**38/38** checks OK: structure, accessible names in the AX tree, rendered WCAG AA contrast, touch targets, focus trap/Esc, reduced-motion, 320 px reflow). Report and manual checklist (NVDA, keyboard, users) in `docs/ACCESSIBILITY.md`; real screen-reader and non-expert user validation still pending.
+
+  ![How accessibility works: keyboard, ARIA, focus, contrast and reduced-motion](docs/images/features/f24-accessibility.png)
 - **IT news mode 📰** — say *"noticias de tecnología"*, *"léeme las noticias de IT"*, *"modo noticias"* or *"tech news"*: Cozmo fetches in parallel the top headlines from RSS/Atom feeds (**Google Noticias Tecnología, Xataka, Hipertextual and El País Tecnología** in Spanish; **Google News Technology, Hacker News, The Verge and Ars Technica** in English), interleaves and deduplicates them, and reads them aloud and in chat in his own style (acid or sweet). It uses the PC's internet (Cozmo needs no WiFi of its own), caches for 10 min and has a **📰 Noticias IT** chip in the panel. Configurable with `COZMO_NEWS_FEEDS` (`Name|URL,Name2|URL2`), `COZMO_NEWS_COUNT` (5) and `COZMO_NEWS_TIMEOUT` (8 s).
+
+  ![How IT news mode works: parallel RSS → mix → voice](docs/images/features/f25-it-news.png)
 - **Voice customization 🎙️** — pick the PC TTS voice and a character preset (**Cozmo**, normal, robot, deep, chipmunk) with pitch/rate processing. Test button in the UI.
+
+  ![Voice customization: TTS voice, preset and test button](docs/images/features/f26-voice-customization.png)
 - **Eye expressions 👁️** — 14 static faces (neutral, happy, angry, sad, sleepy, heart, wink, dizzy, surprised, confused, smug, scared, focused, excited). They persist across speech and animations.
+
+  ![14 OLED expressions in the twin gallery](docs/images/features/f27-eye-expressions.png)
 - **Battery care 🔋** — camera auto-off when nobody is watching, 30 fps animation stream disabled while idle, auto-disconnect after inactivity, low-battery protection, camera resolution selector and battery percentage.
+
+  ![How battery care works](docs/images/features/f28-battery-care.png)
 - **Battery panel 📈** — voltage, percentage, charging state and a live sparkline of the last samples (one per 30 s), so you can see what each activity costs.
+
+  ![Battery panel with voltage, percentage and chart](docs/images/features/f29-battery-panel.png)
 - **AI model selector 🧠** — switch between the models installed in Ollama (phi3, LFM2-1.2B, qwen…) from the panel, without restarting the server. The choice is remembered in the browser.
+
+  ![AI model selector in Settings](docs/images/features/f30-ai-model-selector.png)
 - **Video recording ⏺️** — MP4 with OpenCV or animated GIF fallback.
+
+  ![Video recording from the camera card](docs/images/features/f31-video-recording.png)
 - **Face detection 👤** — OpenCV Haar cascades; Cozmo gets excited, announces you and turns to look at you.
+
+  ![How face detection works: frame → Haar → reaction](docs/images/features/f32-face-detection.png)
 - **Object detection 🔎** — on-demand **YOLOv8 via OpenCV DNN** (ONNX, no torch) over the latest camera frame: the panel boxes recognized objects (people, chairs, bottles…) with name + confidence and Cozmo says what he sees out loud. Optional ~13 MB model at `models/yolov8n.onnx` (the installer can download it; `--skip-objects` to skip; `COZMO_YOLO_MODEL` overrides the path).
+
+  ![How YOLOv8 object detection works without torch](docs/images/features/f33-object-detection.png)
 - **Wake word 🗣️** — continuous offline Vosk listening: say **"Cozmo"** followed by a command, or just "Cozmo" to get a *"Yes?"*.
+
+  ![How offline wake-word works with Vosk](docs/images/features/f34-wake-word.png)
 - **Photos** — capture from Cozmo's camera; saved to `photos/` and downloaded in the browser.
+
+  ![Photos saved in Cozmo's gallery](docs/images/features/f35-photos.png)
 - **Bilingual UI** — Spanish/English with one click.
+
+  ![Bilingual UI: the same panel in Spanish and English](docs/images/features/f36-bilingual.png)
 
 ## 🏗️ Architecture
 
@@ -566,11 +640,15 @@ pycozmo has **no built-in TTS**: it only exposes `play_audio(wav)` and `set_volu
 
 Speech is cached in `data/tts/` by text + voice + preset.
 
+![Voice customization: TTS voice, preset and test](docs/images/features/f26-voice-customization.png)
+
 ### Eyes
 
 Cozmo's face is a **128×64 monochrome blue OLED** (interlaced to 128×32) and the protocol carries **1 bit per pixel**. Software controls *which pixels are on* — shapes, blinks, expressions — but **there is no RGB channel**: the blue color is fixed by the panel hardware. That is why we can draw 14 different eye shapes but not turn them red or green. pycozmo also leaves the official `AnimFaceAnimation` triggers unimplemented, so most named firmware face animations cannot be replayed; only procedural keyframes and two pre-rendered bored faces are available in the bundle.
 
 Available expressions: auto, neutral, happy, angry, sad, sleepy, heart, wink, dizzy, surprised, confused, smug, scared, focused, excited.
+
+![14 OLED expressions in the twin gallery](docs/images/features/f27-eye-expressions.png)
 
 ## ⚡ Faster local model (recommended)
 
@@ -607,15 +685,23 @@ The model does not need to remember the whole conversation: on every message Coz
 
 Everything is stored in SQLite (`data/companion.db`), so long chats lean on RAG to recall what matters without stuffing the whole conversation into the prompt (which on 0.8–1.2B CPU models would be very slow and hurt coherence).
 
+![AI model selector in the Settings gear](docs/images/features/f30-ai-model-selector.png)
+
+![Semantic RAG memory with filters and search](docs/images/features/f20-rag-memory.png)
+
 ## 🤝 Best friend: what makes Cozmo a companion
 
 - **Persistent bond:** the **🤝 Cozmo & you** card shows days together, chats, things he remembers, places, last topic and pending reminders (`status.friendship`). "What do you know about me?" adds how many days you've been together and how many times you've talked. The LLM prompt includes the friendship relationship, and after ≥6 h without talking he welcomes you warmly and asks how you've been.
 - **Real emotional support:** `is_user_down()` detects sadness, stress, loneliness, sickness or a rough day (ES/EN, ignoring negations like "not sad"). In that mode Cozmo lowers his tone, switches to a sad/empathetic mood, gets a **FRIEND SUPPORT MODE** rule in the prompt (no insults or jokes at the user's expense) and, if the LLM is unavailable, uses curated support lines. If Unleashed was holding a grudge, he drops it immediately.
 - **Best-friend reminders:** `recuérdame ...` / `remind me ...` with relative time (`en 10 minutos`, `in 2 hours`), `mañana`/`tomorrow` (9:00), `esta tarde` (17:00), `esta noche` (20:30), `en un rato` (30 min), `luego` (1 h); if no time is given, in 1 hour. They are stored in the SQLite `reminders` table and a check every 2 s in the status loop fires them via chat and voice (⏰). "¿qué recordatorios tengo?" / "what reminders do I have?" lists pending ones. In a twin session they stay isolated like all other memory.
 
+![Cozmo & you card: friendship, challenges and shortcuts](docs/images/features/f22-best-friend.png)
+
 ## 📰 IT news mode
 
 Say **"noticias de tecnología"**, **"léeme las noticias de IT"**, **"modo noticias"**, **"tech news"**, or tap the **📰 Noticias IT** chip in the panel. `companion/news.py` fetches several RSS/Atom feeds in parallel (stdlib only: `urllib` + `ElementTree`), parses titles/source/link, strips Google News' duplicated suffix, deduplicates by normalized title and interleaves them for source variety. Cozmo reads the top 5 in his own style (acid intro/outro in Unleashed, friendly in the rest), stores the briefing in memory and logs the links in the panel log. Offline or if every feed fails, he says so with a funny line; a recent cache (10 min) is reused if available. It works the same in a twin session (uses the PC's internet) with memory/reminders still isolated.
+
+![How IT news mode works](docs/images/features/f25-it-news.png)
 
 ## 🔥 Unleashed mode — Bastard Cozmo (Phase 0: prompt + temperature, no weight surgery)
 
@@ -647,6 +733,8 @@ Reproduce the measurements with:
 python tools/acid_benchmark.py --models qwen3.5:0.8B lfm2-1.2b qwen3.5:4b
 ```
 
+![Personalities: the same joke in each one](docs/images/features/f08-personalities-en.png)
+
 ## 🎓 Face memory (per-person)
 
 1. Stand in front of Cozmo, face lit from the front (backlight makes Haar/LBPH struggle).
@@ -656,6 +744,8 @@ python tools/acid_benchmark.py --models qwen3.5:0.8B lfm2-1.2b qwen3.5:4b
 5. Forget someone with 🗑️ next to their name, or wipe everything with **Clear memory** (also deletes face samples). Enrollment is always explicit; nothing is uploaded. The 🎓 button still does a quick frontal capture without the pose tour.
 
 Uses `cv2.face` (LBPH), shipped by the `opencv-contrib-python-headless<5` in `requirements.txt`. If a stray `opencv-python` 5.x shadows it, the 🎓 controls stay hidden and everything else keeps working — uninstall the 5.x package (`pip uninstall opencv-python`) and reinstall the requirements.
+
+![How face memory works](docs/images/features/f13-face-memory.png)
 
 ## 🔋 Battery care
 
@@ -676,6 +766,8 @@ Cozmo uses a small LiPo cell. The app reduces unnecessary drain automatically:
 Practical tips: charge around 3.6–3.7 V, avoid deep discharges and heat, do not leave it charging in a hot place, prefer `qqvga` when you just need to check the view, and store it at ~50 % if unused for weeks. Camera streaming and long animations are the biggest drains; the idle and auto-off rules above are what give the most extra runtime.
 
 **Measured on this unit** (firmware DEV 2458): idle connected **0.012 V/min** (0.005 V/min after the initial sag), camera streaming **0.020 V/min** (~2× idle). The LLM runs on the PC, so it is not part of the robot's draw. The cell is from 2016 and reads ~3.94 V after a full charge (a healthy LiPo would be nearer 4.1–4.2 V); if runtime is still too short, a battery replacement is the remaining lever.
+
+![How battery care works](docs/images/features/f28-battery-care.png)
 
 ## 🎮 Voice / typed commands
 
@@ -698,6 +790,8 @@ Practical tips: charge around 3.6–3.7 V, avoid deep discharges and heat, do no
 | `cabeza arriba` | `head up` | Head up/down |
 
 Numbers can be words too: *"avanza dos"*, *"turn three"*. Anything that is not a command goes to the LLM when Ollama is available.
+
+![Offline voice and text commands with chips](docs/images/features/f16-offline-commands.png)
 
 ## 📁 Project structure
 
