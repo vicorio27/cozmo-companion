@@ -200,44 +200,84 @@ class TestSandboxWorld(unittest.TestCase):
                 self.assertIn(".sandbox-card", css)
                 self.assertIn("body.twin-sandbox", css)
 
-                # Tabbed workspace: 5 accessible tabs with their panels grouped
-                # so the SPA no longer dumps every card on one long page.
+                # Compact workspace: 3 accessible tabs (Cozmo, Jugar, Casa), a
+                # folded "Recuerdos" details in Casa and settings hidden behind
+                # a header gear dialog, so the SPA stays uncluttered.
                 self.assertIn('id="workspace-tabs"', html)
                 self.assertIn('role="tablist"', html)
-                self.assertEqual(html.count('role="tab"'), 5)
-                self.assertEqual(html.count('role="tabpanel"'), 5)
-                for tab in ("cozmo", "jugar", "casa", "memoria", "ajustes"):
+                self.assertEqual(html.count('role="tab"'), 3)
+                self.assertEqual(html.count('role="tabpanel"'), 3)
+                for tab in ("cozmo", "jugar", "casa"):
                     self.assertIn(f'id="tab-{tab}"', html)
                     self.assertIn(f'id="panel-{tab}"', html)
+                for old in ('id="tab-memoria"', 'id="tab-ajustes"',
+                            'id="panel-memoria"', 'id="panel-ajustes"'):
+                    self.assertNotIn(old, html)
+                self.assertIn('data-i18n="tab_house">Casa</span>', html)
                 self.assertIn('aria-controls="panel-casa"', html)
-                self.assertIn('id="card-adv-settings"', html)
-                # Each card lives in its logical workspace panel.
+                # Each card lives in its logical workspace panel or dialog.
                 panels = {}
-                for tab in ("cozmo", "jugar", "casa", "memoria", "ajustes"):
+                for tab in ("cozmo", "jugar", "casa"):
                     start = html.index(f'id="panel-{tab}"')
                     end = html.find('class="tab-panel"', start)
-                    panels[tab] = html[start:end if end != -1 else len(html)]
+                    if end == -1:
+                        end = html.find("</main>", start)
+                    panels[tab] = html[start:end]
                 self.assertIn('id="card-chat"', panels["cozmo"])
                 self.assertIn('id="card-friendship"', panels["cozmo"])
                 self.assertIn('id="card-movement"', panels["jugar"])
                 self.assertIn('class="card camera-card"', panels["jugar"])
                 self.assertIn('id="card-sandbox"', panels["casa"])
                 self.assertIn('id="card-house"', panels["casa"])
-                self.assertIn('id="card-rag-memory"', panels["memoria"])
-                self.assertIn('class="card diary-card"', panels["memoria"])
-                self.assertIn('id="card-adv-settings"', panels["ajustes"])
-                self.assertIn('class="card log-card"', panels["ajustes"])
-                for needle in ("WORKSPACE_TABS", "activateWorkspaceTab", "initTabs",
-                               "ArrowRight", "ArrowLeft", "role=tab", "cozmo_workspace_tab",
-                               "hashchange", "window.activateTab", "wzTourSavedTab",
-                               'closest(".tab-panel")'):
+                self.assertIn('id="twin-quickbar"', html)
+                # Memories are folded inside Casa as a native <details>.
+                start_mem = panels["casa"].index('id="card-memories"')
+                self.assertIn('<details class="card memories-card" id="card-memories">', panels["casa"])
+                self.assertIn('<summary class="memories-summary">', panels["casa"])
+                self.assertIn('<div class="memory-grid" id="memory-grid">', panels["casa"])
+                memories = panels["casa"][start_mem:]
+                self.assertIn('id="card-pet-activity"', memories)
+                self.assertIn('id="card-rag-memory"', memories)
+                self.assertIn('class="card photo-card"', memories)
+                self.assertIn('class="card diary-card"', memories)
+                # Settings + Log live in a modal dialog after </main>.
+                self.assertNotIn('id="card-adv-settings"', panels["casa"])
+                after_main = html.split("</main>", 1)[1]
+                settings_start = after_main.index('id="settings-overlay"')
+                settings_end = after_main.index('class="wizard-overlay"')
+                settings_modal = after_main[settings_start:settings_end]
+                self.assertIn('role="dialog" aria-modal="true" aria-labelledby="settings-title"', settings_modal)
+                self.assertIn('id="card-adv-settings"', settings_modal)
+                self.assertIn('class="card log-card"', settings_modal)
+                self.assertIn('id="btn-settings-close"', settings_modal)
+                # Header carries the gear + single ? help toggle; modes fold away.
+                self.assertIn('id="btn-settings"', html)
+                self.assertIn('id="btn-help-mode"', html)
+                self.assertIn('id="modes-compact"', html)
+                for needle in ("WORKSPACE_TABS", "const WORKSPACE_TABS = [\"cozmo\", \"jugar\", \"casa\"]",
+                               "activateWorkspaceTab", "initTabs", "ArrowRight", "ArrowLeft",
+                               "role=tab", "cozmo_workspace_tab", "hashchange", "window.activateTab",
+                               "wzTourSavedTab", "wzTourDetails", 'closest(".tab-panel")',
+                               "legacyWorkspacePanel", "openMemories", "openSettings",
+                               "settings-open", "helpModeOn", "applyHelpMode",
+                               "twin_quick_status", "btn-twin-quick-accept",
+                               "btn-twin-quick-discard", "btn-twin-quick-casa"):
                     self.assertIn(needle, js)
+                self.assertNotIn("workspaceAutoSwitchedTwin", js)
                 self.assertIn(".tabbar", css)
                 self.assertIn(".tab-panel[hidden]", css)
                 self.assertIn("grid-template-columns: repeat(3, minmax(0, 1fr))", css)
-                # Accessibility audit walks every tab panel.
+                self.assertIn(".memories-card", css)
+                self.assertIn(".settings-overlay", css)
+                self.assertIn(".modes-compact", css)
+                self.assertIn(".twin-quickbar", css)
+                self.assertIn("body.simple-mode .dev-link", css)
+                # Accessibility audit walks all 3 tabs, memories, settings and help.
                 audit_py = (Path(__file__).resolve().parents[1] / "tools" / "a11y_audit.py").read_text(encoding="utf-8")
-                self.assertIn('for tab in ("cozmo", "jugar", "casa", "memoria", "ajustes")', audit_py)
+                self.assertIn('for tab in ("cozmo", "jugar", "casa")', audit_py)
+                self.assertIn("card-memories", audit_py)
+                self.assertIn("btn-settings", audit_py)
+                self.assertIn("btn-help-mode", audit_py)
             finally:
                 hub._close_memories()
                 hub.pet.stop()

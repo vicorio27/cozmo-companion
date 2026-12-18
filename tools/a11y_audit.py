@@ -341,12 +341,16 @@ def main() -> int:
                 if not ok:
                     failures.append(name)
 
-            # Audit every workspace tab (the SPA is grouped into tab panels).
+            # Audit every workspace tab (the SPA is grouped into tab panels),
+            # opening Casa's folded memories so every card is checked too.
             small_targets = []
             contrast = []
-            for tab in ("cozmo", "jugar", "casa", "memoria", "ajustes"):
+            for tab in ("cozmo", "jugar", "casa"):
                 cdp.ev(f"window.activateTab && window.activateTab('{tab}')")
                 time.sleep(0.35)
+                if tab == "casa":
+                    cdp.ev("(() => { const m = document.getElementById('card-memories'); if (m) m.open = true; })()")
+                    time.sleep(0.35)
                 small_targets.extend(cdp.ev(r"""(() => {
                   const inter = [...document.querySelectorAll('button, [role="button"], a[href], input, select, textarea')]
                     .filter(e => e.offsetParent !== null);
@@ -399,8 +403,73 @@ def main() -> int:
             check("AA text contrast (visible text, main panel)", not contrast,
                   f"{len(contrast)} low-contrast element(s): " + json.dumps(contrast[:5], ensure_ascii=False))
 
+            # ---- C2. Settings dialog (header gear): focus, names, contrast, trap ----
+            cdp.ev("document.getElementById('btn-settings').focus(); document.getElementById('btn-settings').click()")
+            time.sleep(0.5)
+            settings_open = cdp.ev("document.getElementById('settings-overlay').classList.contains('active') && !!document.activeElement.closest('#settings-overlay')")
+            settings_small = cdp.ev(r"""(() => {
+              const inter = [...document.querySelectorAll('#settings-overlay button, #settings-overlay a[href], #settings-overlay input, #settings-overlay select')]
+                .filter(e => e.offsetParent !== null);
+              return inter.filter(e => {
+                const r = e.getBoundingClientRect();
+                return r.width > 0 && r.height > 0 && (r.width < 24 || r.height < 24);
+              }).map(e => {
+                const r = e.getBoundingClientRect();
+                return {id: e.id || e.textContent.trim().slice(0,20) || e.tagName,
+                        w: Math.round(r.width), h: Math.round(r.height)};
+              });
+            })()""") or []
+            settings_contrast = cdp.ev(CONTRAST_JS) or []
+            results["contrast_failures_settings"] = settings_contrast
+            check("Settings dialog opens from the header gear and takes focus", bool(settings_open))
+            check("settings dialog interactive targets >= 24px", not settings_small,
+                  json.dumps(settings_small[:10], ensure_ascii=False))
+            settings_ax = cdp.call("Accessibility.getFullAXTree")
+            settings_bad = []
+            for node in settings_ax.get("nodes", []):
+                if node.get("ignored"):
+                    continue
+                role = (node.get("role") or {}).get("value")
+                if role not in interactive_roles:
+                    continue
+                name = ((node.get("name") or {}).get("value") or "").strip()
+                if not name:
+                    settings_bad.append({"role": role, "nodeId": node.get("nodeId")})
+            check("settings dialog controls have accessible names", not settings_bad, json.dumps(settings_bad[:8]))
+            check("AA text contrast (settings dialog)", not settings_contrast,
+                  f"{len(settings_contrast)} low-contrast element(s): " + json.dumps(settings_contrast[:5], ensure_ascii=False))
+            settings_stayed = True
+            for _ in range(18):
+                cdp.key("Tab", "Tab", 9)
+                if not cdp.ev("!!document.activeElement.closest('#settings-overlay')"):
+                    settings_stayed = False
+                    break
+            check("Settings dialog keeps keyboard focus trapped", settings_stayed)
+            cdp.key("Escape", "Escape", 27)
+            time.sleep(0.35)
+            check("Esc closes Settings dialog and returns focus to the gear",
+                  bool(cdp.ev("!document.getElementById('settings-overlay').classList.contains('active') && document.activeElement && document.activeElement.id === 'btn-settings'")))
+
+            # ---- C3. Help pills stay hidden until the single ? button asks for them ----
+            cdp.ev("window.scrollTo(0, 0)")
+            help_default = cdp.ev("({total: document.querySelectorAll('.btn-help').length, visible: [...document.querySelectorAll('.btn-help')].filter(b => b.offsetParent !== null).length})")
+            cdp.ev("document.getElementById('btn-help-mode').click()")
+            time.sleep(0.35)
+            help_on = cdp.ev("({pressed: document.getElementById('btn-help-mode').getAttribute('aria-pressed'), visible: [...document.querySelectorAll('.btn-help')].filter(b => b.offsetParent !== null).length})")
+            check("help pills are hidden by default", help_default["total"] > 0 and help_default["visible"] == 0,
+                  json.dumps(help_default))
+            check("single ? button reveals per-control help pills",
+                  help_on["pressed"] == "true" and help_on["visible"] > 0, json.dumps(help_on))
+            cdp.ev("document.getElementById('btn-help-mode').click()")
+            time.sleep(0.25)
+            check("? button hides help pills again",
+                  bool(cdp.ev("[...document.querySelectorAll('.btn-help')].every(b => b.offsetParent === null)")))
+
             # ---- D. Keyboard: first Tab reaches skip link + focus visible ----
-            cdp.call("Runtime.evaluate", {"expression": "document.body.focus()"})
+            # Reload so sequential focus starts at the very top of the page
+            # (the settings/help checks above left focus in the header).
+            cdp.goto(f"http://127.0.0.1:{port}/?nowizard=1&simple=0", wait=4.0)
+            cdp.call("Runtime.evaluate", {"expression": "document.body.focus(); window.scrollTo(0, 0);"})
             cdp.key("Tab", "Tab", 9)
             time.sleep(0.2)
             first_focus = cdp.ev(r"""(() => {

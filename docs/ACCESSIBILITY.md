@@ -13,7 +13,7 @@ Comando:
 python tools/a11y_audit.py --json a11y_report.json
 ```
 
-Resultado actual: **29/29 comprobaciones OK**.
+Resultado actual: **38/38 comprobaciones OK**.
 
 Qué comprueba el script (`tools/a11y_audit.py`, Chrome headless vía CDP + servidor en modo twin):
 
@@ -21,9 +21,10 @@ Qué comprueba el script (`tools/a11y_audit.py`, Chrome headless vía CDP + serv
 |---|---|
 | Estructura | `lang="es"`, enlace «Saltar al contenido», landmark `main`, un solo `h1`, sin IDs duplicados, imágenes con `alt`, regiones `aria-live`, diálogos con `role="dialog"` |
 | Nombres accesibles | Árbol de accesibilidad de Chrome (`Accessibility.getFullAXTree`): todo botón/enlace/campo/select visible tiene nombre accesible, en panel y en Blackjack |
-| Contraste WCAG AA | Recorre el texto visible, calcula color efectivo + fondo efectivo (incluyendo opacidades acumuladas) y exige ≥ 4,5:1 (texto normal) o ≥ 3:1 (texto grande). Panel principal y modal Blackjack |
+| Contraste WCAG AA | Recorre el texto visible, calcula color efectivo + fondo efectivo (incluyendo opacidades acumuladas) y exige ≥ 4,5:1 (texto normal) o ≥ 3:1 (texto grande). Panel principal (3 pestañas y Recuerdos), diálogo Ajustes y modal Blackjack |
 | Objetivos táctiles | Controles interactivos ≥ 24×24 CSS px (WCAG 2.2 AA), salvo enlaces inline y píldoras `help` |
-| Teclado | Primer `Tab` enfoca el skip link; foco visible (`:focus-visible` con contorno); trampa de foco en Blackjack y modo conversación; `Esc` cierra y devuelve el foco al botón que abrió el modal |
+| Ayuda contextual | Las píldoras `ayuda` están ocultas por defecto; un único botón `?` en la cabecera las muestra en los controles visibles y las vuelve a ocultar (comprobado en la auditoría) |
+| Teclado | Primer `Tab` enfoca el skip link; foco visible (`:focus-visible` con contorno); trampa de foco en Blackjack, modo conversación y diálogo Ajustes; `Esc` cierra y devuelve el foco al botón que abrió el modal |
 | Movimiento reducido | `prefers-reduced-motion: reduce` desactiva animaciones (orbe/ondas incluidos; la onda se dibuja estática) |
 | Reflow | Sin scroll horizontal a 320 px de ancho en panel y modal Blackjack |
 | Utilidades | Script válido y presencia de las comprobaciones clave (`tests/test_accessibility.py`) |
@@ -69,7 +70,7 @@ Estado: la parte automatizada está cubierta; falta la pasada manual completa en
 
 - [ ] `Tab` desde la barra de direcciones muestra «Saltar al contenido» y salta a `main` (parcialmente automatizado: primer Tab ✅).
 - [ ] Recorrer todo el panel solo con `Tab`/`Shift+Tab`: orden lógico, foco siempre visible (automatizado el estilo `:focus-visible` ✅).
-- [ ] Abrir asistente, Blackjack y modo conversación: el foco entra, no se escapa con `Tab`, `Esc` cierra y vuelve al disparador (automatizado en Blackjack y conversación ✅; asistente pendiente de prueba manual).
+- [ ] Abrir asistente, Blackjack, modo conversación y Ajustes (engranaje): el foco entra, no se escapa con `Tab`, `Esc` cierra y vuelve al disparador (automatizado en Blackjack, conversación y Ajustes ✅; asistente pendiente de prueba manual).
 - [ ] Selectores, sliders, checkboxes y chips se manejan con teclado (flechas/espacio/enter).
 - [ ] Zoom 200 % del navegador y ventana 320 px: sin contenido cortado (320 px automatizado ✅; zoom 200 % pendiente).
 - [ ] Sin uso exclusivo del color para transmitir estado (texto/icono acompañan).
@@ -100,7 +101,7 @@ Métricas: tasa de éxito sin ayuda, tiempo por tarea, errores, y cuestionario S
 
 ## 6. Estado y siguientes pasos
 
-- ✅ Auditoría automática 29/29 y regresiones de contraste/etiquetas en `tests/test_accessibility.py`.
+- ✅ Auditoría automática 38/38 y regresiones de contraste/etiquetas en `tests/test_accessibility.py`.
 - ⏳ Prueba manual con NVDA/Narrador y teclado completo (checklist de arriba).
 - ⏳ Pruebas con usuarios no expertos y ajustes derivados.
 - ⏳ Validación en Cozmo físico (voz, cámara, cartas reales con luz de habitación, TTS).

@@ -225,10 +225,24 @@ const I18N = {
     sandbox_blank_profile: "Personalidad en blanco",
     sandbox_confirm_discard: "¿Descartar este mundo twin y volver a Cozmo sin aplicar nada?",
     tabs_aria: "Secciones del panel",
-    tab_cozmo: "Cozmo", tab_play: "Jugar", tab_house: "Casa y mente",
-    tab_memory: "Memoria", tab_settings: "Ajustes",
+    tab_cozmo: "Cozmo", tab_play: "Jugar", tab_house: "Casa",
     tab_badge_pending: "Cambios del mundo twin sin aplicar",
     adv_settings_title: "⚙️ Ajustes de voz, IA y personalidad",
+    settings_title: "Ajustes",
+    settings_kicker: "⚙️ Cozmo Companion",
+    settings_close: "✕ Cerrar",
+    settings_open_aria: "Abrir ajustes",
+    help_mode_show: "Mostrar ayudas",
+    help_mode_hide: "Ocultar ayudas",
+    help_pill: "ayuda",
+    memories_title: "Recuerdos",
+    memories_hint: "Fotos, diario, memoria RAG y actividad de la mascota.",
+    twin_quick_title: "Mundo Twin aislado",
+    twin_quick_status_same: "Nivel {level}/8 · idéntico a Cozmo por ahora",
+    twin_quick_status_changes: "Nivel {level}/8 · {n} cambios sin aplicar",
+    twin_quick_god: "🏠 Modo Dios",
+    twin_quick_apply: "✅ Aplicar a Cozmo",
+    twin_quick_discard: "🗑️ Descartar",
     soul_line: "🧬 Alma adolescente: {stage} · {n} cosas conseguidas · {sync}",
     soul_sync_pending: "pendiente de encender el hardware",
     soul_sync_done: "sincronizada con el hardware",
@@ -454,10 +468,24 @@ const I18N = {
     sandbox_blank_profile: "Blank personality",
     sandbox_confirm_discard: "Discard this twin world and return to Cozmo without applying anything?",
     tabs_aria: "Panel sections",
-    tab_cozmo: "Cozmo", tab_play: "Play", tab_house: "House & mind",
-    tab_memory: "Memory", tab_settings: "Settings",
+    tab_cozmo: "Cozmo", tab_play: "Play", tab_house: "House",
     tab_badge_pending: "Unapplied twin world changes",
     adv_settings_title: "⚙️ Voice, AI and personality settings",
+    settings_title: "Settings",
+    settings_kicker: "⚙️ Cozmo Companion",
+    settings_close: "✕ Close",
+    settings_open_aria: "Open settings",
+    help_mode_show: "Show help tips",
+    help_mode_hide: "Hide help tips",
+    help_pill: "help",
+    memories_title: "Memories",
+    memories_hint: "Photos, diary, RAG memory and pet activity.",
+    twin_quick_title: "Isolated Twin World",
+    twin_quick_status_same: "Level {level}/8 · identical to Cozmo for now",
+    twin_quick_status_changes: "Level {level}/8 · {n} unapplied changes",
+    twin_quick_god: "🏠 God Mode",
+    twin_quick_apply: "✅ Apply to Cozmo",
+    twin_quick_discard: "🗑️ Discard",
     soul_line: "🧬 Teen soul: {stage} · {n} things acquired · {sync}",
     soul_sync_pending: "pending hardware power-up",
     soul_sync_done: "synced to the hardware",
@@ -487,10 +515,14 @@ function applyI18n() {
   document.querySelectorAll("[data-i18n-opt]").forEach((el) => { el.textContent = t(el.dataset.i18nOpt); });
   document.querySelectorAll("[data-i18n-aria]").forEach((el) => { el.setAttribute("aria-label", t(el.dataset.i18nAria)); });
   document.querySelectorAll("[data-welcome]").forEach((el) => { el.textContent = t("chat_welcome"); });
-  document.querySelectorAll(".btn-help").forEach((b) => { b.title = t("help_label"); b.setAttribute("aria-label", t("help_label")); });
+  document.querySelectorAll(".btn-help").forEach((b) => {
+    b.title = t("help_label"); b.setAttribute("aria-label", t("help_label"));
+    b.textContent = t("help_pill");
+  });
   if (helpOpenBtn) renderHelpContent();
   updateTalkHint();
   applySimpleMode();
+  applyHelpMode();
   updateVoiceOverlay();
   document.documentElement.lang = lang === "es" ? "es" : "en";
   if ($("blackjack-overlay")) {
@@ -652,11 +684,25 @@ const HELP_TITLES = {
 let helpOpenBtn = null;
 let helpOpenEl = null;
 let helpOpenKey = null;
+let helpModeOn = false;
 let insultWords = null;
 const helpPills = new Set();
 let helpSyncQueued = false;
 function syncAllHelp() {
   helpPills.forEach(({ el, btn }) => syncHelpVisibility(el, btn));
+}
+function applyHelpMode() {
+  document.body.classList.toggle("help-mode", helpModeOn);
+  const btn = $("btn-help-mode");
+  if (btn) {
+    const label = t(helpModeOn ? "help_mode_hide" : "help_mode_show");
+    btn.setAttribute("aria-pressed", helpModeOn ? "true" : "false");
+    btn.classList.toggle("active", helpModeOn);
+    btn.title = label;
+    btn.setAttribute("aria-label", label);
+  }
+  if (!helpModeOn) closeHelp();
+  syncAllHelp();
 }
 function queueHelpSync() {
   if (helpSyncQueued) return;
@@ -687,7 +733,7 @@ function helpTitleFor(el, key) {
   return title || key;
 }
 function syncHelpVisibility(el, pill) {
-  const d = el.getClientRects().length ? "" : "none";
+  const d = helpModeOn && el.getClientRects().length ? "" : "none";
   if (pill.style.display !== d) pill.style.display = d;
 }
 function buildInsultDictHtml() {
@@ -749,7 +795,7 @@ function decorateHelp(scope) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "btn-help";
-    btn.textContent = "help";
+    btn.textContent = t("help_pill");
     btn.title = t("help_label");
     btn.setAttribute("aria-label", t("help_label"));
     btn.addEventListener("click", (ev) => { ev.stopPropagation(); toggleHelp(btn, el, key); });
@@ -780,20 +826,45 @@ let reconnectTimer = null;
 let state = { connected: false, camera: false, stt_listening: false, stt_available: false, animations_loaded: false };
 
 /* ---------------- Workspace tabs ---------------- */
-const WORKSPACE_TABS = ["cozmo", "jugar", "casa", "memoria", "ajustes"];
+const WORKSPACE_TABS = ["cozmo", "jugar", "casa"];
 let activeWorkspaceTab = "cozmo";
 let workspaceTabChosen = false;
 let workspaceInitialLocked = false;
-let workspaceAutoSwitchedTwin = false;
 
 function normalizeWorkspaceTab(name) {
   const key = String(name || "").replace(/^#/, "").toLowerCase();
   if (WORKSPACE_TABS.includes(key)) return key;
   const aliases = {
-    chat: "cozmo", talk: "cozmo", play: "jugar", game: "jugar", house: "casa",
-    mind: "casa", memory: "memoria", settings: "ajustes",
+    chat: "cozmo", talk: "cozmo", play: "jugar", game: "jugar",
+    house: "casa", mind: "casa", memoria: "casa", memory: "casa", recuerdos: "casa",
   };
   return aliases[key] || "";
+}
+
+// Legacy deep links from the 5-tab layout: #memoria opens Casa → Recuerdos,
+// #ajustes opens the settings gear dialog.
+function legacyWorkspacePanel(name) {
+  const key = String(name || "").replace(/^#/, "").toLowerCase();
+  if (key === "memoria" || key === "memory" || key === "recuerdos") return "memoria";
+  if (key === "ajustes" || key === "settings") return "settings";
+  return "";
+}
+
+function refreshMemories() {
+  loadPhotos();
+  loadDiary();
+  loadPetActivity();
+  loadRagMemory();
+}
+
+function openMemories(opts = {}) {
+  const details = $("card-memories");
+  if (!details) return;
+  if (!details.open) details.open = true;
+  else refreshMemories();
+  if (opts.scroll !== false) {
+    try { details.scrollIntoView({ block: "start" }); } catch (_) { /* noop */ }
+  }
 }
 
 function activateWorkspaceTab(name, opts = {}) {
@@ -851,22 +922,51 @@ function initTabs() {
       activateWorkspaceTab(tabButtons[next].dataset.tab, { user: true, focus: true });
     });
   });
-  const hashTab = normalizeWorkspaceTab(location.hash);
+  const rawHash = location.hash;
+  const hashTab = normalizeWorkspaceTab(rawHash);
+  const hashPanel = legacyWorkspacePanel(rawHash);
   let saved = "";
   try { saved = localStorage.getItem("cozmo_workspace_tab") || ""; } catch (_) { /* ignore */ }
   const initial = hashTab || normalizeWorkspaceTab(saved) || "cozmo";
-  workspaceInitialLocked = !!(hashTab || normalizeWorkspaceTab(saved));
+  workspaceInitialLocked = !!(hashTab || normalizeWorkspaceTab(saved) || hashPanel);
   activeWorkspaceTab = initial;
   activateWorkspaceTab(initial, { store: false, hash: false });
+  if (hashPanel === "memoria") openMemories({ scroll: false });
+  if (hashPanel === "settings") setTimeout(openSettings, 0);
   window.addEventListener("hashchange", () => {
-    const h = normalizeWorkspaceTab(location.hash);
+    const raw = location.hash;
+    const panel = legacyWorkspacePanel(raw);
+    if (panel === "memoria") {
+      activateWorkspaceTab("casa", { user: true, hash: false });
+      openMemories();
+      return;
+    }
+    if (panel === "settings") { openSettings(); return; }
+    const h = normalizeWorkspaceTab(raw);
     if (h) activateWorkspaceTab(h, { user: true, hash: false });
   });
-  window.activateTab = (name, opts = {}) => activateWorkspaceTab(name, {
-    user: opts.user !== false,
-    store: false, hash: false, ...opts,
-  });
+  window.activateTab = (name, opts = {}) => {
+    const raw = String(name || "").replace(/^#/, "").toLowerCase();
+    const panel = legacyWorkspacePanel(raw);
+    if (panel === "memoria") {
+      const ok = activateWorkspaceTab("casa", {
+        user: opts.user !== false, store: false, hash: false, ...opts,
+      });
+      openMemories();
+      return ok;
+    }
+    if (panel === "settings") { openSettings(); return true; }
+    return activateWorkspaceTab(name, {
+      user: opts.user !== false, store: false, hash: false, ...opts,
+    });
+  };
   window.getActiveTab = () => activeWorkspaceTab;
+  window.openSettings = openSettings;
+  window.openMemories = openMemories;
+  const memCard = $("card-memories");
+  if (memCard) {
+    memCard.addEventListener("toggle", () => { if (memCard.open) refreshMemories(); });
+  }
 }
 let cameraOn = false;
 let listening = false;
@@ -1135,13 +1235,28 @@ function renderSandbox(s) {
   const accepted = !active && !!s.twin_accepted;
   card.style.display = sim ? "" : "none";
   document.body.classList.toggle("twin-sandbox", sim && active);
+  const quickbar = $("twin-quickbar");
   if (!sim) {
+    if (quickbar) quickbar.hidden = true;
     const hiddenBadge = $("tab-badge-casa");
     if (hiddenBadge) hiddenBadge.textContent = "";
     return;
   }
   const sb = s.sandbox || {};
   const stats = sb.stats || {};
+  if (quickbar) {
+    quickbar.hidden = !active;
+    if (active) {
+      const qStatus = $("twin-quick-status");
+      if (qStatus) {
+        const n = Object.keys(sb.changes || {}).length;
+        const level = Number(stats.house_level || 0);
+        qStatus.textContent = n
+          ? tf("twin_quick_status_changes", { level, n })
+          : tf("twin_quick_status_same", { level });
+      }
+    }
+  }
   const stateEl = $("sandbox-state");
   if (stateEl) {
     stateEl.textContent = active
@@ -1224,6 +1339,19 @@ function initSandbox() {
   if (godSoul) godSoul.addEventListener("click", () => send({ action: "sandbox", cmd: "god_soul" }));
   const quiz = $("btn-sandbox-quiz");
   if (quiz) quiz.addEventListener("click", () => openWizard(8));
+  const quickAccept = $("btn-twin-quick-accept");
+  if (quickAccept) quickAccept.addEventListener("click", () => send({ action: "twin_session", cmd: "accept" }));
+  const quickDiscard = $("btn-twin-quick-discard");
+  if (quickDiscard) quickDiscard.addEventListener("click", () => {
+    if (!confirm(t("sandbox_confirm_discard"))) return;
+    send({ action: "twin_session", cmd: "discard" });
+  });
+  const quickCasa = $("btn-twin-quick-casa");
+  if (quickCasa) quickCasa.addEventListener("click", () => {
+    activateWorkspaceTab("casa", { store: false, hash: false });
+    const sbCard = $("card-sandbox");
+    if (sbCard) setTimeout(() => { try { sbCard.scrollIntoView({ block: "start" }); } catch (_) { /* noop */ } }, 40);
+  });
 }
 
 const HOUSE_TOGGLES = new Set(["door", "lamp", "window", "fairy", "gamer"]);
@@ -1487,15 +1615,6 @@ function onStatus(s) {
   const wasConnected = state.connected;
   const wasAnimLoaded = !!state.animations_loaded;
   state = { ...state, ...s };
-  // A fresh twin world opens on its own workspace (Casa y mente · Modo Dios)
-  // unless the user already chose/has a saved tab; hardware opens on Cozmo.
-  if (
-    !workspaceTabChosen && !workspaceInitialLocked && !workspaceAutoSwitchedTwin
-    && s.sim_mode && s.twin_session
-  ) {
-    workspaceAutoSwitchedTwin = true;
-    activateWorkspaceTab("casa", { store: false, hash: false });
-  }
   if (s.speaking) voiceLocalSpeakingUntil = 0;
   // Effective connection = socket open AND fresh robot heartbeat.
   const robotOn = s.robot_link_ok !== undefined ? !!s.robot_link_ok : !!s.connected;
@@ -1723,6 +1842,17 @@ function onStatus(s) {
     }
     const cubesReady = !(s.settings && s.settings.cubes_enabled === false);
     setChip("mode-chip-cubes", cubesReady ? t("mode_ready") : t("mode_off"), cubesReady);
+    const brief = $("modes-brief");
+    if (brief) {
+      const val = (id) => ($(id) ? $(id).textContent.trim() : "—");
+      brief.textContent = [
+        `💬 ${val("mode-chip-conv-val")}`,
+        `🗣️ ${val("mode-chip-wake-val")}`,
+        `🐾 ${val("mode-chip-pet-val")}`,
+        `🔍 ${val("mode-chip-search-val")}`,
+        `🎮 ${val("mode-chip-cubes-val")}`,
+      ].join(" · ");
+    }
   }
 
   // Recording + faces + wake-word
@@ -2778,6 +2908,36 @@ function closeBlackjack() {
   bjFocusReturn = null;
 }
 
+/* ---------------- Settings dialog (header gear) ---------------- */
+let settingsOpen = false;
+let settingsFocusReturn = null;
+
+function openSettings() {
+  const ov = $("settings-overlay");
+  if (!ov || settingsOpen) return;
+  settingsOpen = true;
+  settingsFocusReturn = document.activeElement;
+  closeHelp();
+  ov.classList.add("active");
+  ov.setAttribute("aria-hidden", "false");
+  document.body.classList.add("settings-open");
+  const first = $("btn-settings-close") || ov.querySelector("button, select, input");
+  if (first) first.focus();
+}
+
+function closeSettings() {
+  const ov = $("settings-overlay");
+  if (!ov || !settingsOpen) return;
+  settingsOpen = false;
+  ov.classList.remove("active");
+  ov.setAttribute("aria-hidden", "true");
+  document.body.classList.remove("settings-open");
+  if (settingsFocusReturn && typeof settingsFocusReturn.focus === "function") {
+    try { settingsFocusReturn.focus(); } catch (e) { /* ignore */ }
+  }
+  settingsFocusReturn = null;
+}
+
 function sendBlackjack(cmd, extra = {}) {
   send({ action: "blackjack", cmd, ...extra });
 }
@@ -3438,10 +3598,12 @@ function trapModalFocus(ev) {
   if (ev.key !== "Tab") return;
   const bj = $("blackjack-overlay");
   const voice = $("voice-overlay");
+  const settings = $("settings-overlay");
   const wiz = $("wizard");
   let active = null;
   if (bj && bj.classList.contains("active")) active = bj;
   else if (voice && voice.classList.contains("active")) active = voice;
+  else if (settings && settings.classList.contains("active")) active = settings;
   else if (wiz && wiz.style.display !== "none") active = wiz;
   if (!active) return;
   const focusables = [...active.querySelectorAll(
@@ -3465,6 +3627,9 @@ document.addEventListener("keydown", (ev) => {
     } else if (bjOpen) {
       ev.preventDefault();
       closeBlackjack();
+    } else if (settingsOpen) {
+      ev.preventDefault();
+      closeSettings();
     }
   }
 });
@@ -3609,7 +3774,7 @@ const WZ = {
     welcomeEmoji: "🤖",
     welcomeTitle: "¡Bienvenido a Cozmo Companion!",
     welcomeText: "Te configuro Cozmo módulo a módulo en un par de minutos: idioma, voz y personalidad, modelo de IA, primera conexión, cámara y sentidos (foto, caras, YOLO), pruebas de cuerpo y emociones, todos los modos (conversación, wake, mascota con sus opciones, búsqueda y juego/cubos), prueba de cubos y un tour por cada tarjeta del panel. También puedes omitir el asistente y aplicar el perfil recomendado que ya trae Cozmo completo. 🏦",
-    welcomeNote: "Tus modos y ajustes quedan guardados en el PC (data/settings.json) y se aplican cada vez que prendes Cozmo; puedes repetir el asistente desde ⚙️ Ajustes.",
+    welcomeNote: "Tus modos y ajustes quedan guardados en el PC (data/settings.json) y se aplican cada vez que prendes Cozmo; puedes repetir el asistente desde el engranaje ⚙️ de la cabecera.",
     useDefaultProfile: "🚀 Omitir asistente y usar perfil recomendado (Cozmo completo)",
     useDefaultProfileNote: "Aplica ya un perfil listo: conversación por botón, personalidad ácida, modo mascota con narración/voz/búsqueda/memoria/cubos, búsqueda y juego activados, y el mejor modelo local instalado.",
     languageLabel: "🌐 Idioma de la interfaz:",
@@ -3714,7 +3879,7 @@ const WZ = {
     tour: [
       ["📷 Cámara y caras", "Aquí ves en vivo lo que Cozmo ve. Botones: cámara, foto 📸 (con click), grabar ⏺️, caras en vivo 👤 y 🎓 aprender tu cara. La franja 🟢/🔴 de abajo confirma que el latido WiFi está vivo."],
       ["🕹️ Movimiento", "Cruceta o WASD/flechas para conducir (mantén pulsado), sliders de brazo y cabeza (posición real), 993 animaciones, ojos, luces traseras, bailar/explorar y 🐾 Mascota autónoma (distinto del modo de conversación Libre)."],
-      ["💬 Conversación", "Bloques separados, una cosa cada uno: 🎤 Hablar (arriba eliges ¿Cómo te escucha? — Por botón, Libre sin tocar nada o Por palabra con «cambio» — y el botón grande hace lo que dice; al hablar se abre el modo conversación inmersivo a pantalla completa con ondas de sonido), ✍️ Escribirle, ⌨️ Órdenes con sus chips (incluye modo mascota, juego y búsqueda), y ⚙️ voz/IA/personalidad plegado. Mientras Cozmo habla el micrófono se ignora — excepto tu risa, que responde al terminar riéndose y bailando."],
+      ["💬 Conversación", "Bloques separados, una cosa cada uno: 🎤 Hablar (arriba eliges ¿Cómo te escucha? — Por botón, Libre sin tocar nada o Por palabra con «cambio» — y el botón grande hace lo que dice; al hablar se abre el modo conversación inmersivo a pantalla completa con ondas de sonido), ✍️ Escribirle, ⌨️ Órdenes con sus chips (incluye modo mascota, juego y búsqueda). La voz, la IA, la personalidad y repetir asistente están en el engranaje ⚙️ de la cabecera. Mientras Cozmo habla el micrófono se ignora — excepto tu risa, que responde al terminar riéndose y bailando."],
       ["😊 Emociones", "El ánimo actual de Cozmo (define luces, ojos y tono). La barra es su aburrimiento si nadie le hace caso. Toca una cara para obligarlo a ponerse así… 😠 incluido."],
       ["🤝 Cozmo y tú", "Vuestra amistad en cifras: días juntos, charlas, cosas que recuerda, lugares, último tema y recordatorios pendientes. Con los botones 📰 Noticias IT, ⏰ Recordatorios y 🃏 Blackjack lo tienes a un clic; para crear un recordatorio dile «recuérdame ...» o usa el chip ⏰. Si estás triste o agobiado, Cozmo deja las burlas y te apoya."],
       ["🔋 Batería", "Voltaje y porcentaje en vivo más gráfica cada 30 s: verás que la cámara gasta como el doble que estar quieto. El LLM no gasta su batería: corre en tu PC."],
@@ -3723,7 +3888,7 @@ const WZ = {
       ["🧠 Memoria RAG", "Aquí ves qué información ha captado Cozmo para el RAG: charlas (tú y él), datos que le pediste recordar («recuerda que ...») y lugares donde vio objetos o personas. Filtra por tipo o busca semánticamente; el backend indica si usa Ollama (bge-m3/nomic-embed-text) o el hash local sin descargas."],
       ["📸 Fotos de Cozmo", "Todo lo que captura queda aquí en miniatura: fotos 📸, escaneos y descubrimientos. Clic en una para verla en grande."],
       ["📖 Diario y memoria", "Cozmo recuerda conversaciones, personas, lugares donde vio objetos y datos que le pidas («recuerda que ...»). Pregúntale «¿qué sabes de mí?». Borrar memoria limpia todo."],
-      ["🧹 Log y ajustes", "El log muestra los mensajes de esta sesión (✕ solo limpia la vista). En ⚙️ Ajustes de Conversación están voz, modelo IA, personalidad y el botón para repetir este asistente; arriba tienes Conectar, batería e idioma."],
+      ["🧹 Ajustes y Log", "El engranaje ⚙️ de la cabecera abre Ajustes: voz, modelo IA, personalidad, repetir asistente y el Log de esta sesión (✕ solo limpia la vista). En 🏠 Casa → 🧠 Recuerdos están fotos, diario, memoria RAG y actividad de la mascota. Arriba quedan Conectar, batería, ayuda (?) e idioma."],
     ],
     finalTitle: "🎉 ¡Todo listo!",
     finalText: "Tus modos quedaron guardados en el PC (data/settings.json): idioma (con su modelo de voz reconocido), conversación (botón/libre/palabra clave), wake word, modo mascota con narración/voz/rutinas/memoria/cubos, búsqueda, juego/cubos, caras en vivo, voz, personalidad, modelo de IA y narración. Si omitiste el asistente, se aplicó el perfil recomendado. Cozmo arranca con todo cada vez que lo prendés y podés cambiarlo desde el panel o repitiendo el asistente. ¡A jugar con Cozmo! 🤖",
@@ -3735,7 +3900,7 @@ const WZ = {
     welcomeEmoji: "🤖",
     welcomeTitle: "Welcome to Cozmo Companion!",
     welcomeText: "I'll set Cozmo up module by module in a couple of minutes: language, voice and personality, AI model, first connection, camera and senses (photo, faces, YOLO), body and emotion tests, all modes (conversation, wake, pet with its options, search and game/cubes), cube test and a tour of every panel card. You can also skip the wizard and apply the built-in recommended profile that enables all of Cozmo's features. 🏦",
-    welcomeNote: "Your modes and settings are saved on the PC (data/settings.json) and applied every time you turn Cozmo on; replay the wizard from ⚙️ Settings.",
+    welcomeNote: "Your modes and settings are saved on the PC (data/settings.json) and applied every time you turn Cozmo on; replay the wizard from the ⚙️ gear dialog in the header.",
     useDefaultProfile: "🚀 Skip wizard and use the recommended profile (complete Cozmo)",
     useDefaultProfileNote: "Applies a ready profile right now: push-to-talk conversation, acid personality, pet mode with narration/voice/search/memory/cubes, search and game enabled, and the best local model installed.",
     languageLabel: "🌐 Interface language:",
@@ -3840,7 +4005,7 @@ const WZ = {
     tour: [
       ["📷 Camera & faces", "Live view of what Cozmo sees. Buttons: camera, photo 📸 (with click), record ⏺️, live faces 👤 and 🎓 learn your face. The strip below confirms the WiFi heartbeat is alive."],
       ["🕹️ Movement", "D-pad or WASD/arrows to drive (hold), real lift/head sliders, 993 animations, eyes, backpack lights, dance/look and 🐾 autonomous Pet (different from the Hands-free conversation mode)."],
-      ["💬 Conversation", "Separate blocks, one job each: 🎤 Talk (pick How does he listen? up top — Push-to-talk, Hands-free no-touch or Keyword with 'over' — and the big button says what it will do; talking automatically opens the immersive full-screen conversation mode with sound waves), ✍️ Type, ⌨️ Commands with their chips (including pet, game and search modes), and ⚙️ voice/AI/personality folded away. While Cozmo speaks the mic is ignored — except your laughter, which he answers by laughing and dancing right after."],
+      ["💬 Conversation", "Separate blocks, one job each: 🎤 Talk (pick How does he listen? up top — Push-to-talk, Hands-free no-touch or Keyword with 'over' — and the big button says what it will do; talking automatically opens the immersive full-screen conversation mode with sound waves), ✍️ Type, ⌨️ Commands with their chips (including pet, game and search modes). Voice, AI, personality and wizard replay live in the ⚙️ gear dialog in the header. While Cozmo speaks the mic is ignored — except your laughter, which he answers by laughing and dancing right after."],
       ["😊 Emotions", "Cozmo's current mood (drives lights, eyes and tone). The bar is his boredom when nobody pays attention. Tap a face to force that mood… 😠 included."],
       ["🤝 Cozmo & you", "Your friendship in numbers: days together, chats, things he remembers, places, last topic and pending reminders. The 📰 IT news, ⏰ Reminders and 🃏 Blackjack buttons put them one click away; to create a reminder say \"remind me ...\" or use the ⏰ chip. If you're sad or stressed, Cozmo drops the teasing and supports you."],
       ["🔋 Battery", "Live voltage and percentage plus a chart every 30 s: you'll see the camera drain about twice the idle. The LLM doesn't drain his battery: it runs on your PC."],
@@ -3849,7 +4014,7 @@ const WZ = {
       ["🧠 RAG memory", "See what information Cozmo has captured for the RAG: chats (you and him), facts you asked him to remember (\"remember that ...\") and places where he saw objects or people. Filter by type or search semantically; the backend badge shows whether it uses Ollama (bge-m3/nomic-embed-text) or the local hash with no downloads."],
       ["📸 Cozmo's photos", "Everything he captures lands here as thumbnails: 📸 photos, scans and discoveries. Click one to see it full-size."],
       ["📖 Diary & memory", "Cozmo remembers conversations, people, places where he saw objects and anything you ask him to keep (\"remember that ...\"). Ask \"what do you know about me?\". Clear memory wipes it all."],
-      ["🧹 Log & settings", "The log shows this session's messages (✕ only clears the view). In ⚙️ Conversation settings you'll find voice, AI model, personality and the replay-wizard button; on top: Connect, battery and language."],
+      ["🧹 Settings & Log", "The ⚙️ gear in the header opens Settings: voice, AI model, personality, wizard replay and this session's Log (✕ only clears the view). In 🏠 House → 🧠 Memories you'll find photos, diary, RAG memory and pet activity. On top stay Connect, battery, help (?) and language."],
     ],
     finalTitle: "🎉 All set!",
     finalText: "Your modes are saved on the PC (data/settings.json): language (with its speech-recognition model), conversation (push-to-talk/hands-free/keyword), wake word, pet mode with narration/voice/routines/memory/cubes, search, game/cubes, live faces, voice, personality, AI model and narration. If you skipped the wizard, the recommended profile was applied. Cozmo starts with all of it every time you turn him on and you can change it from the panel or by replaying the wizard. Go play with Cozmo! 🤖",
@@ -3863,6 +4028,7 @@ let wzMicOn = false;
 let wzVoicesCache = [];
 let wzModelsCache = [];
 let wzTourSavedTab = null;
+let wzTourDetails = null;
 
 function wzText() { return WZ[lang] || WZ.en; }
 
@@ -3880,6 +4046,10 @@ function closeWizard(markDone = true) {
     wzTourSavedTab = null;
     activateWorkspaceTab(prevTab, { store: false, hash: false });
   }
+  if (wzTourDetails) {
+    try { wzTourDetails.open = false; } catch (_) { /* ignore */ }
+    wzTourDetails = null;
+  }
   if (markDone) localStorage.setItem("cozmo_setup_done", "1");
   applySimpleMode();
   if (wizardFocusReturn && typeof wizardFocusReturn.focus === "function") {
@@ -3891,6 +4061,7 @@ function closeWizard(markDone = true) {
 function openWizard(step = 0) {
   wzStep = step;
   wzTourSavedTab = null;
+  wzTourDetails = null;
   wizardFocusReturn = document.activeElement;
   document.body.classList.remove("simple-mode");
   $("wizard").style.display = "flex";
@@ -4300,13 +4471,19 @@ function renderWizardStep() {
     const selectors = [
       ".camera-card", "#card-movement", ".chat-card", "#card-emotions",
       ".battery-card", ".cube-card", "#card-pet-activity", "#card-rag-memory",
-      ".photo-card", ".diary-card", ".log-card",
+      ".photo-card", ".diary-card", "#btn-settings",
     ];
     const target = document.querySelector(selectors[wzStep - WZ_SETUP_STEPS]);
     if (target) {
-      // The tour highlights cards living on different workspace tabs: bring
-      // the target's tab forward (without saving it) and restore the user's
-      // tab when the wizard closes.
+      // Memory cards live inside a closed <details> in Casa; open it for the
+      // tour and restore it when the wizard closes.
+      const details = target.closest("details");
+      if (details && !details.open) {
+        if (wzTourDetails === null) wzTourDetails = details;
+        details.open = true;
+      }
+      // Bring the target's workspace tab forward (without saving it) and
+      // restore the user's tab when the wizard closes.
       const panel = target.closest(".tab-panel");
       const panelTab = panel && panel.dataset ? panel.dataset.panel : "";
       if (panelTab && panelTab !== activeWorkspaceTab) {
@@ -4400,6 +4577,15 @@ $("wizard-skip").addEventListener("click", useRecommendedProfileAndClose);
 $("wz-lang-select").addEventListener("change", (e) => setWizardLanguage(e.target.value));
 
 /* ---------------- Init ---------------- */
+$("btn-settings").addEventListener("click", openSettings);
+$("btn-settings-close").addEventListener("click", closeSettings);
+$("settings-overlay").addEventListener("click", (ev) => {
+  if (ev.target === $("settings-overlay")) closeSettings();
+});
+$("btn-help-mode").addEventListener("click", () => {
+  helpModeOn = !helpModeOn;
+  applyHelpMode();
+});
 const uiParams = new URLSearchParams(location.search);
 if (uiParams.has("simple")) {
   localStorage.setItem("cozmo_simple_mode", uiParams.get("simple") === "0" ? "0" : "1");

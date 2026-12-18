@@ -38,7 +38,7 @@
     {
       "name": "dialog roles declared",
       "ok": true,
-      "detail": "4"
+      "detail": "5"
     },
     {
       "name": "focus-visible CSS rule present",
@@ -69,6 +69,51 @@
       "name": "AA text contrast (visible text, main panel)",
       "ok": true,
       "detail": "0 low-contrast element(s): []"
+    },
+    {
+      "name": "Settings dialog opens from the header gear and takes focus",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "settings dialog interactive targets >= 24px",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "settings dialog controls have accessible names",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "AA text contrast (settings dialog)",
+      "ok": true,
+      "detail": "0 low-contrast element(s): []"
+    },
+    {
+      "name": "Settings dialog keeps keyboard focus trapped",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Esc closes Settings dialog and returns focus to the gear",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "help pills are hidden by default",
+      "ok": true,
+      "detail": "{\"total\": 62, \"visible\": 0}"
+    },
+    {
+      "name": "single ? button reveals per-control help pills",
+      "ok": true,
+      "detail": "{\"pressed\": \"true\", \"visible\": 5}"
+    },
+    {
+      "name": "? button hides help pills again",
+      "ok": true,
+      "detail": ""
     },
     {
       "name": "first Tab focuses the skip link",
@@ -148,9 +193,10 @@
   ],
   "unlabeled_ax_nodes": [],
   "contrast_failures": [],
+  "contrast_failures_settings": [],
   "contrast_failures_blackjack": [],
   "summary": {
-    "checks": 29,
+    "checks": 38,
     "failed": 0,
     "failures": []
   }
