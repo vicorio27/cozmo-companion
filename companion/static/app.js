@@ -198,6 +198,32 @@ const I18N = {
     profile_interest_humor: "Chistes y memes",
     profile_interest_music: "Música y series",
     profile_interest_tech: "Trastear y construir",
+    sandbox_title: "🧪 Mundo Twin · Modo Dios",
+    sandbox_hint: "Esto es un mundo aparte: juega con Cozmo, su casa, su alma y tu perfil forjado todo lo que quieras antes de que despierte el Cozmo físico. Nada de lo que hagas aquí toca a Cozmo hasta que pulses «Aplicar a Cozmo»; si descartas, este mundo se borra sin dejar rastro.",
+    sandbox_state_active: "🟡 AISLADO · Cozmo sigue dormido",
+    sandbox_state_accepted: "✅ APLICADO A COZMO",
+    sandbox_state_none: "🧪 SIN MUNDO ACTIVO",
+    sandbox_accept: "✅ Aplicar a Cozmo (despertar)",
+    sandbox_discard: "🗑️ Descartar mundo",
+    sandbox_new: "🧪 Crear nuevo mundo twin",
+    sandbox_go_hardware: "🔌 Ir a Cozmo hardware",
+    sandbox_god_house: "🏠 Siguiente mejora",
+    sandbox_god_soul: "🧬 Subir alma (+20 XP)",
+    sandbox_quiz: "🎭 Editar personalidad",
+    sandbox_god_hint: "⚡ Modo Dios: construye o sube el alma al instante para probar cómo evolucionan su casa y su carácter antes de aplicar los cambios a Cozmo.",
+    sandbox_no_changes: "Mundo idéntico a Cozmo por ahora. Habla con él, dale ideas o usa el Modo Dios para cambiarlo.",
+    sandbox_summary: "🌍 En este mundo: 🏠 Nivel {level}/8 ({tier}) · 🧬 {stage} · 🧠 {profile}",
+    sandbox_changes_title: "Cambios en este mundo:",
+    sandbox_change_house: "🏠 +{n} mejora(s) · nivel {level}/8",
+    sandbox_change_soul: "🧬 +{n} XP · {stage}",
+    sandbox_change_profile: "🧠 +{n} charla(s) forjadas · {style}",
+    sandbox_change_memory: "🗂️ +{n} recuerdo(s)",
+    sandbox_change_settings: "⚙️ Ajustes cambiados",
+    sandbox_change_house_play: "🎮 Jugaste con sus cosas",
+    sandbox_change_other: "✨ Cambios en este mundo",
+    sandbox_accepted_hint: "✅ Aplicado: cuando enciendas o pongas en el cargador al Cozmo físico heredará este mundo (memoria, casa, alma y perfil forjado).",
+    sandbox_blank_profile: "Personalidad en blanco",
+    sandbox_confirm_discard: "¿Descartar este mundo twin y volver a Cozmo sin aplicar nada?",
     soul_line: "🧬 Alma adolescente: {stage} · {n} cosas conseguidas · {sync}",
     soul_sync_pending: "pendiente de encender el hardware",
     soul_sync_done: "sincronizada con el hardware",
@@ -396,6 +422,32 @@ const I18N = {
     profile_interest_humor: "Jokes and memes",
     profile_interest_music: "Music and shows",
     profile_interest_tech: "Tinkering and building",
+    sandbox_title: "🧪 Twin World · God Mode",
+    sandbox_hint: "This is a separate world: play with Cozmo, his house, his soul and your forged profile as much as you want before the physical Cozmo wakes up. Nothing you do here touches Cozmo until you press \"Apply to Cozmo\"; if you discard, this world is erased without a trace.",
+    sandbox_state_active: "🟡 ISOLATED · Cozmo is still asleep",
+    sandbox_state_accepted: "✅ APPLIED TO COZMO",
+    sandbox_state_none: "🧪 NO ACTIVE WORLD",
+    sandbox_accept: "✅ Apply to Cozmo (wake up)",
+    sandbox_discard: "🗑️ Discard world",
+    sandbox_new: "🧪 Create new twin world",
+    sandbox_go_hardware: "🔌 Go to Cozmo hardware",
+    sandbox_god_house: "🏠 Next upgrade",
+    sandbox_god_soul: "🧬 Raise soul (+20 XP)",
+    sandbox_quiz: "🎭 Edit personality",
+    sandbox_god_hint: "⚡ God Mode: build or raise the soul instantly to test how his house and personality evolve before applying the changes to Cozmo.",
+    sandbox_no_changes: "World identical to Cozmo for now. Talk to him, give him ideas or use God Mode to change it.",
+    sandbox_summary: "🌍 In this world: 🏠 Level {level}/8 ({tier}) · 🧬 {stage} · 🧠 {profile}",
+    sandbox_changes_title: "Changes in this world:",
+    sandbox_change_house: "🏠 +{n} upgrade(s) · level {level}/8",
+    sandbox_change_soul: "🧬 +{n} XP · {stage}",
+    sandbox_change_profile: "🧠 +{n} forged chat(s) · {style}",
+    sandbox_change_memory: "🗂️ +{n} memory item(s)",
+    sandbox_change_settings: "⚙️ Settings changed",
+    sandbox_change_house_play: "🎮 You played with his things",
+    sandbox_change_other: "✨ Changes in this world",
+    sandbox_accepted_hint: "✅ Applied: when you power on or dock the physical Cozmo it will inherit this world (memory, house, soul and forged profile).",
+    sandbox_blank_profile: "Blank personality",
+    sandbox_confirm_discard: "Discard this twin world and return to Cozmo without applying anything?",
     soul_line: "🧬 Teen soul: {stage} · {n} things acquired · {sync}",
     soul_sync_pending: "pending hardware power-up",
     soul_sync_done: "synced to the hardware",
@@ -442,6 +494,7 @@ function applyI18n() {
   updateConnUI();
   syncHouseExpandButton(!!(window.CozmoHouse3D && window.CozmoHouse3D.isExpanded && window.CozmoHouse3D.isExpanded()));
   renderProfileLine(state.user_personality || null);
+  renderSandbox(state);
 }
 
 function syncHouseExpandButton(expanded) {
@@ -878,6 +931,8 @@ function onHouse(msg) {
     state.user_personality = msg.profile;
     renderProfileLine(msg.profile);
   }
+  if (msg.sandbox) state.sandbox = msg.sandbox;
+  renderSandbox(state);
 }
 
 function onSoul(msg) {
@@ -888,6 +943,8 @@ function onSoul(msg) {
     state.user_personality = msg.profile;
     renderProfileLine(msg.profile);
   }
+  if (msg.sandbox) state.sandbox = msg.sandbox;
+  renderSandbox(state);
 }
 
 function applySoulTier(stageId) {
@@ -968,6 +1025,99 @@ function renderProfileLine(profile) {
   } else {
     el.textContent = tf(chats === 1 ? "house_forge_line_one" : "house_forge_line", { n: chats, style: styleLbl, interest: intTxt });
   }
+}
+
+function renderSandbox(s) {
+  const card = $("card-sandbox");
+  if (!card || !s) return;
+  const sim = !!s.sim_mode;
+  const active = !!s.twin_session;
+  const accepted = !active && !!s.twin_accepted;
+  card.style.display = sim ? "" : "none";
+  document.body.classList.toggle("twin-sandbox", sim && active);
+  if (!sim) return;
+  const sb = s.sandbox || {};
+  const stats = sb.stats || {};
+  const stateEl = $("sandbox-state");
+  if (stateEl) {
+    stateEl.textContent = active
+      ? t("sandbox_state_active")
+      : accepted ? t("sandbox_state_accepted") : t("sandbox_state_none");
+  }
+  const show = (id, on) => {
+    const el = $(id);
+    if (el) el.style.display = active && (id !== "btn-sandbox-new" && id !== "btn-sandbox-hardware") ? "" : on ? "" : "none";
+  };
+  const activeOnly = ["btn-sandbox-accept", "btn-sandbox-discard", "btn-sandbox-god-house", "btn-sandbox-god-soul", "btn-sandbox-quiz"];
+  activeOnly.forEach((id) => {
+    const el = $(id);
+    if (el) el.style.display = active ? "" : "none";
+  });
+  const newBtn = $("btn-sandbox-new");
+  if (newBtn) newBtn.style.display = !active && sim ? "" : "none";
+  const hwBtn = $("btn-sandbox-hardware");
+  if (hwBtn) hwBtn.style.display = accepted ? "" : "none";
+  const godHint = $("sandbox-god-hint");
+  if (godHint) godHint.style.display = active ? "" : "none";
+  const box = $("sandbox-summary");
+  if (!box) return;
+  box.innerHTML = "";
+  const worldLine = document.createElement("div");
+  worldLine.className = "sandbox-world-line";
+  const profileTxt = stats.profile_style_name
+    ? stats.profile_style_name + (stats.profile_interest_name ? " · " + stats.profile_interest_name : "")
+    : t("sandbox_blank_profile");
+  worldLine.textContent = tf("sandbox_summary", {
+    level: Number(stats.house_level || 0),
+    tier: stats.house_tier_name || "",
+    stage: stats.soul_stage_name || "—",
+    profile: profileTxt,
+  });
+  box.appendChild(worldLine);
+  if (active) {
+    const changes = sb.changes || {};
+    const line = document.createElement("div");
+    line.className = "sandbox-changes-line";
+    if (sb.changed) {
+      const bits = [];
+      if (changes.house_level) bits.push(tf("sandbox_change_house", { n: changes.house_level, level: stats.house_level || 0 }));
+      if (changes.soul_xp || changes.soul_stage) bits.push(tf("sandbox_change_soul", { n: changes.soul_xp || 0, stage: stats.soul_stage_name || "" }));
+      if (changes.profile || changes.profile_chats) bits.push(tf("sandbox_change_profile", { n: changes.profile_chats || 1, style: stats.profile_style_name || t("sandbox_blank_profile") }));
+      if (changes.memory) bits.push(tf("sandbox_change_memory", { n: changes.memory }));
+      if (changes.settings) bits.push(t("sandbox_change_settings"));
+      if (changes.house_play) bits.push(t("sandbox_change_house_play"));
+      if (!bits.length) bits.push(t("sandbox_change_other"));
+      line.textContent = "✨ " + t("sandbox_changes_title") + " " + bits.join(" · ");
+    } else {
+      line.textContent = t("sandbox_no_changes");
+    }
+    box.appendChild(line);
+  } else if (accepted) {
+    const line = document.createElement("div");
+    line.className = "sandbox-changes-line";
+    line.textContent = t("sandbox_accepted_hint");
+    box.appendChild(line);
+  }
+}
+
+function initSandbox() {
+  const accept = $("btn-sandbox-accept");
+  if (accept) accept.addEventListener("click", () => send({ action: "twin_session", cmd: "accept" }));
+  const discard = $("btn-sandbox-discard");
+  if (discard) discard.addEventListener("click", () => {
+    if (!confirm(t("sandbox_confirm_discard"))) return;
+    send({ action: "twin_session", cmd: "discard" });
+  });
+  const newBtn = $("btn-sandbox-new");
+  if (newBtn) newBtn.addEventListener("click", () => send({ action: "twin_session", cmd: "start" }));
+  const hwBtn = $("btn-sandbox-hardware");
+  if (hwBtn) hwBtn.addEventListener("click", () => send({ action: "dev_mode", mode: "hardware" }));
+  const godHouse = $("btn-sandbox-god-house");
+  if (godHouse) godHouse.addEventListener("click", () => send({ action: "sandbox", cmd: "god_house" }));
+  const godSoul = $("btn-sandbox-god-soul");
+  if (godSoul) godSoul.addEventListener("click", () => send({ action: "sandbox", cmd: "god_soul" }));
+  const quiz = $("btn-sandbox-quiz");
+  if (quiz) quiz.addEventListener("click", () => openWizard(8));
 }
 
 const HOUSE_TOGGLES = new Set(["door", "lamp", "window", "fairy", "gamer"]);
@@ -1334,6 +1484,7 @@ function onStatus(s) {
   if (s.soul) renderSoul(s.soul);
   if (s.user_personality !== undefined) state.user_personality = s.user_personality;
   if (houseCard && houseCard.offsetParent !== null) renderProfileLine(state.user_personality || null);
+  renderSandbox(s);
 
   // Telemetry + animation picker
   renderTelemetry(s.telemetry);
@@ -4126,6 +4277,7 @@ uiSimple = localStorage.getItem("cozmo_simple_mode") !== "0";
 applyI18n();
 decorateHelp();
 initHouse();
+initSandbox();
 loadPhotos();
 loadDiary();
 setInterval(loadDiary, 30000);

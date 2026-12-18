@@ -53,6 +53,28 @@
 
 <main class="grid" id="main-content">
 
+  <!-- MUNDO TWIN / SANDBOX (solo gemelo) -->
+  <section class="card wide sandbox-card" id="card-sandbox" style="display:none" aria-labelledby="sandbox-title">
+    <div class="card-header">
+      <div class="sandbox-heading">
+        <h2 id="sandbox-title" data-i18n="sandbox_title">🧪 Mundo Twin · Modo Dios</h2>
+        <p class="hint" data-i18n="sandbox_hint">Juega con Cozmo, su casa, su alma y tu perfil forjado todo lo que quieras antes de que despierte el Cozmo físico. Nada de lo que hagas aquí toca a Cozmo hasta que pulses «Aplicar a Cozmo»; si descartas, este mundo se borra sin dejar rastro.</p>
+      </div>
+      <span class="battery-state" id="sandbox-state">—</span>
+    </div>
+    <div class="sandbox-summary" id="sandbox-summary" aria-live="polite"></div>
+    <div class="row wrap sandbox-actions" id="sandbox-actions">
+      <button type="button" class="btn btn-primary" id="btn-sandbox-accept" data-i18n="sandbox_accept">✅ Aplicar a Cozmo (despertar)</button>
+      <button type="button" class="btn" id="btn-sandbox-discard" data-i18n="sandbox_discard">🗑️ Descartar mundo</button>
+      <button type="button" class="btn btn-small" id="btn-sandbox-god-house" data-i18n="sandbox_god_house">🏠 Siguiente mejora</button>
+      <button type="button" class="btn btn-small" id="btn-sandbox-god-soul" data-i18n="sandbox_god_soul">🧬 Subir alma (+20 XP)</button>
+      <button type="button" class="btn btn-small" id="btn-sandbox-quiz" data-i18n="sandbox_quiz">🎭 Editar personalidad</button>
+      <button type="button" class="btn btn-small" id="btn-sandbox-new" data-i18n="sandbox_new" style="display:none">🧪 Crear nuevo mundo twin</button>
+      <button type="button" class="btn btn-small" id="btn-sandbox-hardware" data-i18n="sandbox_go_hardware" style="display:none">🔌 Ir a Cozmo hardware</button>
+    </div>
+    <p class="hint sandbox-god-hint" id="sandbox-god-hint" data-i18n="sandbox_god_hint">⚡ Modo Dios: construye o sube el alma al instante para probar cómo evolucionan su casa y su carácter antes de aplicar los cambios a Cozmo.</p>
+  </section>
+
   <!-- CÁMARA -->
   <section class="card camera-card">
     <div class="card-header">

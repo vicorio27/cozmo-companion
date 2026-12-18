@@ -329,30 +329,62 @@ class TestPersonalityForgeServer(unittest.TestCase):
                 hub.pet.stop()
                 hub.robot.shutdown()
 
-    def test_canonical_profile_survives_twin_discard_and_tier_follows_soul(self):
+    def test_twin_profile_sandbox_discard_reverts_and_accept_commits(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             app = create_app(make_config(root))
             hub = app.state.hub
             try:
+                canonical_profile = up.profile_path(root / "data")
+                twin_profile = root / "data" / "twin" / up.PROFILE_FILENAME
+                self.assertFalse(canonical_profile.exists())
                 self.assertTrue(hub._begin_twin_session())
                 hub._update_settings({"user_personality": {
                     "style": "chaotic", "interest": "gaming", "banter": "laugh",
                     "note": "videojuegos y risas", "quiz_done": True,
                 }})
                 self.assertEqual(hub.user_profile["interest"], "gaming")
+                self.assertTrue(twin_profile.exists())
+                self.assertFalse(canonical_profile.exists())
+                self.assertFalse(up.has_info(up.load_profile(root / "data")))
                 self.assertEqual(hub.house.order[:3], ["door", "cubes", "teen"])
                 hub.house.add_self_idea("idea 1")
                 hub.house.add_self_idea("idea 2")
                 hub._save_settings(house=hub.house.to_dict())
                 self.assertEqual(hub.house.built_ids(), ["door"])
-                # Discard the twin: house state resets, but the canonical profile
-                # (and the personality-driven order) survive just like the soul.
+                sandbox = hub.status()["sandbox"]
+                self.assertTrue(sandbox["active"])
+                self.assertTrue(sandbox["changed"])
+                self.assertTrue(sandbox["changes"].get("profile"))
+                self.assertEqual(sandbox["changes"].get("house_level"), 1)
+
+                # Discard the twin world: everything reverts, Cozmo untouched.
                 self.assertTrue(hub._discard_twin_session_sync())
                 self.assertEqual(hub.house.state["level"], 0)
-                self.assertEqual(hub.user_profile["interest"], "gaming")
+                self.assertFalse(up.has_info(hub.user_profile))
+                self.assertFalse(canonical_profile.exists())
+                self.assertFalse(twin_profile.exists())
+                self.assertEqual(hub.house.order, up.CANONICAL_ORDER)
+                self.assertFalse(up.has_info(up.load_profile(root / "data")))
+                self.assertFalse(hub.status()["sandbox"]["active"])
+
+                # A new twin world + Apply commits profile, house and soul.
+                self.assertTrue(hub._begin_twin_session())
+                hub._update_settings({"user_personality": {
+                    "style": "chaotic", "interest": "gaming", "banter": "laugh",
+                    "note": "videojuegos y risas", "quiz_done": True,
+                }})
+                hub.house.add_self_idea("idea 1")
+                hub.house.add_self_idea("idea 2")
+                hub._save_settings(house=hub.house.to_dict())
+                self.assertTrue(asyncio.run(hub._accept_twin_session()))
+                self.assertTrue(canonical_profile.exists())
                 self.assertEqual(up.load_profile(root / "data")["interest"], "gaming")
+                self.assertFalse(twin_profile.exists())
                 self.assertEqual(hub.house.order[:3], ["door", "cubes", "teen"])
+                self.assertEqual(hub.house.public("es")["level"], 1)
+                self.assertFalse(hub.status()["sandbox"]["active"])
+                self.assertTrue(hub.status()["sandbox"]["accepted"])
                 # Soul tier -> house tier (grows from rookie to sassy/rebel/legend).
                 self.assertEqual(hub.house.public("es")["tier"], "rookie")
                 hub.soul.add_xp(25, trait="builder")

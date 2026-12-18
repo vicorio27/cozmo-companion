@@ -134,7 +134,7 @@ class TestSoulUnit(unittest.TestCase):
 
 
 class TestSoulServerIntegration(unittest.TestCase):
-    def test_twin_growth_syncs_to_hardware_soul_even_after_discard(self):
+    def test_twin_growth_is_sandboxed_until_accepted_then_syncs_to_hardware(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             app = create_app(make_config(root, sim=True))
@@ -154,23 +154,42 @@ class TestSoulServerIntegration(unittest.TestCase):
                 asyncio.run(hub._house_publish(res_cubes, "line", "es", speak=False))
                 res_interact = {"ok": True, "target": "cubes", "flags": {}, "counters": {"cubes": 1}}
                 asyncio.run(hub._house_publish(res_interact, "line", "es", speak=False, changed=True))
-                soul_file = root / "data" / "twin_soul.json"
-                self.assertTrue(soul_file.exists())
-                saved = load_soul(root / "data")
-                self.assertIn("door", saved["acquired"])
-                self.assertIn("cubes", saved["acquired"])
-                self.assertTrue(saved["pending_hardware"])
-                self.assertGreaterEqual(saved["xp"], 26)
-                self.assertEqual(saved["cubes_played"], 1)
-                self.assertEqual(saved["traits"]["prankster"], 2)
-                # House settings are still isolated in the twin session.
-                self.assertIsNone(__import__("companion.settings", fromlist=["load_settings"]).load_settings(root / "data").get("house"))
-                # Discarding the twin restores the house/settings but keeps the growing personality.
+                twin_soul_file = root / "data" / "twin" / "twin_soul.json"
+                canonical_soul_file = root / "data" / "twin_soul.json"
+                self.assertTrue(twin_soul_file.exists())
+                self.assertFalse(canonical_soul_file.exists())
+                sandbox_saved = load_soul(root / "data" / "twin")
+                self.assertIn("door", sandbox_saved["acquired"])
+                self.assertIn("cubes", sandbox_saved["acquired"])
+                self.assertTrue(sandbox_saved["pending_hardware"])
+                self.assertGreaterEqual(sandbox_saved["xp"], 26)
+                self.assertEqual(sandbox_saved["cubes_played"], 1)
+                self.assertEqual(sandbox_saved["traits"]["prankster"], 2)
+                # Canonical world and soul stay untouched while playing in the twin.
+                self.assertEqual(load_soul(root / "data")["acquired"], [])
+                self.assertIsNone(
+                    __import__("companion.settings", fromlist=["load_settings"])
+                    .load_settings(root / "data").get("house")
+                )
                 self.assertTrue(hub._discard_twin_session_sync())
                 self.assertEqual(hub.house.state["level"], 0)
+                self.assertEqual(load_soul(root / "data")["acquired"], [])
+                self.assertFalse(twin_soul_file.exists())
+                self.assertFalse(canonical_soul_file.exists())
+                self.assertFalse(hub.status()["sandbox"]["active"])
+
+                # New twin world: Accept commits the sandbox soul for hardware.
+                self.assertTrue(hub._begin_twin_session())
+                asyncio.run(hub._house_publish(res_door, "line", "es", speak=False))
+                hub.house.state["level"] = 7
+                asyncio.run(hub._house_publish(res_cubes, "line", "es", speak=False))
+                asyncio.run(hub._house_publish(res_interact, "line", "es", speak=False, changed=True))
+                self.assertTrue(asyncio.run(hub._accept_twin_session()))
+                self.assertTrue(canonical_soul_file.exists())
                 persisted = load_soul(root / "data")
                 self.assertIn("cubes", persisted["acquired"])
                 self.assertTrue(persisted["pending_hardware"])
+                self.assertFalse(twin_soul_file.exists())
             finally:
                 hub._close_memories()
                 hub.pet.stop()

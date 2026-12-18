@@ -737,6 +737,21 @@ body.voice-mode-open, body.bj-open { overflow: hidden; }
 
 /* ---------- Software twin (--sim) ---------- */
 .sim-card { border-color: var(--accent2); }
+.grid > .wide { grid-column: 1 / -1; }
+.sandbox-card {
+  background: #102433;
+  border: 2px solid var(--accent);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+.sandbox-heading { max-width: 960px; }
+.sandbox-card .hint { color: #c3d3e6; }
+.sandbox-summary { display: flex; flex-direction: column; gap: 4px; font-size: 0.86rem; }
+.sandbox-world-line { color: #d7f2ff; }
+.sandbox-changes-line { color: #ffd9a8; font-weight: 600; }
+.sandbox-god-hint { margin: 0; }
+.sandbox-actions .btn { border-radius: 9px; }
+body.twin-sandbox .topbar { border-bottom: 2px solid var(--accent); }
+body.twin-sandbox .grid > .card:not(.sandbox-card) { border-color: rgba(77, 163, 255, 0.38); }
 .sim-badge { border-color: var(--accent2); color: var(--accent2); font-weight: 700; }
 .sim-check {
   display: inline-flex; align-items: center; gap: 6px; font-size: 0.82rem;

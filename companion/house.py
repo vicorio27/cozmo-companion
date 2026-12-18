@@ -571,6 +571,29 @@ class House:
         return {"ok": True, "text": clean, "counted": True, "duplicate": False,
                 "built": built, "self": True}
 
+    def force_build_next(self, note: str = "God mode") -> Dict[str, Any]:
+        """Sandbox 'God Mode': build the next upgrade instantly (twin only)."""
+        clean = " ".join(str(note or "").split())[:140] or "God mode"
+        nxt = self.next_stage()
+        if nxt is None:
+            return {"ok": True, "text": clean, "counted": False, "duplicate": False,
+                    "built": None, "self": True, "complete": True}
+        state = self.state
+        built_ids = list(state.get("built") or [])
+        if nxt["id"] not in built_ids:
+            built_ids.append(nxt["id"])
+        state["built"] = built_ids
+        state["level"] = len(built_ids)
+        state["progress"] = 0
+        state["ideas"].append({
+            "text": clean, "ts": round(time.time(), 2), "stage": nxt["id"],
+            "source": "cozmo",
+        })
+        if len(state["ideas"]) > 40:
+            state["ideas"] = state["ideas"][-40:]
+        return {"ok": True, "text": clean, "counted": True, "duplicate": False,
+                "built": nxt, "self": True, "god": True}
+
     @staticmethod
     def self_idea_text(phrase: str, lang: str = "es") -> str:
         code = _lang_code(lang)

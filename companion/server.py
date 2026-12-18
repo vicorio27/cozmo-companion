@@ -68,7 +68,7 @@ from .pet_mode import OBJECT_NAMES, SEARCH_LINES, PetMode, object_query
 from .recorder import VideoRecorder
 from .robot import AUTO_RETURN_VOLTAGE, HEARTBEAT_TIMEOUT_SECS, Robot, dock_staging_pose, same_pose_origin, should_auto_return
 from .settings import DEFAULT_PROFILE, load_settings, save_settings
-from .soul import Soul, load_soul, save_soul
+from .soul import SOUL_FILENAME, Soul, load_soul, save_soul
 from . import user_profile as user_profile_mod
 from .sim_robot import SimRobot
 from .social import bollos_setup, is_placating, is_user_down, parse_spoken_number, pick_angry, pick_checkin_line, pick_friend_support, pick_greeting, pick_grudge, pick_grudge_forgive, pick_joke, pick_laugh_line, pick_line, pick_name_joke, pick_search_mock, pick_soft_angry, pick_song, random_bollos_target
@@ -623,6 +623,9 @@ class Hub:
         self._twin_dir = config.data_dir / "twin"
         self._twin_db_path = self._twin_dir / "session.db"
         self._twin_notice_flag = self._twin_dir / "soul_pending.flag"
+        # Sandbox world summary (baseline captured when a twin session starts)
+        self._sandbox_baseline: Optional[dict] = None
+        self._sandbox_house_snapshot: Optional[dict] = None
         self._rag_stop_event = threading.Event()
         self._pet_scene_cache: dict = {}
         self._pet_scene_lock = threading.Lock()
@@ -1060,7 +1063,7 @@ class Hub:
             raw = updates.pop("user_personality")
             clean = user_profile_mod.sanitize_profile(raw)
             self.user_profile = clean
-            user_profile_mod.save_profile(self.config.data_dir, clean)
+            user_profile_mod.save_profile(self._sandbox_dir(), clean)
             self._sync_house_personality()
             self._mark_hardware_sync_pending()
             updates["user_personality"] = None
@@ -1071,6 +1074,10 @@ class Hub:
             save_settings(self._twin_dir, self.settings)
         else:
             self.settings = save_settings(self.config.data_dir, self.settings)
+
+    def _sandbox_dir(self) -> Path:
+        """Where canonical state lives: twin sandbox during a twin session."""
+        return self._twin_dir if self._twin_session_active else self.config.data_dir
 
     def _profile(self) -> dict:
         return user_profile_mod.sanitize_profile(getattr(self, "user_profile", None))
@@ -1084,7 +1091,7 @@ class Hub:
     def _save_profile(self, profile: dict) -> dict:
         clean = user_profile_mod.sanitize_profile(profile)
         self.user_profile = clean
-        user_profile_mod.save_profile(self.config.data_dir, clean)
+        user_profile_mod.save_profile(self._sandbox_dir(), clean)
         # Keep a sanitized/cleared legacy copy in settings.json so a twin
         # snapshot can never restore an older profile over the canonical file.
         self.settings["user_personality"] = None
@@ -1334,6 +1341,7 @@ class Hub:
             "house": self.house.public(self.lang),
             "soul": self.soul.public(self.lang),
             "user_personality": self._profile_public(),
+            "sandbox": self._sandbox_public(),
             "lang": self.lang,
             "version": __version__,
         }
@@ -2564,6 +2572,7 @@ class Hub:
                 "house": self.house.public(self.lang),
                 "soul": self.soul.public(self.lang),
                 "profile": self._profile_public(),
+                "sandbox": self._sandbox_public(),
             })
             return out
         except Exception:  # noqa: BLE001
@@ -2609,6 +2618,7 @@ class Hub:
                 "house": self.house.public(self.lang),
                 "soul": self.soul.public(self.lang),
                 "profile": self._profile_public(),
+                "sandbox": self._sandbox_public(),
             })
         await self.broadcast({"type": "chat", "role": "cozmo", "text": line})
         self.memory.add(KIND_COZMO, line, lang=reply_lang, emotion="happy")
@@ -2646,7 +2656,8 @@ class Hub:
             await ws.send_text(json.dumps(
                 {"type": "house", "house": self.house.public(self.lang),
                  "soul": self.soul.public(self.lang),
-                 "profile": self._profile_public()},
+                 "profile": self._profile_public(),
+                 "sandbox": self._sandbox_public()},
                 ensure_ascii=False,
             ))
             return
@@ -2757,6 +2768,7 @@ class Hub:
                 "house": self.house.public(self.lang),
                 "soul": self.soul.public(self.lang),
                 "profile": self._profile_public(),
+                "sandbox": self._sandbox_public(),
             })
             await self.log_to_ui(
                 "🏗️ Casa de Cozmo reiniciada." if es else "🏗️ Cozmo's house reset.",
@@ -2767,6 +2779,63 @@ class Hub:
             {"type": "error", "message": f"unknown house cmd: {cmd}"},
             ensure_ascii=False,
         ))
+
+    async def _handle_sandbox_action(self, msg: dict, ws: Optional[WebSocket] = None) -> None:
+        """God-mode tools for the isolated twin world (never touches Cozmo)."""
+        es = self.lang == "es"
+        cmd = str(msg.get("cmd") or "").strip().lower()
+        if not self._twin_session_active:
+            await self.log_to_ui(
+                "🧪 El Modo Dios solo funciona dentro de un mundo twin aislado."
+                if es else
+                "🧪 God Mode only works inside an isolated twin world.",
+                "warn",
+            )
+            return
+        if cmd == "god_house":
+            note = "Modo Dios" if es else "God mode"
+            res = self.house.force_build_next(note)
+            self._save_settings(house=self.house.to_dict())
+            if res.get("built"):
+                line = self.house.self_build_reply(res, self.lang, reason=note)
+                await self._house_publish(
+                    res, line, self.lang, speak=True, face="excited", changed=True,
+                )
+            else:
+                line = (
+                    "🏠 Mi casa ya está completa; ni en Modo Dios queda más que construir."
+                    if es else
+                    "🏠 My house is already complete; not even God Mode has anything left to build."
+                )
+                await self._house_publish(
+                    res, line, self.lang, speak=True, face="happy", changed=False,
+                )
+            return
+        if cmd == "god_soul":
+            self.soul.add_xp(20, trait="builder")
+            self._save_soul()
+            self._sync_house_personality()
+            await self.broadcast({
+                "type": "house",
+                "house": self.house.public(self.lang),
+                "soul": self.soul.public(self.lang),
+                "profile": self._profile_public(),
+                "sandbox": self._sandbox_public(),
+            })
+            await self.log_to_ui(
+                f"🧬 Modo Dios: alma subida a «{self.soul.stage_name(self.lang)}» (solo en este mundo twin)."
+                if es else
+                f"🧬 God Mode: soul raised to \"{self.soul.stage_name(self.lang)}\" (twin world only).",
+                "ok",
+            )
+            if self.robot.connected:
+                self.robot.submit(self._safe(self.robot.set_face, "smug"))
+            return
+        if ws is not None:
+            await ws.send_text(json.dumps(
+                {"type": "error", "message": f"unknown sandbox cmd: {cmd}"},
+                ensure_ascii=False,
+            ))
 
     def _event_say(self, key: str) -> None:
         """Speak an event phrase through the protected queue, with cooldown.
@@ -5060,6 +5129,8 @@ class Hub:
                 await self.broadcast(self.status())
         elif action == "house":
             await self._handle_house_action(msg, ws)
+        elif action == "sandbox":
+            await self._handle_sandbox_action(msg, ws)
         elif action == "lang":
             lang = str(msg.get("lang", ""))
             if lang in LOG_STRINGS:
@@ -5544,6 +5615,8 @@ class Hub:
         for path in (
             self._twin_db_path,
             self._twin_dir / "settings.json",
+            self._twin_dir / user_profile_mod.PROFILE_FILENAME,
+            self._twin_dir / SOUL_FILENAME,
         ):
             for suffix in ("", "-wal", "-shm", "-journal"):
                 p = Path(str(path) + suffix)
@@ -5554,7 +5627,7 @@ class Hub:
                         pass
 
     def _begin_twin_session(self) -> bool:
-        """Start an isolated twin session (copy of canonical memory/settings)."""
+        """Start an isolated twin world (memory, settings, house, soul, profile)."""
         if self._twin_session_active:
             return False
         try:
@@ -5574,6 +5647,16 @@ class Hub:
             self._twin_memory = Memory(self._twin_db_path, embedder=self.embedder)
             self.memory = self._twin_memory
             self._blackjack_reload()
+            # The twin is a separate world: copy the canonical forged profile
+            # and teen soul into data/twin/ and never touch the canonical files
+            # until the user accepts (Discard/Restart leaves Cozmo untouched).
+            try:
+                user_profile_mod.save_profile(self._twin_dir, self.user_profile)
+                save_soul(self._twin_dir, self.soul.to_dict())
+            except Exception:  # noqa: BLE001
+                log.exception("Could not stage twin profile/soul")
+            self._sandbox_baseline = self._sandbox_stats()
+            self._sandbox_house_snapshot = copy.deepcopy(self.house.to_dict())
             self._twin_session_active = True
             self._twin_accepted = False
             save_settings(self._twin_dir, self.settings)
@@ -5581,6 +5664,8 @@ class Hub:
         except Exception:  # noqa: BLE001
             log.exception("Could not start twin session")
             self._twin_session_active = False
+            self._sandbox_baseline = None
+            self._sandbox_house_snapshot = None
             self.memory = self._main_memory
             return False
 
@@ -5683,6 +5768,13 @@ class Hub:
         self._twin_session_active = False
         self._twin_accepted = False
         self._grudge_active = False
+        # Restore the canonical forged profile/soul (the sandbox copies are
+        # discarded, so Cozmo's world stays exactly as it was before).
+        try:
+            self.user_profile = user_profile_mod.load_profile(self.config.data_dir)
+            self.soul = Soul(load_soul(self.config.data_dir))
+        except Exception:  # noqa: BLE001
+            log.exception("Could not restore canonical profile/soul after discard")
         if snapshot:
             self.settings = dict(snapshot)
             try:
@@ -5691,6 +5783,8 @@ class Hub:
                 pass
             self._apply_snapshot_settings_runtime()
         self._lang_snapshot = None
+        self._sandbox_baseline = None
+        self._sandbox_house_snapshot = None
         self._cleanup_twin_staging()
         return True
 
@@ -5704,9 +5798,9 @@ class Hub:
             return await self._switch_robot_mode("sim")
         if self._begin_twin_session():
             await self.log_to_ui(
-                "🧪 Sesión twin iniciada: lo que hables/cambies aquí es una prueba aislada. Acéptala para guardarla en el RAG y en el robot, o descártala."
+                "🧪 Mundo twin iniciado: es un mundo aparte (memoria, ajustes, casa, alma y perfil forjado). Juega con Cozmo; pulsa «Aplicar a Cozmo» para guardarlo en el robot o «Descartar mundo» para borrarlo."
                 if es else
-                "🧪 Twin session started: everything you say/change here is an isolated test. Accept it to save it into the robot's RAG/settings, or discard it.",
+                "🧪 Twin world started: it is a separate world (memory, settings, house, soul and forged profile). Play with Cozmo; press \"Apply to Cozmo\" to save it into the robot or \"Discard world\" to erase it.",
                 "ok",
             )
             await self.broadcast(self.status())
@@ -5749,10 +5843,26 @@ class Hub:
             await self.broadcast(self.status())
             return False
         self._twin_memory = None
+        # Commit the sandbox world (profile, soul, house/settings, memory) into
+        # the canonical files so physical Cozmo wakes up with all of it.
+        try:
+            saved_profile = user_profile_mod.save_profile(
+                self.config.data_dir, self.user_profile
+            )
+            self.user_profile = saved_profile
+            soul_data = copy.deepcopy(self.soul.to_dict())
+            soul_data["pending_hardware"] = True
+            soul_data["updated_at"] = round(time.time(), 2)
+            saved_soul = save_soul(self.config.data_dir, soul_data)
+            self.soul = Soul(saved_soul)
+        except Exception:  # noqa: BLE001
+            log.exception("Could not commit twin profile/soul into canonical data")
         self._twin_session_active = False
         self._twin_accepted = True
         self._settings_snapshot = None
         self._lang_snapshot = None
+        self._sandbox_baseline = None
+        self._sandbox_house_snapshot = None
         self._grudge_active = False
         try:
             self.settings = save_settings(self.config.data_dir, self.settings)
@@ -5767,9 +5877,9 @@ class Hub:
             pass
         self._cleanup_twin_staging()
         await self.log_to_ui(
-            "✅ Simulación aceptada: conversaciones, RAG y ajustes guardados para Cozmo. Cuando conectes el hardware verá estos cambios."
+            "✅ Mundo twin aplicado a Cozmo: conversaciones, RAG, ajustes, casa, alma y perfil forjado guardados. Cuando conectes el hardware heredará todo esto."
             if es else
-            "✅ Simulation accepted: chats, RAG and settings saved for Cozmo. When you connect the hardware it will see these changes.",
+            "✅ Twin world applied to Cozmo: chats, RAG, settings, house, soul and forged profile saved. When you connect the hardware it will inherit all of it.",
             "ok",
         )
         await self.broadcast(self.status())
@@ -5781,17 +5891,17 @@ class Hub:
         if switch_to_hardware and isinstance(self.robot, SimRobot):
             await self._switch_robot_mode("hardware")
             await self.log_to_ui(
-                "🗑️ Prueba twin descartada: sin cambios ni influencia en el robot."
+                "🗑️ Mundo twin descartado: memoria, casa, alma y perfil restaurados; sin cambios ni influencia en el robot."
                 if es else
-                "🗑️ Twin test discarded: no changes or influence on the robot.",
+                "🗑️ Twin world discarded: memory, house, soul and profile restored; no changes or influence on the robot.",
                 "info",
             )
             return True
         if had:
             await self.log_to_ui(
-                "🗑️ Prueba twin descartada: memoria y ajustes restaurados."
+                "🗑️ Mundo twin descartado: memoria, ajustes, casa, alma y perfil restaurados."
                 if es else
-                "🗑️ Twin test discarded: memory and settings restored.",
+                "🗑️ Twin world discarded: memory, settings, house, soul and profile restored.",
                 "info",
             )
         await self.broadcast(self.status())
@@ -5807,9 +5917,109 @@ class Hub:
             # changes apply immediately and there is nothing pending to sync.
             if self._on_live_hardware():
                 self.soul.state["pending_hardware"] = False
-            self.soul.state = save_soul(self.config.data_dir, self.soul.to_dict())
+            self.soul.state = save_soul(self._sandbox_dir(), self.soul.to_dict())
         except Exception:  # noqa: BLE001
             log.exception("Could not save twin soul")
+
+    def _sandbox_stats(self) -> Dict[str, Any]:
+        """Current world metrics for the twin sandbox card / change summary."""
+        try:
+            rel = self.memory.relationship_stats()
+        except Exception:  # noqa: BLE001
+            rel = {}
+        prof = self._profile()
+        has_prof = user_profile_mod.has_info(prof)
+        style_eff = user_profile_mod.effective_style(prof) if has_prof else None
+        interest_eff = user_profile_mod.top_interest(prof) if has_prof else None
+        try:
+            house = self.house.public(self.lang)
+        except Exception:  # noqa: BLE001
+            house = {}
+        try:
+            mem_count = int(self.memory.count())
+        except Exception:  # noqa: BLE001
+            mem_count = 0
+        return {
+            "memory": mem_count,
+            "user_messages": int(rel.get("user_messages", 0) or 0),
+            "house_level": int(house.get("level", 0) or 0),
+            "house_tier": str(house.get("tier", "rookie")),
+            "house_tier_name": str(house.get("tier_name", "")),
+            "house_current": str((house.get("current") or {}).get("name", "")),
+            "soul_xp": int(self.soul.state.get("xp", 0) or 0),
+            "soul_stage": self.soul.stage_id(),
+            "soul_stage_name": self.soul.stage_name(self.lang),
+            "soul_forged": bool(self.soul.state.get("forged")),
+            "profile_chats": int(prof.get("chats", 0) or 0),
+            "profile_forged": bool(prof.get("forged")),
+            "profile_style": style_eff,
+            "profile_interest": interest_eff,
+            "profile_style_name": user_profile_mod.style_label(style_eff, self.lang) if has_prof else "",
+            "profile_interest_name": user_profile_mod.interest_label(interest_eff, self.lang) if has_prof else "",
+        }
+
+    def _sandbox_public(self) -> Dict[str, Any]:
+        """Public summary of the isolated twin world vs the canonical one."""
+        try:
+            stats = self._sandbox_stats()
+        except Exception:  # noqa: BLE001
+            stats = {}
+        if not self._twin_session_active:
+            return {
+                "active": False,
+                "accepted": bool(self._twin_accepted),
+                "stats": stats,
+                "changes": {},
+                "changed": False,
+            }
+        base = self._sandbox_baseline or {}
+        changes: Dict[str, Any] = {}
+        for key in ("house_level", "soul_xp", "profile_chats", "memory", "user_messages"):
+            try:
+                delta = int(stats.get(key, 0) or 0) - int(base.get(key, 0) or 0)
+            except (TypeError, ValueError):
+                delta = 0
+            if delta:
+                changes[key] = delta
+        if stats.get("soul_stage") != base.get("soul_stage"):
+            changes["soul_stage"] = stats.get("soul_stage")
+        if stats.get("house_tier") != base.get("house_tier"):
+            changes["house_tier"] = stats.get("house_tier")
+        if (
+            stats.get("profile_style") != base.get("profile_style")
+            or stats.get("profile_interest") != base.get("profile_interest")
+            or stats.get("profile_chats") != base.get("profile_chats")
+        ):
+            changes["profile"] = True
+        if self._settings_snapshot:
+            ignored = {"house", "user_personality"}
+            try:
+                diff = sum(
+                    1 for key in self.settings
+                    if key not in ignored
+                    and self._settings_snapshot.get(key) != self.settings.get(key)
+                )
+            except Exception:  # noqa: BLE001
+                diff = 0
+            if diff:
+                changes["settings"] = diff
+        base_house = self._sandbox_house_snapshot or {}
+        try:
+            cur_house = self.house.to_dict()
+            if (
+                base_house.get("flags") != cur_house.get("flags")
+                or base_house.get("counters") != cur_house.get("counters")
+            ):
+                changes["house_play"] = True
+        except Exception:  # noqa: BLE001
+            pass
+        return {
+            "active": True,
+            "accepted": False,
+            "stats": stats,
+            "changes": changes,
+            "changed": bool(changes),
+        }
 
     def _soul_record_house(self, res: dict) -> None:
         """Feed house builds/interactions into the growing teen soul."""
@@ -5837,7 +6047,8 @@ class Hub:
             self.soul.record_roast()
             self._save_soul()
             self.house.set_tier(self.soul.stage_id())
-            self.broadcast_ts({"type": "soul", "soul": self.soul.public(self.lang)})
+            self.broadcast_ts({"type": "soul", "soul": self.soul.public(self.lang),
+                               "sandbox": self._sandbox_public()})
         except Exception:  # noqa: BLE001
             log.exception("Could not record twin soul roast")
 
@@ -7027,6 +7238,7 @@ def create_app(config: Config) -> FastAPI:
             "house": hub.house.public(hub.lang),
             "soul": hub.soul.public(hub.lang),
             "profile": hub._profile_public(),
+            "sandbox": hub._sandbox_public(),
         })
         return {
             "ok": True,
