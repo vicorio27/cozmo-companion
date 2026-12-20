@@ -2060,31 +2060,24 @@ class Hub:
             lines.append("Recent things the user said: " + " | ".join(recent[-5:]))
         if query:
             try:
-                sem_hits = self.memory.semantic_search(
-                    query, limit=5, person_id=person_id
-                )
-            except Exception:  # noqa: BLE001
-                sem_hits = []
-            try:
-                lex_hits = self.memory.search(query, limit=5, person_id=person_id)
-            except Exception:  # noqa: BLE001
-                lex_hits = []
+                hits = self.memory.hybrid_search(query, limit=6, person_id=person_id)
+            except Exception as e:  # noqa: BLE001
+                log.debug("Hybrid memory retrieval failed: %s", e)
+                hits = []
             merged = []
             seen_texts = set()
             q_norm = _normalize(query)
-            for h in list(sem_hits) + list(lex_hits):
+            for h in hits:
                 text = str(h.get("text") or "")
                 norm = _normalize(text)
                 if not norm or norm == q_norm or norm in seen_texts:
                     continue
                 seen_texts.add(norm)
                 merged.append(f"[{h.get('kind') or 'memory'}] {self._shorten(text, 120)}")
-                if len(merged) >= 6:
-                    break
             if merged:
                 lines.append(
                     "Relevant past memories retrieved for this message "
-                    "(semantic + lexical): " + " | ".join(merged)
+                    "(hybrid semantic + lexical, RRF): " + " | ".join(merged)
                 )
         try:
             places = self.memory.places(limit=8)

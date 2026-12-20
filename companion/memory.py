@@ -124,6 +124,95 @@ def clean_topic(topic: Optional[str]) -> Optional[str]:
     return cleaned[:200]
 
 
+def _hybrid_key(text: str) -> str:
+    """Canonical dedupe key: case/accent/punctuation-insensitive words."""
+    raw = unicodedata.normalize("NFKD", (text or "").lower())
+    raw = "".join(ch for ch in raw if not unicodedata.combining(ch))
+    return " ".join(re.findall(r"[a-z0-9]+", raw))
+
+
+def fuse_hybrid_hits(
+    semantic_hits: List[dict],
+    lexical_hits: List[dict],
+    limit: int = 6,
+    k: float = 10.0,
+    semantic_weight: float = 0.65,
+    lexical_weight: float = 0.35,
+) -> List[dict]:
+    """Fuse semantic and lexical retrieval lists with Reciprocal Rank Fusion.
+
+    RRF is rank-based (``weight / (k + rank)``), so cosine scores and raw
+    token-overlap scores never have to be directly comparable. Repeated
+    texts across channels collapse into one hit that records both sources,
+    and a small recency bonus only breaks near-ties in favour of fresh
+    memories. Scores are normalised to roughly 0..1 (+ up to 0.015 recency).
+    """
+    if limit <= 0:
+        return []
+    k = max(1.0, float(k))
+    sw = max(0.0, float(semantic_weight))
+    lw = max(0.0, float(lexical_weight))
+    if sw + lw <= 0:
+        return []
+    now = time.time()
+    records: dict[str, dict] = {}
+    order: List[str] = []
+
+    def add(hits, source: str, weight: float, score_field: str) -> None:
+        for rank, hit in enumerate(hits or [], start=1):
+            if not isinstance(hit, dict):
+                continue
+            text = str(hit.get("text") or "").strip()
+            key = _hybrid_key(text)
+            if not key:
+                continue
+            rec = records.get(key)
+            if rec is None:
+                rec = {
+                    "text": text,
+                    "sources": [],
+                    "score": 0.0,
+                    "semantic_score": 0.0,
+                    "lexical_score": 0.0,
+                    "_rrf": 0.0,
+                }
+                for field in ("id", "ts", "kind", "speaker", "person_id"):
+                    if hit.get(field) is not None:
+                        rec[field] = hit[field]
+                records[key] = rec
+                order.append(key)
+            else:
+                for field in ("id", "ts", "kind", "speaker", "person_id"):
+                    if rec.get(field) is None and hit.get(field) is not None:
+                        rec[field] = hit[field]
+            if source not in rec["sources"]:
+                rec["sources"].append(source)
+            rec["_rrf"] += weight / (k + rank)
+            try:
+                raw_score = float(hit.get("score") or 0.0)
+            except (TypeError, ValueError):
+                raw_score = 0.0
+            if raw_score > float(rec.get(score_field) or 0.0):
+                rec[score_field] = round(raw_score, 4)
+
+    add(semantic_hits, "semantic", sw, "semantic_score")
+    add(lexical_hits, "lexical", lw, "lexical_score")
+    max_rrf = (sw + lw) / (k + 1.0)
+    fused: List[dict] = []
+    for key in order:
+        rec = records[key]
+        base = rec.pop("_rrf") / max_rrf
+        recency = 0.0
+        ts = rec.get("ts")
+        if ts:
+            age_days = max(0.0, (now - float(ts)) / 86400.0)
+            recency = max(0.0, 1.0 - age_days / 90.0) * 0.015
+        rec["score"] = round(max(0.0, min(1.5, base + recency)), 4)
+        fused.append(rec)
+    fused.sort(key=lambda r: r["score"], reverse=True)
+    return fused[:limit]
+
+
 class Memory:
     """Thread-safe SQLite store for interactions."""
 
@@ -737,6 +826,106 @@ class Memory:
             })
         scored.sort(key=lambda r: r["score"], reverse=True)
         return scored[:limit]
+
+    def lexical_rag_search(
+        self,
+        query: str,
+        limit: int = 8,
+        person_id: Optional[str] = None,
+    ) -> List[dict]:
+        """Keyword search over the RAG rows (facts, places, conversations)."""
+        tokens = self._search_tokens(query)
+        if not tokens:
+            return []
+        q_fold = self._fold(query)
+        try:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT id, ts, kind, speaker, person_id, text "
+                    "FROM rag_memories ORDER BY ts DESC LIMIT 1500"
+                ).fetchall()
+        except sqlite3.Error as e:
+            log.warning("Could not search RAG memories lexically: %s", e)
+            return []
+        now = time.time()
+        weights = {"fact": 1.3, "place": 1.15, "conversation": 1.0}
+        ranked = []
+        for rid, ts, kind, speaker, pid, text in rows:
+            if person_id and pid and pid != person_id:
+                continue
+            folded = self._fold(text)
+            if not folded or folded == q_fold:
+                continue
+            words = set(self._search_tokens(text))
+            hits = sum(1 for t in tokens if t in words)
+            if not hits:
+                continue
+            recency = max(0.0, 1.0 - (now - float(ts or 0.0)) / (90 * 86400)) * 0.15
+            score = hits * weights.get(kind, 1.0) + recency
+            ranked.append({
+                "id": rid, "ts": ts, "kind": kind, "speaker": speaker,
+                "person_id": pid, "text": text, "score": round(score, 3),
+            })
+        ranked.sort(key=lambda r: r["score"], reverse=True)
+        return ranked[:limit]
+
+    def hybrid_search(
+        self,
+        query: str,
+        limit: int = 6,
+        person_id: Optional[str] = None,
+    ) -> List[dict]:
+        """Hybrid semantic + lexical RAG retrieval fused with RRF.
+
+        Semantic candidates come from the vector RAG index; lexical
+        candidates come from recent interactions plus the RAG rows
+        themselves (so facts and places compete lexically too). The two
+        channels are fused by rank (65 % semantic / 35 % lexical) instead of
+        concatenating one list after the other, and duplicates collapse.
+        """
+        query = (query or "").strip()
+        if not query or limit <= 0:
+            return []
+        pool = max(12, int(limit) * 2)
+        try:
+            sem_hits = self.semantic_search(
+                query, limit=pool, person_id=person_id, min_score=0.03
+            )
+        except Exception as e:  # noqa: BLE001
+            log.debug("Hybrid semantic retrieval failed: %s", e)
+            sem_hits = []
+        try:
+            lex_ctx = self.search(query, limit=pool, person_id=person_id)
+        except Exception as e:  # noqa: BLE001
+            log.debug("Hybrid lexical interaction retrieval failed: %s", e)
+            lex_ctx = []
+        try:
+            lex_rag = self.lexical_rag_search(query, limit=pool, person_id=person_id)
+        except Exception as e:  # noqa: BLE001
+            log.debug("Hybrid lexical RAG retrieval failed: %s", e)
+            lex_rag = []
+        # Merge both lexical pools, keeping the best raw score per text.
+        lex_hits: List[dict] = []
+        by_key: dict[str, int] = {}
+        for hit in list(lex_ctx) + list(lex_rag):
+            if not isinstance(hit, dict):
+                continue
+            text = str(hit.get("text") or "").strip()
+            key = _hybrid_key(text)
+            if not key:
+                continue
+            pos = by_key.get(key)
+            if pos is None:
+                by_key[key] = len(lex_hits)
+                lex_hits.append(dict(hit, text=text))
+            else:
+                current = lex_hits[pos]
+                if current.get("id") is None and hit.get("id") is not None:
+                    current["id"] = hit.get("id")
+                if float(hit.get("score") or 0.0) > float(current.get("score") or 0.0):
+                    current["score"] = hit.get("score")
+        lex_hits.sort(key=lambda r: float(r.get("score") or 0.0), reverse=True)
+        return fuse_hybrid_hits(sem_hits, lex_hits[:pool], limit=limit)
 
     def rag_embedding_models(self) -> List[str]:
         """Distinct embedding model tags currently stored in RAG memories."""

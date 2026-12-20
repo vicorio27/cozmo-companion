@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from companion.config import Config  # noqa: E402
 from companion.embeddings import Embedder, cosine, hash_embed  # noqa: E402
-from companion.memory import Memory  # noqa: E402
+from companion.memory import Memory, fuse_hybrid_hits  # noqa: E402
 from companion.server import create_app  # noqa: E402
 
 
@@ -89,6 +89,56 @@ class TestSemanticMemory(unittest.TestCase):
                 # clear() wipes RAG memories too.
                 mem.clear()
                 self.assertEqual(mem.rag_counts()["all"], 0)
+            finally:
+                mem.close()
+
+    def test_hybrid_rrf_fusion_prefers_agreement_and_merges_duplicates(self):
+        sem = [
+            {"text": "A mi perro Toby le gusta el parque", "score": 0.91,
+             "kind": "conversation", "id": 1},
+            {"text": "Trabajo de noche en un hospital", "score": 0.80,
+             "kind": "fact", "id": 2},
+        ]
+        lex = [
+            {"text": "a mi perro toby le gusta el parque!", "score": 3.0, "kind": "user"},
+            {"text": "Hoy he comido pasta con tomate", "score": 2.5, "kind": "user"},
+        ]
+        fused = fuse_hybrid_hits(sem, lex, limit=3)
+        self.assertEqual(len(fused), 3)  # duplicate collapsed into one hit
+        self.assertIn("Toby", fused[0]["text"])
+        self.assertEqual(fused[0]["sources"], ["semantic", "lexical"])
+        self.assertEqual(fused[0]["semantic_score"], 0.91)
+        self.assertEqual(fused[0]["lexical_score"], 3.0)
+        self.assertGreater(fused[0]["score"], fused[1]["score"])
+        # Same rank on single channels: semantic weight outranks lexical.
+        self.assertEqual(fused[1]["kind"], "fact")
+        self.assertEqual(fused[1]["sources"], ["semantic"])
+        self.assertEqual(fused[2]["sources"], ["lexical"])
+        self.assertNotIn("_rrf", fused[0])
+
+    def test_hybrid_search_fuses_rag_facts_and_chats(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mem = Memory(Path(tmp) / "m.db", embedder=Embedder(ollama_url=""))
+            try:
+                mem.add("user", "Mi perro se llama Toby y le encanta el parque")
+                mem.add("user", "Hoy he comido pasta con tomate")
+                mem.add_fact("trabajo de noche")
+                mem.remember_place("object", "cup", direction="left")
+
+                self.assertIn("trabajo de noche",
+                              [h["text"] for h in mem.lexical_rag_search("trabajo noche")])
+                hits = mem.hybrid_search("¿te acuerdas de mi perro Toby?", limit=3)
+                self.assertTrue(hits)
+                self.assertTrue(any("Toby" in h["text"] for h in hits))
+                self.assertTrue(all("sources" in h and "score" in h for h in hits))
+                self.assertTrue(all(0.0 < h["score"] <= 1.5 for h in hits))
+                self.assertTrue(any("semantic" in h["sources"] for h in hits))
+                self.assertTrue(any("lexical" in h["sources"] for h in hits))
+
+                fact_hits = mem.hybrid_search("¿en qué trabajo por la noche?", limit=3)
+                self.assertTrue(any(h.get("kind") == "fact" and "trabajo" in h["text"]
+                                    for h in fact_hits))
+                self.assertEqual(mem.hybrid_search("   "), [])
             finally:
                 mem.close()
 
@@ -209,6 +259,7 @@ class TestRagApi(unittest.TestCase):
                 # Knowledge block includes hybrid retrieval section.
                 ctx = hub._memory_knowledge_context("p1", query="¿cómo se llama mi gato?")
                 self.assertIn("semantic + lexical", ctx)
+                self.assertIn("RRF", ctx)
                 self.assertIn("Misi", ctx)
             finally:
                 hub.memory.close()
