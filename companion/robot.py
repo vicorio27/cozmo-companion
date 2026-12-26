@@ -48,6 +48,40 @@ def wrap_degrees(angle_deg: float) -> float:
     return (float(angle_deg) + 180.0) % 360.0 - 180.0
 
 
+def _env_float(name: str, default: float, lo: float, hi: float) -> float:
+    try:
+        value = float(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        value = default
+    return max(lo, min(hi, value))
+
+
+def gamepad_wheel_speeds(
+    forward: float,
+    turn: float,
+    boost: bool = False,
+    turn_scale: float = None,
+):
+    """Map normalized gamepad drive axes to capped wheel speeds.
+
+    ``forward`` and ``turn`` are -1..1. Positive turn means turn right, so
+    the left tread runs faster than the right. Normal speed is capped at
+    110 mm/s; holding boost raises the cap to 150 mm/s. Turning is scaled
+    to 50% by default so left/right movement is less abrupt; set
+    ``COZMO_GAMEPAD_TURN_SCALE`` between 0.1 and 1.0 to tune it.
+    """
+    forward = max(-1.0, min(1.0, float(forward or 0.0)))
+    turn = max(-1.0, min(1.0, float(turn or 0.0)))
+    if turn_scale is None:
+        turn_scale = _env_float("COZMO_GAMEPAD_TURN_SCALE", 0.5, 0.1, 1.0)
+    turn *= max(0.1, min(1.0, float(turn_scale)))
+    left = forward + turn
+    right = forward - turn
+    scale = max(1.0, abs(left), abs(right))
+    max_speed = 150.0 if boost else 110.0
+    return left / scale * max_speed, right / scale * max_speed
+
+
 # Autonomous return-to-base (low battery -> marked docked pose). Pycozmo has
 # no charger-marker vision, so the base pose is whatever pose was marked
 # while docked, in the same origin frame (a pick-up/put-down resets it).
@@ -227,6 +261,21 @@ class Robot:
         self._heartbeat_count = 0
         self._hb_snapshot = None
 
+        # Xbox/gamepad incremental head/lift targets. They resync from the
+        # robot after inactivity so panel sliders remain authoritative.
+        self._gamepad_head_target: Optional[float] = None
+        self._gamepad_lift_target: Optional[float] = None
+        self._gamepad_last_ts = 0.0
+        self._gamepad_driving = False
+        # Latest-only gamepad mailbox. Browser updates arrive every 100 ms;
+        # queueing every one on the single robot thread lets stale drive,
+        # head, and lift commands run after the controls are released.
+        self._gamepad_lock = threading.Lock()
+        self._gamepad_pending = None
+        self._gamepad_scheduled = False
+        self._gamepad_generation = 0
+        self._gamepad_watchdog = None
+
         # Last visually detected cube (pycozmo exposes no cube pose).
         self._cube_seen_ts = 0.0
         self._cube_cand: Optional[dict] = None
@@ -389,6 +438,78 @@ class Robot:
     def submit(self, fn: Callable, *args, **kwargs):
         """Queue an action on the robot thread."""
         return self._exec.submit(fn, *args, **kwargs)
+
+    def submit_gamepad_control(self, *args) -> None:
+        """Keep only the newest gamepad update; never build a backlog."""
+        with self._gamepad_lock:
+            self._gamepad_pending = args
+            generation = self._gamepad_generation
+            if self._gamepad_watchdog is not None:
+                self._gamepad_watchdog.cancel()
+                self._gamepad_watchdog = None
+            # Dead-man watchdog: if browser/controller updates stop for
+            # 300 ms, brake even if the explicit Stop message is delayed.
+            if any(args[:4]):
+                self._gamepad_watchdog = threading.Timer(
+                    0.3, self._gamepad_watchdog_stop, args=(generation,)
+                )
+                self._gamepad_watchdog.daemon = True
+                self._gamepad_watchdog.start()
+            if self._gamepad_scheduled:
+                return
+            self._gamepad_scheduled = True
+        try:
+            self._exec.submit(self._run_latest_gamepad, generation)
+        except RuntimeError:
+            with self._gamepad_lock:
+                self._gamepad_scheduled = False
+                self._gamepad_pending = None
+            raise
+
+    def _run_latest_gamepad(self, generation: int) -> None:
+        while True:
+            with self._gamepad_lock:
+                if generation != self._gamepad_generation:
+                    self._gamepad_pending = None
+                    self._gamepad_scheduled = False
+                    return
+                args = self._gamepad_pending
+                self._gamepad_pending = None
+                if args is None:
+                    self._gamepad_scheduled = False
+                    return
+            try:
+                self.gamepad_control(*args, _generation=generation)
+            except Exception as e:  # noqa: BLE001
+                log.warning("Gamepad action failed: %s", e)
+
+    def _gamepad_watchdog_stop(self, generation: int) -> None:
+        with self._gamepad_lock:
+            if generation != self._gamepad_generation:
+                return
+            self._gamepad_generation += 1
+            self._gamepad_pending = None
+            self._gamepad_watchdog = None
+        self._gamepad_driving = False
+        if self.connected:
+            try:
+                self.stop_all_motors()
+            except Exception as e:  # noqa: BLE001
+                log.warning("Gamepad watchdog stop failed: %s", e)
+
+    def stop_gamepad_now(self) -> None:
+        """Discard pending gamepad work and brake without joining its queue."""
+        with self._gamepad_lock:
+            self._gamepad_generation += 1
+            self._gamepad_pending = None
+            if self._gamepad_watchdog is not None:
+                self._gamepad_watchdog.cancel()
+                self._gamepad_watchdog = None
+        self._gamepad_driving = False
+        if self.connected:
+            # StopAllMotors is the firmware emergency brake. A zero-speed
+            # DriveWheels command can wait behind earlier drive commands.
+            self.stop_all_motors()
 
     def connect(self, on_done: Optional[Callable[[bool, str], None]] = None) -> None:
         """Connect to Cozmo in the background; calls on_done(ok, message)."""
@@ -1069,6 +1190,81 @@ class Robot:
             self._get_client().set_backpack_lights_off()
         except Exception:  # noqa: BLE001
             self.set_lights((0, 0, 0))
+
+
+    def gamepad_control(
+        self,
+        forward: float = 0.0,
+        turn: float = 0.0,
+        head: float = 0.0,
+        lift: float = 0.0,
+        boost: bool = False,
+        _generation: int = None,
+    ) -> dict:
+        """Apply one short Xbox/gamepad control update.
+
+        Axes are normalized to -1..1. ``head`` and ``lift`` are rates:
+        positive raises, negative lowers. The browser only sends this
+        while LB is held; each drive command lasts 0.11 seconds so losing
+        the controller or browser cannot leave Cozmo driving indefinitely.
+        """
+        if _generation is not None:
+            with self._gamepad_lock:
+                if _generation != self._gamepad_generation:
+                    return {"left": 0.0, "right": 0.0, "cancelled": True}
+        forward = self._clamp(float(forward or 0.0), -1.0, 1.0)
+        turn = self._clamp(float(turn or 0.0), -1.0, 1.0)
+        head = self._clamp(float(head or 0.0), -1.0, 1.0)
+        lift = self._clamp(float(lift or 0.0), -1.0, 1.0)
+        left, right = gamepad_wheel_speeds(forward, turn, bool(boost))
+
+        if abs(left) > 0.5 or abs(right) > 0.5:
+            self.drive(left, right, duration=0.11)
+            self._gamepad_driving = True
+        elif self._gamepad_driving:
+            self.stop_all_motors()
+            self._gamepad_driving = False
+
+        now = time.time()
+        if (
+            self._gamepad_head_target is None
+            or self._gamepad_lift_target is None
+            or now - self._gamepad_last_ts > 2.0
+        ):
+            client = self._get_client()
+            try:
+                head_deg = float(client.head_angle.degrees)
+                self._gamepad_head_target = self._clamp(
+                    (head_deg + 25.0) / 69.5, 0.0, 1.0
+                )
+            except Exception:  # noqa: BLE001
+                self._gamepad_head_target = 0.5
+            try:
+                self._gamepad_lift_target = self._clamp(
+                    float(client.lift_position.ratio), 0.0, 1.0
+                )
+            except Exception:  # noqa: BLE001
+                self._gamepad_lift_target = 0.5
+        self._gamepad_last_ts = now
+
+        if head:
+            self._gamepad_head_target = self._clamp(
+                self._gamepad_head_target + head * 0.0233, 0.0, 1.0
+            )
+            self.move_head(self._gamepad_head_target)
+        if lift:
+            self._gamepad_lift_target = self._clamp(
+                self._gamepad_lift_target + lift * 0.03, 0.0, 1.0
+            )
+            self.move_lift(self._gamepad_lift_target)
+
+        return {
+            "left": left,
+            "right": right,
+            "head": self._gamepad_head_target,
+            "lift": self._gamepad_lift_target,
+            "boost": bool(boost),
+        }
 
     # ------------------------------------------------------------------
     # Composite behaviors

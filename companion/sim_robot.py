@@ -48,6 +48,7 @@ from .robot import (
     SAY_FACE_CYCLE,
     SPEAK_SECS_PER_CHAR,
     TURN_DEG_PER_SEC,
+    gamepad_wheel_speeds,
     split_sentences,
     wrap_degrees,
 )
@@ -153,6 +154,11 @@ class SimRobot:
         self._frame_id = 0
         self._head = 0.5
         self._lift = 0.5
+        self._gamepad_driving = False
+        self._gamepad_lock = threading.Lock()
+        self._gamepad_pending = None
+        self._gamepad_scheduled = False
+        self._gamepad_generation = 0
         self._battery = 4.02
         self._on_charger = True
         self._charging = True
@@ -290,6 +296,48 @@ class SimRobot:
 
     def submit(self, fn: Callable, *args, **kwargs):
         return self._exec.submit(fn, *args, **kwargs)
+
+    def submit_gamepad_control(self, *args) -> None:
+        """Keep only the newest gamepad update; never build a backlog."""
+        with self._gamepad_lock:
+            self._gamepad_pending = args
+            if self._gamepad_scheduled:
+                return
+            self._gamepad_scheduled = True
+            generation = self._gamepad_generation
+        try:
+            self._exec.submit(self._run_latest_gamepad, generation)
+        except RuntimeError:
+            with self._gamepad_lock:
+                self._gamepad_scheduled = False
+                self._gamepad_pending = None
+            raise
+
+    def _run_latest_gamepad(self, generation: int) -> None:
+        while True:
+            with self._gamepad_lock:
+                if generation != self._gamepad_generation:
+                    self._gamepad_pending = None
+                    self._gamepad_scheduled = False
+                    return
+                args = self._gamepad_pending
+                self._gamepad_pending = None
+                if args is None:
+                    self._gamepad_scheduled = False
+                    return
+            try:
+                self.gamepad_control(*args, _generation=generation)
+            except Exception as e:  # noqa: BLE001
+                log.warning("Gamepad action failed: %s", e)
+
+    def stop_gamepad_now(self) -> None:
+        """Discard pending gamepad work and stop immediately."""
+        with self._gamepad_lock:
+            self._gamepad_generation += 1
+            self._gamepad_pending = None
+        self._gamepad_driving = False
+        if self.connected:
+            self.stop_all_motors()
 
     # ------------------------------------------------------------------
     # Properties
@@ -625,8 +673,8 @@ class SimRobot:
         if not self.connected:
             return
         duration = self._clamp(duration, 0.05, MAX_DRIVE_DURATION)
-        left = self._clamp(left, -100.0, 100.0)
-        right = self._clamp(right, -100.0, 100.0)
+        left = self._clamp(left, -150.0, 150.0)
+        right = self._clamp(right, -150.0, 150.0)
         with self._lock:
             self._moving = abs(left) > 0.5 or abs(right) > 0.5
         end = time.monotonic() + duration
@@ -770,6 +818,43 @@ class SimRobot:
         with self._lock:
             self._head = self._clamp(value, 0.0, 1.0)
             self._frame_id += 1
+
+
+    def gamepad_control(
+        self,
+        forward: float = 0.0,
+        turn: float = 0.0,
+        head: float = 0.0,
+        lift: float = 0.0,
+        boost: bool = False,
+        _generation: int = None,
+    ) -> dict:
+        """Apply one Xbox/gamepad update to the twin."""
+        if _generation is not None:
+            with self._gamepad_lock:
+                if _generation != self._gamepad_generation:
+                    return {"left": 0.0, "right": 0.0, "cancelled": True}
+        forward = self._clamp(float(forward or 0.0), -1.0, 1.0)
+        turn = self._clamp(float(turn or 0.0), -1.0, 1.0)
+        head = self._clamp(float(head or 0.0), -1.0, 1.0)
+        lift = self._clamp(float(lift or 0.0), -1.0, 1.0)
+        left, right = gamepad_wheel_speeds(forward, turn, bool(boost))
+        if abs(left) > 0.5 or abs(right) > 0.5:
+            self.drive(left, right, duration=0.11)
+        elif getattr(self, "_gamepad_driving", False):
+            self.stop()
+        self._gamepad_driving = abs(left) > 0.5 or abs(right) > 0.5
+        if head:
+            self.move_head(self._head + head * 0.0233)
+        if lift:
+            self.move_lift(self._lift + lift * 0.03)
+        return {
+            "left": left,
+            "right": right,
+            "head": self._head,
+            "lift": self._lift,
+            "boost": bool(boost),
+        }
 
     # ------------------------------------------------------------------
     # Speech / animations / lights / face

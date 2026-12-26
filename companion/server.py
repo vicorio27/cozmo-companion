@@ -4817,7 +4817,11 @@ class Hub:
         elif action == "stop":
             self.emotions.interact()
             if r.connected:
-                r.submit(self._safe(r.stop))
+                # Stop must not wait behind queued gamepad updates.
+                try:
+                    r.stop_gamepad_now()
+                except Exception as e:  # noqa: BLE001
+                    log.warning("Immediate stop failed: %s", e)
         elif action == "lift":
             self.emotions.interact()
             if self._require_robot():
@@ -4826,6 +4830,35 @@ class Hub:
             self.emotions.interact()
             if self._require_robot():
                 r.submit(self._safe(r.move_head, msg.get("value", 0.5)))
+        elif action == "gamepad":
+            # Browser Gamepad API updates. LB is the deadman switch: reject
+            # every update unless the browser explicitly reports it held.
+            # Clamp all axes here as well as in Robot.gamepad_control.
+            if msg.get("deadman") is not True or not r.connected:
+                return
+            def clamp_axis(value) -> float:
+                try:
+                    number = float(value or 0.0)
+                except (TypeError, ValueError):
+                    return 0.0
+                if number != number:  # NaN
+                    return 0.0
+                return max(-1.0, min(1.0, number))
+            forward = clamp_axis(msg.get("forward"))
+            turn = clamp_axis(msg.get("turn"))
+            head = clamp_axis(msg.get("head"))
+            lift = clamp_axis(msg.get("lift"))
+            if forward or turn or head or lift:
+                self.emotions.interact()
+            # Latest-only mailbox: stale 100 ms updates are replaced rather
+            # than queued, so releasing LB/stick cannot replay old motion.
+            r.submit_gamepad_control(
+                forward,
+                turn,
+                head,
+                lift,
+                bool(msg.get("boost")),
+            )
         elif action == "say":
             if self._require_robot():
                 text = str(msg.get("text", ""))[:200]
