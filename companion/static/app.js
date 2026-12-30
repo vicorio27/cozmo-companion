@@ -80,6 +80,10 @@ const I18N = {
     connect: "Conectar", disconnect: "Desconectar",
     camera: "Cámara", cam_on: "Activar", cam_off: "Apagar",
     movement: "Movimiento", drive_hint: "Mantén pulsado o usa WASD / flechas",
+    gamepad_none: "🎮 Xbox: conecta el mando y pulsa un botón",
+    gamepad_ready: "🎮 Xbox listo: mantén LB para conducir",
+    gamepad_active: "🎮 Xbox activo (LB pulsado)",
+    gamepad_unsupported: "🎮 Este navegador no admite mandos",
     lift: "Brazo", head: "Cabeza", dance: "Bailar", look: "Explorar", lights: "Luces", sing: "Cantar",
     chat: "Conversación", chat_ph: "Escríbele algo a Cozmo...",
     cmd_ph: "Comando: «cozmo avanza 2», «baila»...",
@@ -325,6 +329,10 @@ const I18N = {
     connect: "Connect", disconnect: "Disconnect",
     camera: "Camera", cam_on: "Enable", cam_off: "Disable",
     movement: "Movement", drive_hint: "Hold or use WASD / arrow keys",
+    gamepad_none: "🎮 Xbox: connect the controller and press a button",
+    gamepad_ready: "🎮 Xbox ready: hold LB to drive",
+    gamepad_active: "🎮 Xbox active (LB held)",
+    gamepad_unsupported: "🎮 This browser does not support gamepads",
     lift: "Lift", head: "Head", dance: "Dance", look: "Look around", lights: "Lights", sing: "Sing",
     chat: "Conversation", chat_ph: "Say something to Cozmo...",
     cmd_ph: "Command: \"cozmo forward 2\", \"dance\"...",
@@ -563,6 +571,7 @@ const HELP_TEXTS = {
     forget_face: "Borra la cara seleccionada y todo su recuerdo (nombre, tono y temas). No se puede deshacer.",
     pose_goto: "Ir a una pose (X/Y en mm del sistema de pose de Cozmo, ángulo opcional en °). 📍 fija la pose actual como «casa» y 🏠 vuelve a ella. Por seguridad no acepta destinos a más de 80 cm de la pose actual, y cancela si detecta borde o si lo levantan. El firmware conduce en línea recta: mantén siempre al robot lejos del borde de la mesa.",
     dpad: "Conducir: mantén pulsada una flecha (o WASD/flechas del teclado) para avanzar o girar; el botón ■ para. Soltarlo = parar.",
+    gamepad: "Mando Xbox: mantén LB como interruptor de seguridad. Stick izquierdo conduce, stick derecho mueve la cabeza, LT/RT baja/sube el brazo, cruceta mueve cabeza/brazo y RB acelera. A baila, B para, X juega con el cubo, Y alterna la cámara, y View toma una foto. Soltar LB detiene las ruedas.",
     lift: "Sube o baja el brazo de Cozmo (posición real, 32–92 mm). Útil para recoger cubos o despertarlo.",
     head: "Mueve la cabeza arriba/abajo (posición real en grados). También se mueve sola al buscar caras.",
     anim_select: "Elige una de las 993 animaciones precargadas de Cozmo.",
@@ -626,6 +635,7 @@ const HELP_TEXTS = {
     forget_face: "Deletes the selected face and everything remembered about that person (name, tone, topics). Cannot be undone.",
     pose_goto: "Go to a pose (X/Y in mm of Cozmo's pose frame, optional angle in °). 📍 marks the current pose as “home” and 🏠 returns to it. For safety it refuses targets more than 80 cm from the current pose, and cancels on a cliff edge or pick-up. The firmware drives in a straight line: always keep the robot away from the table edge.",
     dpad: "Drive: hold an arrow (or WASD/arrow keys) to move or turn; the ■ button stops. Releasing = stop.",
+    gamepad: "Xbox controller: hold LB as the safety switch. Left stick drives, right stick moves the head, LT/RT lowers/raises the lift, D-pad moves head/lift, and RB boosts speed. A dances, B stops, X plays with the cube, Y toggles the camera and View takes a photo. Releasing LB stops the wheels.",
     lift: "Raises or lowers Cozmo's lift (real position, 32–92 mm). Handy to pick up cubes or wake him.",
     head: "Tilts the head up/down (real position in degrees). It also moves on its own when searching for faces.",
     anim_select: "Pick one of Cozmo's 993 preloaded animations.",
@@ -3038,6 +3048,148 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("keyup", (e) => {
   if (DRIVE_KEYS[e.key]) stopDrive();
 });
+
+
+/* ---------------- Xbox controller (browser Gamepad API) ---------------- */
+const GAMEPAD_DEADZONE = 0.18;
+const GAMEPAD_POLL_MS = 100;
+let gamepadIndex = null;
+let gamepadPrevButtons = [];
+let gamepadWasDriving = false;
+let gamepadWasActive = false;
+let gamepadStatusText = "";
+
+function setGamepadStatus(text) {
+  if (text === gamepadStatusText) return;
+  gamepadStatusText = text;
+  const el = $("gamepad-status");
+  if (el) el.textContent = text;
+}
+
+function gamepadAxis(value) {
+  const number = Number(value || 0);
+  const magnitude = Math.abs(number);
+  if (magnitude <= GAMEPAD_DEADZONE) return 0;
+  return Math.sign(number) * Math.min(
+    1, (magnitude - GAMEPAD_DEADZONE) / (1 - GAMEPAD_DEADZONE)
+  );
+}
+
+function currentGamepad() {
+  if (!navigator.getGamepads) return null;
+  const pads = Array.from(navigator.getGamepads()).filter(Boolean);
+  if (!pads.length) return null;
+  return pads.find((pad) => pad.index === gamepadIndex)
+    || pads.find((pad) => /xbox|microsoft/i.test(pad.id || ""))
+    || pads[0];
+}
+
+function stopGamepadDriving() {
+  if ((gamepadWasDriving || gamepadWasActive) && state.connected) {
+    send({ action: "stop" });
+  }
+  gamepadWasDriving = false;
+  gamepadWasActive = false;
+}
+
+function pollGamepad() {
+  if (!navigator.getGamepads) {
+    setGamepadStatus(t("gamepad_unsupported"));
+    return;
+  }
+  const pad = currentGamepad();
+  if (!pad) {
+    stopGamepadDriving();
+    gamepadIndex = null;
+    gamepadPrevButtons = [];
+    setGamepadStatus(t("gamepad_none"));
+    return;
+  }
+  gamepadIndex = pad.index;
+
+  const buttons = pad.buttons || [];
+  const pressed = (index) => !!(buttons[index] && buttons[index].pressed);
+  const buttonValue = (index) => Number((buttons[index] && buttons[index].value) || 0);
+  const edge = (index) => pressed(index) && !gamepadPrevButtons[index];
+  const deadman = pressed(4); // LB: required hold-to-drive safety switch
+  const focused = document.hasFocus() && !document.hidden;
+
+  if (!focused) {
+    stopGamepadDriving();
+    gamepadPrevButtons = buttons.map((button) => !!button.pressed);
+    setGamepadStatus(t("gamepad_ready"));
+    return;
+  }
+
+  // B is the one action allowed without LB.
+  if (edge(1) && state.connected) {
+    send({ action: "stop" });
+    gamepadWasDriving = false;
+  }
+
+  if (!deadman || !state.connected) {
+    stopGamepadDriving();
+    gamepadPrevButtons = buttons.map((button) => !!button.pressed);
+    setGamepadStatus(t("gamepad_ready"));
+    return;
+  }
+
+  setGamepadStatus(t("gamepad_active"));
+
+  if (edge(0)) send({ action: "dance" });              // A
+  if (edge(2)) send({ action: "cube_play" });          // X
+  if (edge(3)) send({ action: "camera", enabled: !cameraOn }); // Y
+  if (edge(8)) send({ action: "photo" });              // View
+
+  const forward = -gamepadAxis(pad.axes[1]);
+  const turn = gamepadAxis(pad.axes[0]);
+  let head = -gamepadAxis(pad.axes[3]);
+  let lift = buttonValue(7) - buttonValue(6); // RT raises, LT lowers
+  if (pressed(12)) head += 0.8;  // D-pad up
+  if (pressed(13)) head -= 0.8;  // D-pad down
+  if (pressed(14)) lift -= 0.8;  // D-pad left
+  if (pressed(15)) lift += 0.8;  // D-pad right
+  head = Math.max(-1, Math.min(1, head));
+  lift = Math.max(-1, Math.min(1, lift));
+  const boost = pressed(5); // RB
+  const driving = Math.abs(forward) > 0.01 || Math.abs(turn) > 0.01;
+  const active = driving || Math.abs(head) > 0.01 || Math.abs(lift) > 0.01;
+
+  if (active || gamepadWasActive) {
+    if (!driving && gamepadWasDriving) send({ action: "stop" });
+    send({
+      action: "gamepad",
+      deadman: true,
+      forward,
+      turn,
+      head,
+      lift,
+      boost,
+    });
+  }
+  gamepadWasDriving = driving;
+  gamepadWasActive = active;
+  gamepadPrevButtons = buttons.map((button) => !!button.pressed);
+}
+
+window.addEventListener("gamepadconnected", (event) => {
+  gamepadIndex = event.gamepad.index;
+  gamepadPrevButtons = [];
+  setGamepadStatus(t("gamepad_ready"));
+  log(`🎮 ${event.gamepad.id}`, "ok");
+});
+window.addEventListener("gamepaddisconnected", () => {
+  stopGamepadDriving();
+  gamepadIndex = null;
+  gamepadPrevButtons = [];
+  setGamepadStatus(t("gamepad_none"));
+});
+window.addEventListener("blur", stopGamepadDriving);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stopGamepadDriving();
+});
+setInterval(pollGamepad, GAMEPAD_POLL_MS);
+pollGamepad();
 
 /* ---------------- UI events ---------------- */
 $("btn-connect").addEventListener("click", () => {
